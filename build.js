@@ -45,6 +45,7 @@ const convertThirdPartyDir = thirdPartyDir;
 const libplaceboSourceDir = path.join(convertThirdPartyDir, "libplacebo");
 const libplaceboBuildDir = path.join(convertThirdPartyDir, "libplacebo-build");
 const libplaceboInstallDir = path.join(convertThirdPartyDir, "libplacebo-install");
+const libplaceboInstallMarker = path.join(libplaceboInstallDir, ".nictus-build.json");
 const gatewayWasmOutput = path.join(root, "crates", "gateway", "dist");
 
 const WEBRTC_BRANCH = "branch-heads/8037";
@@ -62,6 +63,7 @@ const WEBRTC_ARGS = {
 };
 
 const LIBPLACEBO_VERSION = "v7.387.0";
+const VCPKG_TRIPLET = "x64-windows-static";
 const FFMPEG_ARCHIVE = "ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip";
 const FFMPEG_URL =
     `https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/` +
@@ -315,8 +317,9 @@ async function setupConvertDependencies() {
     }
 
     const vcpkgRoot = await ensureVcpkg();
-    const vcpkgInstalled = path.join(vcpkgRoot, "installed", "x64-windows");
-    const vcpkgInstalledLink = path.join(convertThirdPartyDir, "vcpkg-installed");
+    const vcpkgInstalled = path.join(vcpkgRoot, "installed", VCPKG_TRIPLET);
+    const vcpkgHostTools = path.join(vcpkgRoot, "installed", "x64-windows", "tools");
+    const vcpkgInstalledLink = path.join(convertThirdPartyDir, "vcpkg-static-installed");
 
     if (!existsSyncNative(vcpkgInstalledLink)) {
         await symlink(
@@ -327,20 +330,26 @@ async function setupConvertDependencies() {
     }
 
     const libplaceboPkgConfigDir = path.join(convertThirdPartyDir, "vcpkg-pkgconfig");
-    const pkgConfig = path.join(vcpkgInstalled, "tools", "pkgconf", "pkgconf.exe");
+    const pkgConfig = path.join(vcpkgHostTools, "pkgconf", "pkgconf.exe");
     const shadercPc = path.join(vcpkgInstalled, "lib", "pkgconfig", "shaderc.pc");
     const spirvCrossPc = path.join(vcpkgInstalled, "lib", "pkgconfig", "spirv-cross-c.pc");
 
-    if (
-        !existsSyncNative(pkgConfig) ||
-        !existsSyncNative(shadercPc) ||
-        !existsSyncNative(spirvCrossPc)
-    ) {
+    if (!existsSyncNative(shadercPc) || !existsSyncNative(spirvCrossPc)) {
         await mkdir(vcpkgRoot, { recursive: true });
 
         run(
             "vcpkg.exe",
-            ["install", "shaderc:x64-windows", "spirv-cross:x64-windows", "--disable-metrics"],
+            ["install", `shaderc:${VCPKG_TRIPLET}`, `spirv-cross:${VCPKG_TRIPLET}`, "--disable-metrics"],
+            { env: toolEnvironment([vcpkgRoot]) },
+        );
+    }
+
+    if (!existsSyncNative(pkgConfig)) {
+        await mkdir(vcpkgRoot, { recursive: true });
+
+        run(
+            "vcpkg.exe",
+            ["install", "pkgconf:x64-windows", "--disable-metrics"],
             { env: toolEnvironment([vcpkgRoot]) },
         );
     }
@@ -366,7 +375,7 @@ async function setupConvertDependencies() {
         path.join(libplaceboPkgConfigDir, "spirv-cross-c-shared.pc"),
         pkgConfigFile(
             "spirv-cross-c-shared",
-            "${pcfiledir}/../vcpkg-installed",
+            "${pcfiledir}/../vcpkg-static-installed",
             "SPIRV-Cross C API provided through vcpkg",
             "1.4.350.1",
             "-lspirv-cross-c -lspirv-cross-core -lspirv-cross-glsl -lspirv-cross-hlsl -lspirv-cross-msl -lspirv-cross-cpp -lspirv-cross-reflect -lspirv-cross-util",
@@ -378,7 +387,7 @@ async function setupConvertDependencies() {
         path.join(libplaceboPkgConfigDir, "shaderc.pc"),
         pkgConfigFile(
             "shaderc",
-            "${pcfiledir}/../vcpkg-installed",
+            "${pcfiledir}/../vcpkg-static-installed",
             "Shader compiler provided through vcpkg",
             "2026.2.1",
             "-lshaderc -lglslang -lSPIRV-Tools-opt -lSPIRV-Tools -lshaderc_util",
@@ -424,6 +433,9 @@ async function setupConvertDependencies() {
         ninja: ninja.command,
         pkgConfig: path.basename(pkgConfig),
         pkgConfigPath: libplaceboPkgConfigDir,
+        defaultLibrary: "static",
+        crt: "mt",
+        triplet: VCPKG_TRIPLET,
     });
 
     const buildConfigPath = path.join(libplaceboBuildDir, ".nictus-build.json");
@@ -444,8 +456,8 @@ async function setupConvertDependencies() {
         libplaceboSourceDir,
         "--backend=ninja",
         "--buildtype=release",
-        "--default-library=shared",
-        "-Db_vscrt=md",
+        "--default-library=static",
+        "-Db_vscrt=mt",
         "-Dvulkan=disabled",
         "-Dopengl=disabled",
         "-Dd3d11=enabled",
@@ -473,7 +485,6 @@ async function stageLibplacebo(vcpkgInstalled) {
     await removeDirectory(libplaceboInstallDir, convertThirdPartyDir);
     await mkdir(path.join(libplaceboInstallDir, "include"), { recursive: true });
     await mkdir(path.join(libplaceboInstallDir, "lib"), { recursive: true });
-    await mkdir(path.join(libplaceboInstallDir, "bin"), { recursive: true });
 
     await cp(
         path.join(libplaceboSourceDir, "src", "include", "libplacebo"),
@@ -490,23 +501,33 @@ async function stageLibplacebo(vcpkgInstalled) {
         path.join(libplaceboSourceDir, "LICENSE"),
         path.join(libplaceboInstallDir, "LICENSE"),
     );
-
     const files = await listFiles(path.join(libplaceboBuildDir, "src"));
-    for (const file of files) {
-        const name = path.basename(file).toLowerCase();
-        if (name.endsWith(".dll")) {
-            await copyFile(file, path.join(libplaceboInstallDir, "bin", path.basename(file)));
-        } else if (name === "libplacebo.lib") {
+    const library = files.find(isLibplaceboStaticLibrary);
+    if (!library) {
+        throw new Error("libplacebo static library was not produced");
+    }
+
+    await copyFile(
+        library,
+        path.join(libplaceboInstallDir, "lib", stagedLibplaceboLibraryName()),
+    );
+
+    const vcpkgLib = path.join(vcpkgInstalled, "lib");
+    for (const file of await listTopLevelFiles(vcpkgLib)) {
+        if (isStaticDependencyLibrary(file)) {
             await copyFile(file, path.join(libplaceboInstallDir, "lib", path.basename(file)));
         }
     }
 
-    const vcpkgBin = path.join(vcpkgInstalled, "bin");
-    for (const file of await listTopLevelFiles(vcpkgBin)) {
-        if (/^(shaderc|spirv-cross).*\.dll$/i.test(path.basename(file))) {
-            await copyFile(file, path.join(libplaceboInstallDir, "bin", path.basename(file)));
-        }
-    }
+    await writeFile(
+        libplaceboInstallMarker,
+        `${JSON.stringify({
+            version: LIBPLACEBO_VERSION,
+            linkage: "static",
+            crt: "mt",
+            triplet: VCPKG_TRIPLET,
+        })}\n`,
+    );
 
     if (!(await libplaceboUsable())) {
         throw new Error("libplacebo installation is incomplete");
@@ -596,10 +617,6 @@ async function stageDistribution(hasAgent) {
 
     const runtimeSources = [
         path.join(ffmpegDir, "bin"),
-        path.join(libplaceboInstallDir, "bin"),
-        process.platform === "win32"
-            ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32")
-            : undefined,
     ].filter(Boolean);
 
     const runtimeFiles = await collectRuntimeFiles(runtimeSources);
@@ -616,6 +633,7 @@ async function stageDistribution(hasAgent) {
     });
 
     await copyFile(path.join(root, "LICENSE"), path.join(distRoot, "LICENSE"));
+    const licenseOutput = await stageThirdPartyLicenses();
 
     const manifest = {
         builtAt: new Date().toISOString(),
@@ -626,6 +644,7 @@ async function stageDistribution(hasAgent) {
         broker: relativePath(brokerOutput),
         console: relativePath(consoleOutput),
         libraries: relativePath(libraryOutput),
+        licenses: relativePath(licenseOutput),
         runtimes: Array.from(runtimeFiles.keys()).sort(),
     };
 
@@ -633,28 +652,114 @@ async function stageDistribution(hasAgent) {
 }
 
 async function collectRuntimeFiles(directories) {
-    // Keep FFmpeg runtime collection aligned with the native link inputs.
-    // Format, filter, and device libraries are not used by the media paths.
-    const wanted =
-        /^(rtc|av(?:codec|util)|sw(?:resample|scale)|libplacebo|shaderc|spirv-cross).*\.dll$/i;
-    const systemRuntime = /^(vcruntime140|vcruntime140_1|msvcp140|msvcp140_atomic_wait)\.dll$/i;
+    // Keep runtime collection aligned with the native link inputs. Format,
+    // filter, device, shader, and CRT libraries are linked into the host.
+    const wanted = /^(rtc|av(?:codec|util)|sw(?:resample|scale)).*\.dll$/i;
     const result = new Map();
-    const systemDirectory = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32");
 
     for (const directory of directories) {
-        const files =
-            path.resolve(directory) === path.resolve(systemDirectory)
-                ? await listTopLevelFiles(directory)
-                : await listFiles(directory);
+        const files = await listFiles(directory);
         for (const file of files) {
             const name = path.basename(file);
-            if (wanted.test(name) || systemRuntime.test(name)) {
+            if (wanted.test(name)) {
                 result.set(name.toLowerCase(), file);
             }
         }
     }
 
     return new Map(Array.from(result, ([name, file]) => [path.basename(file), file]));
+}
+
+async function stageThirdPartyLicenses() {
+    const licenseOutput = path.join(distRoot, "licenses");
+    await mkdir(licenseOutput, { recursive: true });
+
+    const licenses = [
+        ["FFmpeg", path.join(ffmpegDir, "LICENSE.txt"), "ffmpeg.txt"],
+        ["libplacebo", path.join(libplaceboSourceDir, "LICENSE"), "libplacebo.txt"],
+        ["WebRTC", path.join(webRtcSourceDir, "LICENSE"), "webrtc.txt"],
+        [
+            "Shaderc",
+            path.join(
+                convertThirdPartyDir,
+                "vcpkg-static-installed",
+                "share",
+                "shaderc",
+                "copyright",
+            ),
+            "shaderc.txt",
+        ],
+        [
+            "SPIRV-Cross",
+            path.join(
+                convertThirdPartyDir,
+                "vcpkg-static-installed",
+                "share",
+                "spirv-cross",
+                "copyright",
+            ),
+            "spirv-cross.txt",
+        ],
+        [
+            "SPIRV-Tools",
+            path.join(
+                convertThirdPartyDir,
+                "vcpkg-static-installed",
+                "share",
+                "spirv-tools",
+                "copyright",
+            ),
+            "spirv-tools.txt",
+        ],
+        [
+            "glslang",
+            path.join(
+                convertThirdPartyDir,
+                "vcpkg-static-installed",
+                "share",
+                "glslang",
+                "copyright",
+            ),
+            "glslang.txt",
+        ],
+    ];
+
+    for (const [name, source, destination] of licenses) {
+        if (!existsSyncNative(source)) {
+            throw new Error(`${name} license is missing at ${source}; run \`node build.js setup\``);
+        }
+
+        await copyFile(source, path.join(licenseOutput, destination));
+    }
+
+    await writeFile(
+        path.join(licenseOutput, "SOURCES.md"),
+        [
+            "# Third-Party C++ Components",
+            "",
+            `- FFmpeg: ${FFMPEG_ARCHIVE}`,
+            `- libplacebo: ${LIBPLACEBO_VERSION} (https://code.videolan.org/videolan/libplacebo)`,
+            `- WebRTC: ${WEBRTC_BRANCH} (https://webrtc.googlesource.com/src)`,
+            "- Shaderc, SPIRV-Cross, SPIRV-Tools, glslang: vcpkg",
+            "",
+        ].join("\n"),
+    );
+
+    return licenseOutput;
+}
+
+function isLibplaceboStaticLibrary(file) {
+    return /^libplacebo(?:-\d+)?\.(?:a|lib)$/i.test(path.basename(file));
+}
+
+function stagedLibplaceboLibraryName() {
+    return process.platform === "win32" ? "libplacebo.lib" : "libplacebo.a";
+}
+
+function isStaticDependencyLibrary(file) {
+    return /^(?:shaderc|glslang|MachineIndependent|GenericCodeGen|OGLCompiler|OSDependent|SPIRV|SPVRemapper|spirv-cross).*\.lib$/i.test(
+        path.basename(file),
+    );
 }
 
 async function cleanOutputs() {
@@ -694,14 +799,22 @@ async function ffmpegUsable(directory) {
 }
 
 async function libplaceboUsable() {
+    const expectedMarker = `${JSON.stringify({
+        version: LIBPLACEBO_VERSION,
+        linkage: "static",
+        crt: "mt",
+        triplet: VCPKG_TRIPLET,
+    })}\n`;
+    const marker = existsSyncNative(libplaceboInstallMarker)
+        ? await readFile(libplaceboInstallMarker, "utf8")
+        : undefined;
+
     return (
+        marker === expectedMarker &&
         existsSyncNative(
             path.join(libplaceboInstallDir, "include", "libplacebo", "colorspace.h"),
         ) &&
-        existsSyncNative(path.join(libplaceboInstallDir, "lib", importLibraryName("libplacebo"))) &&
-        (await listTopLevelFiles(path.join(libplaceboInstallDir, "bin"))).some((file) =>
-            /libplacebo.*\.dll$/i.test(file),
-        )
+        existsSyncNative(path.join(libplaceboInstallDir, "lib", stagedLibplaceboLibraryName()))
     );
 }
 
