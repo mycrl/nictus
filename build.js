@@ -633,8 +633,10 @@ async function stageDistribution(hasAgent) {
 }
 
 async function collectRuntimeFiles(directories) {
+    // Keep FFmpeg runtime collection aligned with the native link inputs.
+    // Format, filter, and device libraries are not used by the media paths.
     const wanted =
-        /^(rtc|av(?:codec|device|filter|format|util)|sw(?:resample|scale)|libplacebo|shaderc|spirv-cross).*\.dll$/i;
+        /^(rtc|av(?:codec|util)|sw(?:resample|scale)|libplacebo|shaderc|spirv-cross).*\.dll$/i;
     const systemRuntime = /^(vcruntime140|vcruntime140_1|msvcp140|msvcp140_atomic_wait)\.dll$/i;
     const result = new Map();
     const systemDirectory = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32");
