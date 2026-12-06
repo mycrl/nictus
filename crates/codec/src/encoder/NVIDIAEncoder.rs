@@ -3,9 +3,9 @@
 use std::{ptr::null_mut, sync::Arc, task::Poll};
 
 use ffmpeg_sys_next::{
-    AV_CODEC_FLAG_LOW_DELAY, AV_FRAME_FLAG_KEY, AV_PROFILE_H264_HIGH, AV_PROFILE_HEVC_MAIN,
-    AVBufferRef, AVCodec, AVCodecContext,
-    AVCodecID::{AV_CODEC_ID_H264, AV_CODEC_ID_HEVC},
+    AV_CODEC_FLAG_LOW_DELAY, AV_FRAME_FLAG_KEY, AV_PROFILE_AV1_MAIN, AV_PROFILE_H264_MAIN,
+    AV_PROFILE_HEVC_MAIN, AVBufferRef, AVCodec, AVCodecContext,
+    AVCodecID::{AV_CODEC_ID_AV1, AV_CODEC_ID_H264, AV_CODEC_ID_HEVC},
     AVD3D11VADeviceContext, AVERROR, AVERROR_EOF, AVFrame, AVHWDeviceContext,
     AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA,
     AVHWFramesContext, AVPacket,
@@ -120,14 +120,15 @@ impl Encoder {
         context.pix_fmt = AV_PIX_FMT_D3D11;
         context.hw_frames_ctx = unsafe { av_buffer_ref(this.frames) };
 
+        context.profile = match unsafe { &*codec }.id {
+            AV_CODEC_ID_H264 => AV_PROFILE_H264_MAIN,
+            AV_CODEC_ID_HEVC => AV_PROFILE_HEVC_MAIN,
+            AV_CODEC_ID_AV1 => AV_PROFILE_AV1_MAIN,
+            _ => unreachable!(),
+        };
+
         if context.hw_frames_ctx.is_null() {
             return Err(VideoEncoderError::ReferenceHardwareFrames);
-        }
-
-        match unsafe { &*codec }.id {
-            AV_CODEC_ID_H264 => context.profile = AV_PROFILE_H264_HIGH,
-            AV_CODEC_ID_HEVC => context.profile = AV_PROFILE_HEVC_MAIN,
-            _ => {}
         }
 
         let mut av_options = AVOptions::new();
