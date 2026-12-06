@@ -1,4 +1,4 @@
-//! Native implementation of the Nictus streaming crate for [librtc](https://github.com/mycrl/librtc), a C ABI
+//! Native implementation of the Nictus streamer crate for [librtc](https://github.com/mycrl/librtc), a C ABI
 //! over WebRTC M154.
 //!
 //! Signaling methods return [`Future`]s and do not require
@@ -27,7 +27,7 @@
 //! # Example
 //!
 //! ```no_run
-//! use nictus_streaming::{
+//! use nictus_streamer::{
 //!     codec::RTCVideoCodecFactories,
 //!     connection::{RTCConfiguration, RTCPeerConnection},
 //!     observer::RTCPeerConnectionObserver,
@@ -171,8 +171,8 @@ pub enum InitializeError {
 /// # Example
 ///
 /// ```no_run
-/// fn main() -> Result<(), nictus_streaming::InitializeError> {
-///     nictus_streaming::initialize()?;
+/// fn main() -> Result<(), nictus_streamer::InitializeError> {
+///     nictus_streamer::initialize()?;
 ///     Ok(())
 /// }
 /// ```
@@ -205,7 +205,7 @@ pub fn initialize() -> Result<(), InitializeError> {
 /// # Example
 ///
 /// ```no_run
-/// use nictus_streaming::{
+/// use nictus_streamer::{
 ///     codec::RTCVideoCodecFactories,
 ///     connection::{RTCConfiguration, RTCError, RTCPeerConnection},
 ///     observer::RTCPeerConnectionObserver,
@@ -222,7 +222,7 @@ pub fn initialize() -> Result<(), InitializeError> {
 ///         App,
 ///     )?;
 ///     drop(pc);
-///     nictus_streaming::shutdown();
+///     nictus_streamer::shutdown();
 ///     Ok(())
 /// }
 /// ```

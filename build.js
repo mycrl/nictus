@@ -30,17 +30,17 @@ const webRtcProfile = "Release";
 
 const distRoot = path.join(root, "dist");
 const appsDir = path.join(root, "apps");
-const rendererDir = path.join(appsDir, "renderer");
-const streamingDir = path.join(root, "crates", "streaming");
-const streamingCxxDir = path.join(streamingDir, "cxx");
-const streamingBuildDir = path.join(streamingCxxDir, "build");
+const consoleDir = path.join(appsDir, "console");
+const streamerDir = path.join(root, "crates", "streamer");
+const streamerCxxDir = path.join(streamerDir, "cxx");
+const streamerBuildDir = path.join(streamerCxxDir, "build");
 const thirdPartyDir = path.join(root, "third_party");
-const streamingThirdPartyDir = thirdPartyDir;
-const depotToolsDir = path.join(streamingThirdPartyDir, "depot_tools");
+const streamerThirdPartyDir = thirdPartyDir;
+const depotToolsDir = path.join(streamerThirdPartyDir, "depot_tools");
 const depotToolsBootstrapDir = path.join(depotToolsDir, "bootstrap");
-const webRtcRoot = path.join(streamingThirdPartyDir, "webrtc");
+const webRtcRoot = path.join(streamerThirdPartyDir, "webrtc");
 const webRtcSourceDir = path.join(webRtcRoot, "src");
-const ffmpegDir = path.join(streamingThirdPartyDir, "ffmpeg");
+const ffmpegDir = path.join(streamerThirdPartyDir, "ffmpeg");
 const convertThirdPartyDir = thirdPartyDir;
 const libplaceboSourceDir = path.join(convertThirdPartyDir, "libplacebo");
 const libplaceboBuildDir = path.join(convertThirdPartyDir, "libplacebo-build");
@@ -88,7 +88,7 @@ async function setup() {
         await phase("JavaScript dependencies", () => runYarn(["install", "--frozen-lockfile"]));
     }
 
-    await phase("Native streaming dependencies", setupStreamingDependencies);
+    await phase("Native streamer dependencies", setupStreamerDependencies);
     await phase("Native converter dependencies", setupConvertDependencies);
 
     console.log("\nSetup complete.");
@@ -101,7 +101,7 @@ async function build() {
 
     if (!skipBrowser) {
         await phase("WebAssembly Gateway", buildGatewayWasm);
-        await phase("Browser application", () => runYarn(["build:browser"]));
+        await phase("Browser application", () => runYarn(["build:console"]));
     }
 
     const buildHost = !skipNative && !skipRust;
@@ -110,10 +110,10 @@ async function build() {
     }
 
     if (!skipRust) {
-        await phase("Rust node and router", async () => {
-            const packages = ["-p", "nictus-router"];
+        await phase("Rust agent and broker", async () => {
+            const packages = ["-p", "nictus-broker"];
             if (buildHost) {
-                packages.push("-p", "nictus-node");
+                packages.push("-p", "nictus-agent");
             }
 
             run(cargoExecutable(), ["build", "--profile", cargoProfile, ...packages], {
@@ -155,7 +155,7 @@ async function buildGatewayWasm() {
     run(bindgen, ["--target", "web", "--out-dir", gatewayWasmOutput, "--out-name", "index", wasm]);
 }
 
-async function setupStreamingDependencies() {
+async function setupStreamerDependencies() {
     await ensureWebRtc();
     await ensureFfmpeg();
 }
@@ -172,7 +172,7 @@ async function ensureWebRtc() {
 
     if (!existsSyncNative(library) || build !== expectedBuild) {
         if (!existsSyncNative(path.join(depotToolsDir, "fetch.bat"))) {
-            await mkdir(streamingThirdPartyDir, { recursive: true });
+            await mkdir(streamerThirdPartyDir, { recursive: true });
 
             run("git", [
                 "clone",
@@ -272,11 +272,11 @@ async function ensureFfmpeg() {
         return;
     }
 
-    const archive = path.join(streamingThirdPartyDir, FFMPEG_ARCHIVE);
+    const archive = path.join(streamerThirdPartyDir, FFMPEG_ARCHIVE);
     const partial = `${archive}.part`;
-    const staging = path.join(streamingThirdPartyDir, "ffmpeg-extract");
+    const staging = path.join(streamerThirdPartyDir, "ffmpeg-extract");
 
-    await mkdir(streamingThirdPartyDir, { recursive: true });
+    await mkdir(streamerThirdPartyDir, { recursive: true });
 
     if (existsSyncNative(archive)) {
         await rm(archive, { force: true });
@@ -287,7 +287,7 @@ async function ensureFfmpeg() {
         await rename(partial, archive);
     }
 
-    await removeDirectory(staging, streamingThirdPartyDir);
+    await removeDirectory(staging, streamerThirdPartyDir);
     await mkdir(staging, { recursive: true });
     await extractArchive(archive, staging);
 
@@ -299,9 +299,9 @@ async function ensureFfmpeg() {
         throw new Error("unexpected FFmpeg archive layout");
     }
 
-    await removeDirectory(ffmpegDir, streamingThirdPartyDir);
+    await removeDirectory(ffmpegDir, streamerThirdPartyDir);
     await rename(entries[0], ffmpegDir);
-    await removeDirectory(staging, streamingThirdPartyDir);
+    await removeDirectory(staging, streamerThirdPartyDir);
     await rm(archive, { force: true });
 
     console.log(`FFmpeg: ${ffmpegDir}`);
@@ -562,33 +562,36 @@ async function assertNativeDependencies() {
     }
 }
 
-async function stageDistribution(hasNode) {
+async function stageDistribution(hasAgent) {
     await removeDirectory(distRoot, root);
 
-    const nodeOutput = path.join(distRoot, "node");
-    const routerOutput = path.join(distRoot, "router");
-    const rendererOutput = path.join(distRoot, "renderer");
+    const agentOutput = path.join(distRoot, "agent");
+    const brokerOutput = path.join(distRoot, "broker");
+    const consoleOutput = path.join(distRoot, "console");
     const libraryOutput = path.join(distRoot, "lib");
-    const outputs = [routerOutput, rendererOutput, libraryOutput];
-    if (hasNode) {
-        outputs.push(nodeOutput);
+    const outputs = [brokerOutput, consoleOutput, libraryOutput];
+    if (hasAgent) {
+        outputs.push(agentOutput);
     }
 
     await Promise.all(outputs.map((directory) => mkdir(directory, { recursive: true })));
 
     const cargoOutput = path.join(root, "target", cargoProfile);
-    if (hasNode) {
+    if (hasAgent) {
         await copyFile(
-            path.join(cargoOutput, executableName("node")),
-            path.join(nodeOutput, executableName("node")),
+            path.join(cargoOutput, executableName("agent")),
+            path.join(agentOutput, executableName("agent")),
         );
 
-        await copyFile(path.join(appsDir, "node", "node.toml"), path.join(nodeOutput, "node.toml"));
+        await copyFile(
+            path.join(appsDir, "agent", "agent.toml"),
+            path.join(agentOutput, "agent.toml"),
+        );
     }
 
     await copyFile(
-        path.join(cargoOutput, executableName("router")),
-        path.join(routerOutput, executableName("router")),
+        path.join(cargoOutput, executableName("broker")),
+        path.join(brokerOutput, executableName("broker")),
     );
 
     const runtimeSources = [
@@ -602,13 +605,13 @@ async function stageDistribution(hasNode) {
     const runtimeFiles = await collectRuntimeFiles(runtimeSources);
     for (const [name, source] of runtimeFiles) {
         await copyFile(source, path.join(libraryOutput, name));
-        if (hasNode) {
-            await copyFile(source, path.join(nodeOutput, name));
+        if (hasAgent) {
+            await copyFile(source, path.join(agentOutput, name));
         }
     }
 
-    await cp(path.join(rendererDir, "dist"), rendererOutput, { recursive: true });
-    await cp(path.join(rendererDir, "dist"), path.join(routerOutput, "browser"), {
+    await cp(path.join(consoleDir, "dist"), consoleOutput, { recursive: true });
+    await cp(path.join(consoleDir, "dist"), path.join(brokerOutput, "browser"), {
         recursive: true,
     });
 
@@ -619,9 +622,9 @@ async function stageDistribution(hasNode) {
         profile,
         platform: process.platform,
         architecture: process.arch,
-        node: hasNode ? relativePath(nodeOutput) : undefined,
-        router: relativePath(routerOutput),
-        renderer: relativePath(rendererOutput),
+        agent: hasAgent ? relativePath(agentOutput) : undefined,
+        broker: relativePath(brokerOutput),
+        console: relativePath(consoleOutput),
         libraries: relativePath(libraryOutput),
         runtimes: Array.from(runtimeFiles.keys()).sort(),
     };
@@ -654,7 +657,7 @@ async function collectRuntimeFiles(directories) {
 
 async function cleanOutputs() {
     await removeDirectory(distRoot, root);
-    await removeDirectory(streamingBuildDir, streamingCxxDir);
+    await removeDirectory(streamerBuildDir, streamerCxxDir);
 }
 
 async function ffmpegUsable(directory) {

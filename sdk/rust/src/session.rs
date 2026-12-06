@@ -24,7 +24,7 @@ use hal::{DEFAULT_VIDEO_SLOT_COUNT, Graphics, TextureFormat, TextureSlots};
 use input::{Input, InputBounds, InputMessage};
 use interop::{IntoGateway, IntoStreaming};
 use parking_lot::Mutex;
-use streaming::{
+use streamer::{
     channel::{RTCDataChannel, Sink, SinkListener},
     codec::RTCVideoCodecFactories,
     connection::{
@@ -67,7 +67,7 @@ pub enum MediaSessionError {
 
     /// WebRTC could not create or configure the peer connection.
     #[error("peer connection failed: {0}")]
-    Rtc(#[from] streaming::connection::RTCError),
+    Rtc(#[from] streamer::connection::RTCError),
 
     /// A video or audio track could not be created.
     #[error("media track failed: {0}")]
@@ -75,15 +75,15 @@ pub enum MediaSessionError {
 
     /// WebRTC could not create an offer or answer.
     #[error("description creation failed: {0}")]
-    CreateDescription(#[from] streaming::description::CreateDescriptionError),
+    CreateDescription(#[from] streamer::description::CreateDescriptionError),
 
     /// WebRTC could not apply a local or remote description.
     #[error("description application failed: {0}")]
-    SetDescription(#[from] streaming::description::SetDescriptionError),
+    SetDescription(#[from] streamer::description::SetDescriptionError),
 
     /// WebRTC rejected a remote ICE candidate.
     #[error("ICE candidate failed: {0}")]
-    IceCandidate(#[from] streaming::description::AddIceCandidateError),
+    IceCandidate(#[from] streamer::description::AddIceCandidateError),
 
     /// The input worker thread could not be started.
     #[error("input worker failed: {0}")]
@@ -951,7 +951,7 @@ where
             codec,
             session.settings.codec.into_streaming(),
             graphics.clone(),
-        )) as Box<dyn streaming::codec::IVideoEncoderFactory>
+        )) as Box<dyn streamer::codec::IVideoEncoderFactory>
     });
 
     let peer = RTCPeerConnection::new(
@@ -966,7 +966,7 @@ where
     if let Some(settings) = bitrate_settings
         && !peer.set_bitrate(settings)
     {
-        return Err(streaming::connection::RTCError::SetBitrateFailed.into());
+        return Err(streamer::connection::RTCError::SetBitrateFailed.into());
     }
 
     if let Some(audio_track) = &audio_track {

@@ -4,7 +4,7 @@ use std::{collections::HashMap, sync::Arc, task::Poll};
 
 use anyhow::{Result, anyhow};
 use hal::Graphics;
-use streaming::codec::{
+use streamer::codec::{
     ICodecError, ICodecSupport, IEncodedImage, IEncoderInfo, IRateControlParameters,
     ISdpVideoFormat, IVideoCodecSettings, IVideoEncoder, IVideoEncoderFactory,
     IVideoEncoderOptions,
@@ -99,7 +99,7 @@ impl VideoCodecCatalog {
 
     /// Returns decoder implementations available for `id`.
     ///
-    /// The streaming layer retains decoder interfaces, but this SDK does not
+    /// The streamer layer retains decoder interfaces, but this SDK does not
     /// install a concrete decoder implementation yet.
     pub fn decoder_implementations(_id: VideoCodecId) -> Vec<VideoCodec> {
         Vec::new()

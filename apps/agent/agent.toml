@@ -1,6 +1,6 @@
 [server]
 address = "http://127.0.0.1:8080"
-name = "Nictus Host"
+name = "Nictus Agent"
 heartbeat-seconds = 10
 reconnect-seconds = 3
 

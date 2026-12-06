@@ -1,5 +1,5 @@
 {
-    "name": "@nictus/renderer",
+    "name": "@nictus/console",
     "private": true,
     "version": "0.0.0",
     "type": "module",

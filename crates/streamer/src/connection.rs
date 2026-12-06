@@ -148,7 +148,7 @@ pub struct RTCPlayoutDelayFieldTrial {
 /// # Examples
 ///
 /// ```
-/// use nictus_streaming::connection::{
+/// use nictus_streamer::connection::{
 ///     RTCFieldTrials,
 ///     RTCPlayoutDelayFieldTrial,
 /// };
@@ -298,7 +298,7 @@ impl fmt::Display for RTCFieldTrials {
 /// # Example
 ///
 /// ```no_run
-/// use nictus_streaming::connection::{RTCConfigurationBuilder, RTCIceServerBuilder};
+/// use nictus_streamer::connection::{RTCConfigurationBuilder, RTCIceServerBuilder};
 ///
 /// let stun = RTCIceServerBuilder::default()
 ///     .set_urls(vec!["stun:stun.l.google.com:19302".into()])
@@ -525,7 +525,7 @@ impl RTCPeerConnection {
     /// # Example
     ///
     /// ```no_run
-    /// use nictus_streaming::{
+    /// use nictus_streamer::{
     ///     codec::RTCVideoCodecFactories,
     ///     connection::{RTCConfiguration, RTCError, RTCPeerConnection},
     ///     observer::RTCPeerConnectionObserver,

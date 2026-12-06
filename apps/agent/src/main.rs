@@ -30,16 +30,16 @@ pub static NvOptimusEnablement: u32 = 1;
 pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 
 #[derive(Debug, Parser)]
-#[command(name = "node", version, about = "Nictus headless streaming node")]
+#[command(name = "agent", version, about = "Nictus headless streaming agent")]
 struct Args {
     /// Host configuration file.
-    #[arg(short, long, default_value = "./node.toml")]
+    #[arg(short, long, default_value = "./agent.toml")]
     config: PathBuf,
 
     /// Tracing filter.
     #[arg(
         long,
-        default_value = "nictus=info,capture=info,nictus_capture=warn,codec=warn,codec.lifecycle=info,graphics=info,rtc=info,node=info"
+        default_value = "nictus=info,nictus_agent=info,capture=info,nictus_capture=warn,codec=warn,codec.lifecycle=info,graphics=info,rtc=info,agent=info"
     )]
     log_filter: String,
 }
@@ -57,7 +57,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    tracing::info!(path = %args.config.display(), "Nictus node starting");
+    tracing::info!(path = %args.config.display(), "Nictus agent starting");
 
     let config = Config::load(&args.config)?;
 

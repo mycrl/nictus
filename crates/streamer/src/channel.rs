@@ -284,7 +284,7 @@ impl RTCPeerConnection {
     /// # Example
     ///
     /// ```no_run
-    /// use nictus_streaming::{
+    /// use nictus_streamer::{
     ///     channel::DataChannelOptions,
     ///     connection::{RTCError, RTCPeerConnection},
     /// };

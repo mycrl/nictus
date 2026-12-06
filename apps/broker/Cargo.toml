@@ -1,12 +1,12 @@
 [package]
-name = "nictus-router"
+name = "nictus-broker"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Nictus browser and signaling router"
+description = "Nictus browser and signaling broker"
 
 [[bin]]
-name = "router"
+name = "broker"
 path = "src/main.rs"
 
 [dependencies]

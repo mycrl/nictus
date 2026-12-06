@@ -45,7 +45,7 @@ available.
 
 When browser input is enabled, the
 [usbip-win2](https://github.com/vadimgrn/usbip-win2) client and its signed UDE
-driver are required. Enable input in `node.toml`:
+driver are required. Enable input in `agent.toml`:
 
 ```toml
 [input]
@@ -218,11 +218,11 @@ Run scoped checks after changing the corresponding components:
 
 ```powershell
 cargo clippy -p nictus-hal -p nictus-convert -p nictus-codec `
-  -p nictus-capture -p nictus-input -p nictus-streaming -p nictus -p nictus-node `
+  -p nictus-capture -p nictus-input -p nictus-streamer -p nictus -p nictus-agent `
   --all-targets -- -D warnings
 
 yarn workspace @nictus/sdk typecheck
-yarn build:renderer
+yarn build:console
 ```
 
 Runtime capture, audio, browser, and USB/IP attachment checks require a real
@@ -258,8 +258,8 @@ $env:USBIP_EXE = "C:\Program Files\USBip\usbip.exe"
 ### USB/IP attach fails
 
 Confirm usbip-win2 and its UDE driver are installed, reboot after driver
-installation, and run the node with the privileges required by `usbip.exe`.
+installation, and run the agent with the privileges required by `usbip.exe`.
 
-### Staging fails because a file under `dist/node` is in use
+### Staging fails because a file under `dist/agent` is in use
 
-Stop any running `node.exe` copied into `dist/node`, then rerun the build.
+Stop any running `agent.exe` copied into `dist/agent`, then rerun the build.

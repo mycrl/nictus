@@ -27,7 +27,7 @@ pub(crate) use bridge::{IDecoderFactoryHandle, IEncoderFactoryHandle};
 
 /// Concrete codec factories supplied to one peer connection.
 ///
-/// Streaming owns only the WebRTC-facing interfaces and bridges. The caller
+/// Streamer owns only the WebRTC-facing interfaces and bridges. The caller
 /// chooses and constructs the concrete implementations.
 #[derive(Default)]
 pub struct RTCVideoCodecFactories {
@@ -37,7 +37,7 @@ pub struct RTCVideoCodecFactories {
     pub decoder: Option<Box<dyn IVideoDecoderFactory>>,
 }
 
-/// Error classification shared between streaming and concrete codec adapters.
+/// Error classification shared between streamer and concrete codec adapters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ICodecError {
     /// The caller supplied invalid arguments or an invalid state.

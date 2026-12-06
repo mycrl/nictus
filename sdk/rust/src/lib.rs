@@ -29,7 +29,7 @@ pub use hal;
 pub use interop;
 
 #[cfg(feature = "media")]
-pub use streaming;
+pub use streamer;
 
 pub use gateway;
 pub use protorpc;
@@ -53,7 +53,7 @@ pub fn initialize() -> bool {
         return false;
     }
 
-    if let Err(error) = streaming::initialize() {
+    if let Err(error) = streamer::initialize() {
         tracing::error!(target: "nictus", "{error:?}");
 
         return false;
@@ -72,7 +72,7 @@ pub fn initialize() -> bool {
 pub fn shutdown() {
     if INITIALIZED.swap(false, Ordering::AcqRel) {
         codec::remove_log_handler();
-        streaming::shutdown();
+        streamer::shutdown();
     }
 }
 

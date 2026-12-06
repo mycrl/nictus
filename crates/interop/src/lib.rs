@@ -1,10 +1,10 @@
 #![warn(missing_docs)]
 
-//! Conversions between transport-neutral gateway types and WebRTC streaming
+//! Conversions between transport-neutral gateway types and WebRTC streamer
 //! types.
 //!
 //! This crate is an adapter boundary for the Nictus SDK. It depends on both
-//! `gateway` and `streaming`; those crates must not depend on it.
+//! `gateway` and `streamer`; those crates must not depend on it.
 
 use gateway::{
     RTCIceCandidate as GatewayIceCandidate, RTCIceServer as GatewayIceServer,
@@ -13,22 +13,22 @@ use gateway::{
     VideoResolution as GatewayVideoResolution, VideoSettings as GatewayVideoSettings,
 };
 
-use streaming::{
+use streamer::{
     VideoResolution, VideoSettings,
     codec::VideoCodecId,
     connection::RTCIceServer,
     description::{RTCIceCandidate, RTCSessionDescription, RTCSessionDescriptionType},
 };
 
-/// Converts a gateway type into its streaming representation.
+/// Converts a gateway type into its streamer representation.
 ///
-/// The trait is defined by this crate because neither `gateway` nor `streaming`
+/// The trait is defined by this crate because neither `gateway` nor `streamer`
 /// owns both types involved in these conversions.
 ///
 /// ```
 /// use gateway::VideoCodec;
 /// use nictus_interop::IntoStreaming;
-/// use streaming::codec::VideoCodecId;
+/// use streamer::codec::VideoCodecId;
 ///
 /// assert_eq!(
 ///     VideoCodec::H264.into_streaming(),
@@ -36,19 +36,19 @@ use streaming::{
 /// );
 /// ```
 pub trait IntoStreaming {
-    /// Converted streaming type.
+    /// Converted streamer type.
     type Output;
 
-    /// Converts this gateway value into its streaming representation.
+    /// Converts this gateway value into its streamer representation.
     fn into_streaming(self) -> Self::Output;
 }
 
-/// Converts a streaming type into its gateway representation.
+/// Converts a streamer type into its gateway representation.
 ///
 /// ```
 /// use gateway::VideoCodec;
 /// use nictus_interop::IntoGateway;
-/// use streaming::codec::VideoCodecId;
+/// use streamer::codec::VideoCodecId;
 ///
 /// assert_eq!(
 ///     VideoCodecId::AV1.into_gateway(),
@@ -59,7 +59,7 @@ pub trait IntoGateway {
     /// Converted gateway type.
     type Output;
 
-    /// Converts this streaming value into its gateway representation.
+    /// Converts this streamer value into its gateway representation.
     fn into_gateway(self) -> Self::Output;
 }
 

@@ -1,12 +1,12 @@
 [package]
-name = "nictus-node"
+name = "nictus-agent"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Nictus headless streaming host"
+description = "Nictus headless streaming agent"
 
 [[bin]]
-name = "node"
+name = "agent"
 path = "src/main.rs"
 
 [dependencies]

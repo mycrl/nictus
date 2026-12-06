@@ -7,7 +7,7 @@ use nictus::{
     },
     gateway::VideoCodec,
     hal::Graphics,
-    streaming::VideoResolution,
+    streamer::VideoResolution,
 };
 
 use serde::Deserialize;

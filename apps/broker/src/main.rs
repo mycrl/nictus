@@ -17,9 +17,9 @@ use crate::{service::Service, transport::GatewayServer};
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "router",
+    name = "broker",
     version,
-    about = "Nictus HTTP, WebSocket, and gateway router"
+    about = "Nictus HTTP, WebSocket, and gateway broker"
 )]
 struct Args {
     /// HTTP listen address.
@@ -35,7 +35,7 @@ struct Args {
     ice_servers: String,
 
     /// Tracing filter.
-    #[arg(long, default_value = "router=info")]
+    #[arg(long, default_value = "broker=info")]
     log_filter: String,
 
     /// Seconds before an inactive node leaves discovery.

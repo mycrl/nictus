@@ -45,7 +45,7 @@ fn main() -> Result<()> {
     println!("cargo:rerun-if-env-changed=WEBRTC_DIR");
 
     if env::var_os("CARGO_CFG_WINDOWS").is_none() {
-        bail!("the streaming C++ build currently supports Windows only");
+        bail!("the streamer C++ build currently supports Windows only");
     }
 
     let out_dir = env::var("OUT_DIR")?;
@@ -78,7 +78,7 @@ fn compile_sources(ffmpeg_dir: &str, webrtc_src: &str, config: &str) -> Result<(
 
     sources.sort();
     if sources.is_empty() {
-        bail!("no streaming C++ sources were found");
+        bail!("no streamer C++ sources were found");
     }
 
     let mut build = cc::Build::new();
@@ -120,7 +120,7 @@ fn compile_sources(ffmpeg_dir: &str, webrtc_src: &str, config: &str) -> Result<(
         build.file(source);
     }
 
-    build.compile("nictus_streaming_cxx");
+    build.compile("nictus_streamer_cxx");
     Ok(())
 }
 

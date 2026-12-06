@@ -2,7 +2,7 @@
 
 Nictus is a low-latency Windows desktop capture and WebRTC streaming SDK.
 Applications can use the Rust native SDK and TypeScript browser SDK directly;
-`apps/node`, `apps/router`, and `apps/renderer` are reference integrations.
+`apps/agent`, `apps/broker`, and `apps/console` are reference integrations.
 
 ## Hard Limits
 
@@ -16,11 +16,11 @@ Applications can use the Rust native SDK and TypeScript browser SDK directly;
 
 ## Module Responsibilities
 
-- `apps/node`: loads `node.toml`, registers the host, maintains heartbeat and
+- `apps/agent`: loads `agent.toml`, registers the host, maintains heartbeat and
   reconnect, validates advertised codecs against the shared graphics device,
   and runs each media session on its own thread. Media behavior is delegated to
   `sdk/rust`.
-- `apps/router`: owns the single HTTP server and the browser/node WebSocket
+- `apps/broker`: owns the single HTTP server and the browser/node WebSocket
   endpoints. It validates node capabilities, manages sessions, and caches
   preview snapshots.
 - `crates/gateway`: owns transport-neutral protorpc services, node/session
@@ -38,7 +38,7 @@ Applications can use the Rust native SDK and TypeScript browser SDK directly;
 - `crates/codec`: owns media frame types, FFmpeg encoder contexts, hardware frame
   setup, lazy RGB→NV12 conversion, packet output, and frame lifetime. It uses
   `hal::Graphics`/`hal::Texture` and does not perform direct D3D11 COM work.
-- `crates/streaming`: owns librtc, PeerConnection/track objects, WebRTC codec
+- `crates/streamer`: owns librtc, PeerConnection/track objects, WebRTC codec
   interfaces, RTP submission, transport configuration, and the C ABI. Concrete
   encoder factories are injected by the caller.
 - `crates/input`: owns browser-to-host keyboard and mouse injection, including
@@ -48,7 +48,7 @@ Applications can use the Rust native SDK and TypeScript browser SDK directly;
   tracks, input, and SDK lifecycle.
 - `sdk/typescript`: owns browser Gateway integration, WebRTC sessions, media
   stream delivery, input transport, statistics, and adaptive jitter buffering.
-- `apps/renderer`: binds SDK media to the DOM and implements UI. It must use node
+- `apps/console`: binds SDK media to the DOM and implements UI. It must use node
   capabilities and real stats, never mock node or media data.
 
 ## Main Flows
@@ -70,9 +70,9 @@ shared Graphics device/context
 Control plane:
 
 ```text
-node.toml
+agent.toml
   -> node registration and capabilities
-  -> router node entry
+  -> broker node entry
   -> browser session request
   -> protorpc signaling
   -> MediaSession using the node's shared Nictus graphics
@@ -178,18 +178,18 @@ node.toml
 - All D3D11 device, texture, conversion, and lifetime work stays in HAL.
 - `crates/codec` may construct FFmpeg hardware contexts from the HAL device
   handle, but must use HAL APIs for texture access and conversion.
-- `crates/streaming` must not depend on a concrete FFmpeg codec. Concrete
+- `crates/streamer` must not depend on a concrete FFmpeg codec. Concrete
   `IVideoEncoderFactory` implementations are injected through
   `RTCVideoCodecFactories`; the reference SDK implementations live in
   `sdk/rust/src/codec.rs`.
 - Gateway signaling uses protorpc streams; do not add another signaling socket.
 - Public gateway APIs use Rust serde types; generated protobuf types remain
   private.
-- A `crates/streaming/cxx/rtc.h` layout or semantic change updates both ABI
+- A `crates/streamer/cxx/rtc.h` layout or semantic change updates both ABI
   version constants. They are currently version 20.
 - Node codecs are advertised only after probing implementations on the shared
   `Graphics` device. Do not advertise a codec that has no usable encoder.
-- Resolutions and frame rates come from `node.toml`. Browser bitrate is a
+- Resolutions and frame rates come from `agent.toml`. Browser bitrate is a
   ceiling; WebRTC recommendations choose the active target.
 
 ## Code Style
@@ -229,16 +229,16 @@ for (auto& a : b) {
 Run scoped checks relevant to changed files:
 
 ```powershell
-cargo build -p nictus-node
+cargo build -p nictus-agent
 cargo clippy -p nictus-hal -p nictus-convert -p nictus-codec `
-  -p nictus-capture -p nictus-streaming -p nictus -p nictus-node `
+  -p nictus-capture -p nictus-streamer -p nictus -p nictus-agent `
   --all-targets -- -D warnings
 yarn workspace @nictus/sdk typecheck
-yarn build:renderer
+yarn build:console
 ```
 
 Format changed C++ with repository `clang-format` and changed Rust with scoped
 `cargo fmt`. Do not proactively start services or run browser/device/audio/video
 validation; leave runtime checks to the user and report what remains. If
-`crates/streaming/cxx/rtc.h` changes, also rebuild the native librtc bridge and
+`crates/streamer/cxx/rtc.h` changes, also rebuild the native librtc bridge and
 `crates/gateway/dist` when its public bridge changes.

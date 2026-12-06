@@ -1,5 +1,5 @@
 [package]
-name = "nictus-streaming"
+name = "nictus-streamer"
 version = "0.0.1"
 edition = "2024"
 description = "Facilitating high-level interactions between Rust and WebRTC"
