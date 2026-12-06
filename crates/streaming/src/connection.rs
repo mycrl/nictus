@@ -167,7 +167,7 @@ pub struct RTCPlayoutDelayFieldTrial {
 ///      WebRTC-Pacer-FastRetransmissions/Enabled/"
 /// );
 /// ```
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RTCFieldTrials {
     /// Forces the sender playout-delay RTP header extension.
     pub force_send_playout_delay: Option<RTCPlayoutDelayFieldTrial>,
@@ -189,6 +189,23 @@ pub struct RTCFieldTrials {
     pub bwe_rapid_recovery_experiment: Option<bool>,
     /// Additional version-specific trials.
     pub custom: Vec<RTCFieldTrial>,
+}
+
+impl Default for RTCFieldTrials {
+    fn default() -> Self {
+        Self {
+            congestion_window_queue_size_ms: Some(50),
+            congestion_window_min_bitrate_bps: Some(300000),
+            congestion_window_drop_frame: Some(true),
+            pacing_factor: Some(2.0),
+            alr_probing: Some(true),
+            pacer_drain_queue: Some(true),
+            pacer_fast_retransmissions: Some(true),
+            bwe_rapid_recovery_experiment: Some(true),
+            force_send_playout_delay: None,
+            custom: Vec::new(),
+        }
+    }
 }
 
 impl fmt::Display for RTCFieldTrials {
@@ -314,7 +331,7 @@ impl Default for RTCConfiguration {
             ice_servers: Vec::new(),
             ice_candidate_pool_size: 0,
             pacer_burst_interval_ms: None,
-            field_trials: None,
+            field_trials: Some(RTCFieldTrials::default()),
         }
     }
 }
