@@ -5,7 +5,7 @@ edition = "2024"
 license = "MIT"
 description = "Low-latency Windows display capture for Nictus"
 
-[target.'cfg(windows)'.dependencies]
+[dependencies]
 cpal = "0.18.2"
 thiserror = { workspace = true }
 tracing = { workspace = true }
