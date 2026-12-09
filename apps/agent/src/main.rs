@@ -1,3 +1,4 @@
+mod bridge;
 mod config;
 mod monitor;
 mod node;
@@ -8,7 +9,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use anyhow::{Result, bail};
 use clap::Parser;
-use nictus::Nictus;
+use nictus_core::Nictus;
 use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::{config::Config, node::Node};
@@ -61,7 +62,7 @@ async fn main() -> Result<()> {
 
     let config = Config::load(&args.config)?;
 
-    if !nictus::initialize() {
+    if !nictus_core::initialize() {
         bail!("failed to initialize the Nictus SDK");
     }
 
@@ -72,7 +73,7 @@ async fn main() -> Result<()> {
     };
 
     drop(nictus);
-    nictus::shutdown();
+    nictus_core::shutdown();
 
     result
 }

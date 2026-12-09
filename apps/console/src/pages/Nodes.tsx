@@ -9,7 +9,7 @@ import {
     type VideoCodec,
     type VideoResolution,
     type VideoSettings,
-} from "@nictus/sdk";
+} from "@nictus/core";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { gatewayClient } from "../services/gateway";
 

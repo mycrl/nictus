@@ -2,17 +2,18 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
-use nictus::{
-    Nictus,
+use gateway::{Session as GatewaySession, Signal as GatewaySignal, SignalInput, VideoCodec};
+use nictus_core::{
+    Nictus, Signal as CoreSignal,
     capture::{AudioCaptureOptions, list_audio_devices},
-    gateway::{Session as GatewaySession, Signal, SignalInput, VideoCodec},
+    desktop::{DesktopMediaSession, DesktopMediaSessionConfig},
     hal::Graphics,
-    session::{MediaSession, MediaSessionConfig, MediaSessionSignaling, MediaSessionState},
+    session::{MediaSessionConfig, MediaSessionSignaling, MediaSessionState},
 };
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-use crate::{config::Config, monitor::Monitor};
+use crate::{bridge, config::Config, monitor::Monitor};
 
 /// One host-side SDK media session running on a dedicated runtime thread.
 pub struct HostSession;
@@ -20,7 +21,7 @@ pub struct HostSession;
 impl HostSession {
     /// Spawns a session driven by one browser signal stream.
     pub fn spawn(
-        output: futures_channel::mpsc::Sender<Signal>,
+        output: futures_channel::mpsc::Sender<GatewaySignal>,
         input: SignalInput,
         session: GatewaySession,
         config: &Config,
@@ -78,7 +79,7 @@ impl HostSession {
         config: &Config,
         codec: VideoCodec,
         graphics: &Arc<Graphics>,
-    ) -> Result<MediaSessionConfig> {
+    ) -> Result<(MediaSessionConfig, DesktopMediaSessionConfig)> {
         let monitor = Monitor::find(config.capture.monitor.as_deref())?;
         let audio = if config.audio.enabled {
             let device = match (config.audio.device.as_deref(), list_audio_devices()) {
@@ -116,36 +117,42 @@ impl HostSession {
             None
         };
 
-        let mut media = MediaSessionConfig::new(monitor);
-        media.audio = audio;
+        let mut media = MediaSessionConfig::new();
         media.ice_candidate_pool_size = config.streaming.ice_candidate_pool_size;
         media.encoder_implementation = config.streaming.encoder(codec, graphics)?;
-        media.cursor = config.capture.cursor;
-        media.draw_border = config.capture.draw_border;
-        media.input_enabled = config.input.enabled;
 
-        Ok(media)
+        let mut desktop = DesktopMediaSessionConfig::new(monitor);
+        desktop.audio = audio;
+        desktop.cursor = config.capture.cursor;
+        desktop.draw_border = config.capture.draw_border;
+        desktop.input_enabled = config.input.enabled;
+
+        Ok((media, desktop))
     }
 }
 
 struct HostSessionRuntime {
-    media: MediaSession,
+    media: DesktopMediaSession,
     failures: UnboundedReceiver<String>,
 }
 
 impl HostSessionRuntime {
     async fn new(
-        output: futures_channel::mpsc::Sender<Signal>,
+        output: futures_channel::mpsc::Sender<GatewaySignal>,
         session: GatewaySession,
         config: &Config,
         nictus: Arc<Nictus>,
     ) -> Result<Self> {
         let session_id = session.id.clone();
+        let core_session = bridge::session(&session);
         let (failure_tx, failures) = tokio::sync::mpsc::unbounded_channel();
+        let (media_config, desktop_config) =
+            HostSession::media_config(config, session.settings.codec, nictus.graphics())?;
         let media = nictus
-            .create_media_session(
-                HostSession::media_config(config, session.settings.codec, nictus.graphics())?,
-                session,
+            .create_desktop_media_session(
+                media_config,
+                desktop_config,
+                core_session,
                 SessionSignaling {
                     outbound: output,
                     failures: failure_tx,
@@ -165,6 +172,7 @@ impl HostSessionRuntime {
                         return Ok(());
                     };
 
+                    let signal = bridge::signal_to_core(signal);
                     self.media.on_signal(signal).await?;
                 }
                 failure = self.failures.recv() => {
@@ -176,14 +184,18 @@ impl HostSessionRuntime {
 }
 
 struct SessionSignaling {
-    outbound: futures_channel::mpsc::Sender<Signal>,
+    outbound: futures_channel::mpsc::Sender<GatewaySignal>,
     failures: UnboundedSender<String>,
     session_id: String,
 }
 
 impl MediaSessionSignaling for SessionSignaling {
-    fn on_signal(&self, signal: Signal) {
-        if let Err(error) = self.outbound.clone().try_send(signal) {
+    fn on_signal(&self, signal: CoreSignal) {
+        if let Err(error) = self
+            .outbound
+            .clone()
+            .try_send(bridge::signal_to_gateway(signal))
+        {
             tracing::warn!(
                 session_id = %self.session_id,
                 error = ?error,

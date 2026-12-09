@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import type { StreamStats, StreamVideoSettings } from "@nictus/sdk";
+import type { StreamStats, StreamVideoSettings } from "@nictus/core";
 
 export type StatsMode = "off" | "compact" | "full";
 

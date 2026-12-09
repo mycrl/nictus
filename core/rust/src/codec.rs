@@ -71,6 +71,18 @@ pub struct VideoCodecCatalog;
 
 impl VideoCodecCatalog {
     /// Returns every codec with an encoder available on `graphics`.
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    ///
+    /// use nictus_core::{codec::VideoCodecCatalog, hal::Graphics};
+    ///
+    /// fn list_available(graphics: &Arc<Graphics>) {
+    ///     for codec in VideoCodecCatalog::available(graphics) {
+    ///         println!("{:?}: hardware={}", codec.id, codec.encoder_hardware);
+    ///     }
+    /// }
+    /// ```
     pub fn available(graphics: &Arc<Graphics>) -> Vec<VideoCodecInfo> {
         [VideoCodecId::AVC, VideoCodecId::HEVC, VideoCodecId::AV1]
             .into_iter()
@@ -93,6 +105,21 @@ impl VideoCodecCatalog {
     }
 
     /// Returns encoder implementations available for `id`.
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    ///
+    /// use nictus_core::{
+    ///     codec::{VideoCodecCatalog, VideoCodecId},
+    ///     hal::Graphics,
+    /// };
+    ///
+    /// fn list_h264(graphics: &Arc<Graphics>) {
+    ///     let encoders =
+    ///         VideoCodecCatalog::encoder_implementations(VideoCodecId::AVC, graphics);
+    ///     println!("{} H.264 encoders", encoders.len());
+    /// }
+    /// ```
     pub fn encoder_implementations(id: VideoCodecId, graphics: &Arc<Graphics>) -> Vec<VideoCodec> {
         RuntimeCodecProbe::new(graphics.clone()).probe(VideoCodecType::Encoder(id))
     }
@@ -101,11 +128,28 @@ impl VideoCodecCatalog {
     ///
     /// The streamer layer retains decoder interfaces, but this SDK does not
     /// install a concrete decoder implementation yet.
+    ///
+    /// ```no_run
+    /// use nictus_core::codec::{VideoCodecCatalog, VideoCodecId};
+    ///
+    /// let decoders = VideoCodecCatalog::decoder_implementations(VideoCodecId::AV1);
+    /// assert!(decoders.is_empty());
+    /// ```
     pub fn decoder_implementations(_id: VideoCodecId) -> Vec<VideoCodec> {
         Vec::new()
     }
 
     /// Returns the first codec with an encoder available.
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    ///
+    /// use nictus_core::{codec::VideoCodecCatalog, hal::Graphics};
+    ///
+    /// fn preferred_codec(graphics: &Arc<Graphics>) {
+    ///     println!("{:?}", VideoCodecCatalog::default_encoder(graphics));
+    /// }
+    /// ```
     pub fn default_encoder(graphics: &Arc<Graphics>) -> Option<VideoCodecId> {
         let codecs = Self::available(graphics);
         codecs
@@ -116,6 +160,12 @@ impl VideoCodecCatalog {
     }
 
     /// Returns the first codec with a decoder available.
+    ///
+    /// ```no_run
+    /// use nictus_core::codec::VideoCodecCatalog;
+    ///
+    /// assert!(VideoCodecCatalog::default_decoder().is_none());
+    /// ```
     pub fn default_decoder() -> Option<VideoCodecId> {
         None
     }

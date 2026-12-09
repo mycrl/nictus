@@ -10,10 +10,8 @@ use image::{
     imageops::{self, FilterType},
 };
 
-use nictus::{
-    capture::{MonitorInfo, list_monitors, snapshot as capture_snapshot},
-    gateway::node::NodeClient,
-};
+use gateway::node::NodeClient;
+use nictus_core::capture::{MonitorInfo, list_monitors, snapshot as capture_snapshot};
 
 use tokio::task::spawn_blocking;
 

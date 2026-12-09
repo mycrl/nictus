@@ -6,8 +6,8 @@ import {
     type StreamingConnection,
     type StreamStats,
     type StreamVideoSettings,
-} from "@nictus/sdk";
-import type { MouseMode } from "@nictus/sdk/input";
+} from "@nictus/core";
+import type { MouseMode } from "@nictus/core/input";
 
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { StreamControls } from "../components/StreamControls";

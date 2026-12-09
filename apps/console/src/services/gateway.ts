@@ -7,7 +7,7 @@ import {
     type NodeEvent,
     type SessionInfo,
     type VideoSettings,
-} from "@nictus/sdk";
+} from "@nictus/core";
 
 /** Application-owned WebSocket transport for the gateway byte stream. */
 class WebSocketGatewayTransport implements GatewayObserver {

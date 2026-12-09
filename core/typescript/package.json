@@ -1,5 +1,5 @@
 {
-    "name": "@nictus/sdk",
+    "name": "@nictus/core",
     "version": "1.0.0",
     "description": "Browser SDK for Nictus gateway discovery, WebRTC media, and remote input",
     "license": "MIT",
@@ -16,12 +16,12 @@
             "import": "./src/index.ts"
         },
         "./input": {
-            "types": "./src/input.ts",
-            "import": "./src/input.ts"
+            "types": "./src/input/index.ts",
+            "import": "./src/input/index.ts"
         },
         "./session": {
-            "types": "./src/session.ts",
-            "import": "./src/session.ts"
+            "types": "./src/session/index.ts",
+            "import": "./src/session/index.ts"
         }
     },
     "scripts": {

@@ -218,10 +218,10 @@ Run scoped checks after changing the corresponding components:
 
 ```powershell
 cargo clippy -p nictus-hal -p nictus-convert -p nictus-codec `
-  -p nictus-capture -p nictus-input -p nictus-streamer -p nictus -p nictus-agent `
+  -p nictus-capture -p nictus-input -p nictus-streamer -p nictus-core -p nictus-agent `
   --all-targets -- -D warnings
 
-yarn workspace @nictus/sdk typecheck
+yarn workspace @nictus/core typecheck
 yarn build:console
 ```
 

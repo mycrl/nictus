@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context as AnyhowContext, Result};
 use futures_util::{SinkExt, StreamExt};
-use nictus::protorpc::{
+use protorpc::{
     self,
     result::IoResult,
     transport::{IOStream, Transport},

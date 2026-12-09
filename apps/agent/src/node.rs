@@ -2,15 +2,13 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use futures_util::{StreamExt, stream::BoxStream};
-use nictus::{
-    Nictus,
-    gateway::{
-        GatewayFault, Session as SessionConfig, SessionFuture, SessionHandler, Signal, SignalInput,
-        SignalOutput, VideoCapabilities, VideoCodec, VideoResolution,
-        node::{NodeClient, serve_host_sessions},
-    },
-    protorpc::routers::Routes,
+use gateway::{
+    GatewayFault, Session as SessionConfig, SessionFuture, SessionHandler, Signal, SignalInput,
+    SignalOutput, VideoCapabilities, VideoCodec, VideoResolution,
+    node::{NodeClient, serve_host_sessions},
 };
+use nictus_core::Nictus;
+use protorpc::routers::Routes;
 
 use tokio_yamux::{Config as YamuxConfig, Session as YamuxSession};
 

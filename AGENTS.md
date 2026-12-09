@@ -19,7 +19,7 @@ Applications can use the Rust native SDK and TypeScript browser SDK directly;
 - `apps/agent`: loads `agent.toml`, registers the host, maintains heartbeat and
   reconnect, validates advertised codecs against the shared graphics device,
   and runs each media session on its own thread. Media behavior is delegated to
-  `sdk/rust`.
+  `core/rust`.
 - `apps/broker`: owns the single HTTP server and the browser/node WebSocket
   endpoints. It validates node capabilities, manages sessions, and caches
   preview snapshots.
@@ -43,10 +43,12 @@ Applications can use the Rust native SDK and TypeScript browser SDK directly;
   encoder factories are injected by the caller.
 - `crates/input`: owns browser-to-host keyboard and mouse injection, including
   the USB/IP virtual HID server used by usbip-win2.
-- `sdk/rust`: owns the high-level `Nictus` instance, shared `Graphics`, concrete
-  FFmpeg codec catalog/factories, capture-backed `MediaSession`, signaling,
-  tracks, input, and SDK lifecycle.
-- `sdk/typescript`: owns browser Gateway integration, WebRTC sessions, media
+- `core/rust`: owns the high-level `Nictus` instance, shared `Graphics`,
+  concrete FFmpeg codec catalog/factories, source-agnostic `MediaSession`,
+  transport-neutral session/signaling types, tracks, frame submission, and SDK
+  lifecycle. Desktop capture and input live in `desktop`, separate from the core
+  session. It must not depend on gateway or protorpc.
+- `core/typescript`: owns browser Gateway integration, WebRTC sessions, media
   stream delivery, input transport, statistics, and adaptive jitter buffering.
 - `apps/console`: binds SDK media to the DOM and implements UI. It must use node
   capabilities and real stats, never mock node or media data.
@@ -171,7 +173,7 @@ agent.toml
   desktop rectangle. Relative pointer deltas are clamped to the same monitor.
   Browser wheel `deltaY` is inverted at the Windows injection boundary.
 - Stop capture before releasing tracks, data channels, peer connections, and
-  frames. Call `nictus::shutdown()` only after all librtc objects are gone.
+  frames. Call `nictus_core::shutdown()` only after all librtc objects are gone.
 
 ### Boundaries and Protocol
 
@@ -181,8 +183,11 @@ agent.toml
 - `crates/streamer` must not depend on a concrete FFmpeg codec. Concrete
   `IVideoEncoderFactory` implementations are injected through
   `RTCVideoCodecFactories`; the reference SDK implementations live in
-  `sdk/rust/src/codec.rs`.
+  `core/rust/src/codec.rs`.
 - Gateway signaling uses protorpc streams; do not add another signaling socket.
+- `core/rust` owns its media and signaling types. Applications adapt control
+  plane types into `nictus-core`; core must not depend on gateway, protorpc, or
+  the gateway interop adapter.
 - Public gateway APIs use Rust serde types; generated protobuf types remain
   private.
 - A `crates/streamer/cxx/rtc.h` layout or semantic change updates both ABI
@@ -231,9 +236,9 @@ Run scoped checks relevant to changed files:
 ```powershell
 cargo build -p nictus-agent
 cargo clippy -p nictus-hal -p nictus-convert -p nictus-codec `
-  -p nictus-capture -p nictus-streamer -p nictus -p nictus-agent `
+  -p nictus-capture -p nictus-streamer -p nictus-core -p nictus-agent `
   --all-targets -- -D warnings
-yarn workspace @nictus/sdk typecheck
+yarn workspace @nictus/core typecheck
 yarn build:console
 ```
 

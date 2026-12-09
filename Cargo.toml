@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["./crates/*", "./apps/agent", "./apps/broker", "sdk/rust"]
+members = ["./crates/*", "./apps/agent", "./apps/broker", "core/rust"]
 
 [profile.release]
 debug-assertions = false
@@ -39,5 +39,4 @@ convert = { path = "./crates/convert", package = "nictus-convert" }
 hal = { path = "./crates/hal", package = "nictus-hal" }
 input = { path = "./crates/input", package = "nictus-input" }
 codec = { path = "./crates/codec", package = "nictus-codec" }
-interop = { path = "./crates/interop", package = "nictus-interop" }
-nictus = { path = "./sdk/rust", package = "nictus" }
+nictus-core = { path = "./core/rust" }

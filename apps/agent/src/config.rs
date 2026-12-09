@@ -1,11 +1,11 @@
 use std::{fs, path::Path, sync::Arc};
 
 use anyhow::{Context, Result, bail};
-use nictus::{
+use gateway::VideoCodec;
+use nictus_core::{
     codec::{
         VideoCodec as VideoCodecImplementation, VideoCodecCatalog, VideoCodecId, VideoCodecType,
     },
-    gateway::VideoCodec,
     hal::Graphics,
     streamer::VideoResolution,
 };

@@ -16,14 +16,12 @@ use axum::{
 };
 
 use futures_util::{StreamExt, stream::FuturesUnordered};
-use nictus::{
-    gateway::server::{NodeTransport, Service, serve_browser_control, serve_node_control},
-    protorpc::{
-        self,
-        result::IoResult,
-        routers::Routes,
-        transport::{IOStream, Transport},
-    },
+use gateway::server::{NodeTransport, Service, serve_browser_control, serve_node_control};
+use protorpc::{
+    self,
+    result::IoResult,
+    routers::Routes,
+    transport::{IOStream, Transport},
 };
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};

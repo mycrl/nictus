@@ -14,7 +14,9 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 futures-channel = "0.3"
 futures-util = { workspace = true }
-nictus = { workspace = true }
+gateway = { workspace = true }
+nictus-core = { workspace = true }
+protorpc = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
 tokio-tungstenite = { version = "0.29", features = [
