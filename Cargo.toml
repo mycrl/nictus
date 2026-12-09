@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["./crates/*", "./apps/agent", "./apps/broker", "core/rust"]
+members = ["./crates/gateway", "./apps/agent", "./apps/broker", "core"]
+exclude = ["./crates/interop"]
 
 [profile.release]
 debug-assertions = false
@@ -33,10 +34,4 @@ protorpc = { git = "https://github.com/mycrl/protorpc" }
 protorpc-build = { git = "https://github.com/mycrl/protorpc" }
 
 gateway = { path = "./crates/gateway", package = "nictus-gateway" }
-streamer = { path = "./crates/streamer", package = "nictus-streamer" }
-capture = { path = "./crates/capture", package = "nictus-capture" }
-convert = { path = "./crates/convert", package = "nictus-convert" }
-hal = { path = "./crates/hal", package = "nictus-hal" }
-input = { path = "./crates/input", package = "nictus-input" }
-codec = { path = "./crates/codec", package = "nictus-codec" }
-nictus-core = { path = "./core/rust" }
+nictus-core = { path = "./core" }

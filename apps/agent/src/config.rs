@@ -3,9 +3,8 @@ use std::{fs, path::Path, sync::Arc};
 use anyhow::{Context, Result, bail};
 use gateway::VideoCodec;
 use nictus_core::{
-    codec::{
-        VideoCodec as VideoCodecImplementation, VideoCodecCatalog, VideoCodecId, VideoCodecType,
-    },
+    adapter::VideoCodecCatalog,
+    codec::{VideoCodec as VideoCodecImplementation, VideoCodecId, VideoCodecType},
     hal::Graphics,
     streamer::VideoResolution,
 };

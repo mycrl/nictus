@@ -1,0 +1,222 @@
+import {
+    AdaptiveJitterBufferController,
+} from "../jitter/index.js";
+import { PeerConnectionController } from "./peer-connection-controller.js";
+import { SignalChannel, type Signal } from "./signal-channel.js";
+import { StreamStatsReader, type StreamStats } from "./stream-stats.js";
+import type {
+    MediaSessionBackendConfig,
+    MediaSessionProvider,
+    MediaSessionSignaling,
+    MediaSessionState,
+    SessionInfo,
+    SessionParams,
+} from "./index.js";
+
+export class MediaSessionBackend extends EventTarget {
+    /**
+     * Immutable session metadata supplied by the session provider.
+     */
+    public readonly session: SessionInfo;
+
+    private readonly peer: PeerConnectionController;
+    private readonly signaling: SignalChannel;
+    private readonly stats: StreamStatsReader;
+    private readonly adaptiveJitterBuffer: AdaptiveJitterBufferController;
+    private readonly sessionSignaling: MediaSessionSignaling;
+    private readonly unsubscribeConnectionState: () => void;
+    private started = false;
+    private closed = false;
+
+    private constructor(
+        session: SessionInfo,
+        signalWriter: WritableStreamDefaultWriter,
+        signalReader: ReadableStreamDefaultReader,
+        config: MediaSessionBackendConfig,
+        sessionSignaling: MediaSessionSignaling,
+    ) {
+        super();
+        this.session = session;
+        this.sessionSignaling = sessionSignaling;
+
+        // Jitter-buffer sampling reuses the same stats reader as application
+        // subscribers. StreamStatsReader coalesces concurrent requests.
+        this.adaptiveJitterBuffer = new AdaptiveJitterBufferController(
+            config.adaptiveJitterBuffer,
+            () => this.getStats(),
+        );
+        this.peer = new PeerConnectionController({
+            iceServers: session.iceServers,
+            rtcConfiguration: config.rtcConfiguration,
+            iceCandidatePoolSize: config.iceCandidatePoolSize,
+            audioEnabled: config.audioEnabled,
+            jitterBuffer: this.adaptiveJitterBuffer,
+        });
+        this.stats = new StreamStatsReader(this.peer, this.adaptiveJitterBuffer);
+
+        // SignalChannel receives remote signals and writes local descriptions
+        // and ICE candidates. It closes the whole session when the remote stream
+        // ends unexpectedly.
+        this.signaling = new SignalChannel(
+            signalWriter,
+            signalReader,
+            this.peer,
+            () => void this.close(),
+            (signal) => this.sessionSignaling.onSignal?.(signal),
+        );
+        this.unsubscribeConnectionState = this.peer.subscribeConnectionState((state) => {
+            this.sessionSignaling.onStateChange?.(toMediaSessionState(state));
+            this.dispatchEvent(
+                new CustomEvent<RTCPeerConnectionState>("connectionstatechange", {
+                    detail: state,
+                }),
+            );
+        });
+    }
+
+    /**
+     * Opens one provider session without starting negotiation.
+     */
+    public static async open(
+        provider: MediaSessionProvider,
+        params: SessionParams,
+        config: MediaSessionBackendConfig,
+        signaling: MediaSessionSignaling,
+    ): Promise<MediaSessionBackend> {
+        // The provider expects a readable signal stream. The writable half is
+        // retained by SignalChannel for local offer, answer, and candidate data.
+        const signals = new TransformStream();
+        let connection;
+
+        try {
+            connection = await provider.createSession(params, signals.readable);
+        } catch (error) {
+            await signals.writable.abort(error).catch(() => {});
+
+            throw error;
+        }
+
+        return new MediaSessionBackend(
+            connection.session,
+            signals.writable.getWriter(),
+            connection.output.getReader(),
+            config,
+            signaling,
+        );
+    }
+
+    /**
+     * Starts the browser offer for this session.
+     */
+    public async start(): Promise<void> {
+        if (this.closed) {
+            throw new Error("media session is closed");
+        }
+
+        if (this.started) {
+            return;
+        }
+
+        this.started = true;
+        try {
+            await this.signaling.startAsOfferer();
+        } catch (error) {
+            await this.close();
+
+            throw error;
+        }
+    }
+
+    /**
+     * Applies one remote signaling message.
+     */
+    public async onSignal(signal: Signal): Promise<void> {
+        if (this.closed) {
+            throw new Error("media session is closed");
+        }
+
+        await this.signaling.handleSignal(signal);
+    }
+
+    /**
+     * Returns inbound audio and video tracks.
+     */
+    public get mediaStream(): MediaStream {
+        return this.peer.getMediaStream();
+    }
+
+    /**
+     * Returns the aggregate peer-connection state.
+     */
+    public get connectionState(): RTCPeerConnectionState {
+        return this.peer.getConnectionState();
+    }
+
+    /**
+     * Returns whether this session has completed shutdown.
+     */
+    public get isClosed(): boolean {
+        return this.closed;
+    }
+
+    /**
+     * Returns the current input data-channel state.
+     */
+    public getInputChannelState(): RTCDataChannelState {
+        return this.peer.getInputChannelState();
+    }
+
+    /**
+     * Subscribes to input-channel readiness without exposing the channel.
+     */
+    public subscribeInputChannelState(
+        listener: (state: RTCDataChannelState) => void,
+    ): () => void {
+        return this.peer.subscribeInputChannelState(listener);
+    }
+
+    /**
+     * Sends one encoded input message.
+     *
+     * Returns `false` when the session is closed or the data channel is not
+     * open. The caller owns input encoding.
+     */
+    public sendInput(message: Uint8Array): boolean {
+        return !this.closed && this.peer.sendInput(message);
+    }
+
+    /**
+     * Returns normalized inbound video and network statistics.
+     */
+    public async getStats(): Promise<StreamStats | undefined> {
+        if (this.closed) {
+            return undefined;
+        }
+
+        return this.stats.get();
+    }
+
+    /**
+     * Closes signaling, peer media, and jitter-buffer observers exactly once.
+     */
+    public async close(): Promise<void> {
+        if (this.closed) {
+            return;
+        }
+
+        this.closed = true;
+
+        // Stop receiving external state before cancelling signal streams. Once
+        // signaling is closed, no collaborator can emit into a half-closed
+        // session.
+        this.unsubscribeConnectionState();
+        await this.signaling.close();
+        this.peer.close();
+        this.adaptiveJitterBuffer.close();
+        this.dispatchEvent(new Event("close"));
+    }
+}
+
+function toMediaSessionState(state: RTCPeerConnectionState): MediaSessionState {
+    return state;
+}

@@ -19,36 +19,39 @@ Applications can use the Rust native SDK and TypeScript browser SDK directly;
 - `apps/agent`: loads `agent.toml`, registers the host, maintains heartbeat and
   reconnect, validates advertised codecs against the shared graphics device,
   and runs each media session on its own thread. Media behavior is delegated to
-  `core/rust`.
+  `core`.
 - `apps/broker`: owns the single HTTP server and the browser/node WebSocket
   endpoints. It validates node capabilities, manages sessions, and caches
   preview snapshots.
 - `crates/gateway`: owns transport-neutral protorpc services, node/session
   signaling types, capability exchange, and public Rust/WASM conversions.
   Protobuf types stay private to the crate.
-- `crates/capture`: owns `windows-capture` WGC and WASAPI capture, frame
+- `core`: the single `nictus-core` crate. Its modules own the high-level
+  `Nictus` instance, shared `Graphics`, source-agnostic `MediaSession`,
+  transport-neutral session/signaling types, and SDK lifecycle.
+- `core::capture`: owns `windows-capture` WGC and WASAPI capture, frame
   limiting, the capture worker thread, and immediate conversion into HAL
   texture slots.
-- `crates/hal`: owns the single D3D11 device and immediate context, GPU texture
+- `core::hal`: owns the single D3D11 device and immediate context, GPU texture
   wrappers, reusable capture texture slots, libplacebo conversion, NV12→I420
   software conversion support, and texture lifetime. Cross-device sharing is
   intentionally unsupported.
-- `crates/convert`: owns libplacebo D3D11 conversion and FFmpeg software
+- `core::convert`: owns libplacebo D3D11 conversion and FFmpeg software
   NV12→I420 conversion plus FFmpeg audio conversion.
-- `crates/codec`: owns media frame types, FFmpeg encoder contexts, hardware frame
+- `core::codec`: owns media frame types, FFmpeg encoder contexts, hardware frame
   setup, lazy RGB→NV12 conversion, packet output, and frame lifetime. It uses
-  `hal::Graphics`/`hal::Texture` and does not perform direct D3D11 COM work.
-- `crates/streamer`: owns librtc, PeerConnection/track objects, WebRTC codec
+  `crate::hal::Graphics`/`crate::hal::Texture` and does not perform direct
+  D3D11 COM work.
+- `core::streamer`: owns librtc, PeerConnection/track objects, WebRTC codec
   interfaces, RTP submission, transport configuration, and the C ABI. Concrete
   encoder factories are injected by the caller.
-- `crates/input`: owns browser-to-host keyboard and mouse injection, including
+- `core::input`: owns browser-to-host keyboard and mouse injection, including
   the USB/IP virtual HID server used by usbip-win2.
-- `core/rust`: owns the high-level `Nictus` instance, shared `Graphics`,
-  concrete FFmpeg codec catalog/factories, source-agnostic `MediaSession`,
-  transport-neutral session/signaling types, tracks, frame submission, and SDK
-  lifecycle. Desktop capture and input live in `desktop`, separate from the core
-  session. It must not depend on gateway or protorpc.
-- `core/typescript`: owns browser Gateway integration, WebRTC sessions, media
+- `core::desktop`: attaches desktop capture, input, and system audio to the
+  source-agnostic session. It must not depend on gateway or protorpc.
+- `crates/interop`: temporarily excluded from the Cargo workspace while it is
+  migrated to the merged core crate.
+- `core/browser`: owns browser Gateway integration, WebRTC sessions, media
   stream delivery, input transport, statistics, and adaptive jitter buffering.
 - `apps/console`: binds SDK media to the DOM and implements UI. It must use node
   capabilities and real stats, never mock node or media data.
@@ -163,7 +166,7 @@ agent.toml
   aggregated sink wants and decides `should_send` before encoding.
 - Input is bounded and lower priority. Drop new input when full; never block
   media for input.
-- `crates/input` starts a loopback USB/IP server, exports one HID keyboard/mouse
+- `core::input` starts a loopback USB/IP server, exports one HID keyboard/mouse
   device, and invokes `usbip.exe` to attach it. Report `1` is keyboard input and
   report `2` is relative mouse input. Relative reports are sent unchanged so
   Windows pointer acceleration does not desynchronize an internal position.
@@ -178,19 +181,19 @@ agent.toml
 ### Boundaries and Protocol
 
 - All D3D11 device, texture, conversion, and lifetime work stays in HAL.
-- `crates/codec` may construct FFmpeg hardware contexts from the HAL device
+- `core::codec` may construct FFmpeg hardware contexts from the HAL device
   handle, but must use HAL APIs for texture access and conversion.
-- `crates/streamer` must not depend on a concrete FFmpeg codec. Concrete
+- `core::streamer` must not depend on a concrete FFmpeg codec. Concrete
   `IVideoEncoderFactory` implementations are injected through
   `RTCVideoCodecFactories`; the reference SDK implementations live in
-  `core/rust/src/codec.rs`.
+  `core/src/codec/webrtc.rs`.
 - Gateway signaling uses protorpc streams; do not add another signaling socket.
-- `core/rust` owns its media and signaling types. Applications adapt control
+- `core` owns its media and signaling types. Applications adapt control
   plane types into `nictus-core`; core must not depend on gateway, protorpc, or
   the gateway interop adapter.
 - Public gateway APIs use Rust serde types; generated protobuf types remain
   private.
-- A `crates/streamer/cxx/rtc.h` layout or semantic change updates both ABI
+- A `core/cxx/streamer/rtc.h` layout or semantic change updates both ABI
   version constants. They are currently version 20.
 - Node codecs are advertised only after probing implementations on the shared
   `Graphics` device. Do not advertise a codec that has no usable encoder.
@@ -235,9 +238,9 @@ Run scoped checks relevant to changed files:
 
 ```powershell
 cargo build -p nictus-agent
-cargo clippy -p nictus-hal -p nictus-convert -p nictus-codec `
-  -p nictus-capture -p nictus-streamer -p nictus-core -p nictus-agent `
+cargo clippy -p nictus-core -p nictus-agent -p nictus-broker -p nictus-gateway `
   --all-targets -- -D warnings
+cargo test -p nictus-core --doc
 yarn workspace @nictus/core typecheck
 yarn build:console
 ```
@@ -245,5 +248,5 @@ yarn build:console
 Format changed C++ with repository `clang-format` and changed Rust with scoped
 `cargo fmt`. Do not proactively start services or run browser/device/audio/video
 validation; leave runtime checks to the user and report what remains. If
-`crates/streamer/cxx/rtc.h` changes, also rebuild the native librtc bridge and
+`core/cxx/streamer/rtc.h` changes, also rebuild the native librtc bridge and
 `crates/gateway/dist` when its public bridge changes.

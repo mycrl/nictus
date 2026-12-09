@@ -49,13 +49,13 @@ report_missing_dependency("${LIBPLACEBO_DIR}/include/libplacebo/colorspace.h" "l
 # ===========================================================================
 
 file(GLOB_RECURSE STREAMER_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/crates/streamer/cxx/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/crates/streamer/cxx/*.h")
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/streamer/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/streamer/*.h")
 
 add_library(nictus_streamer_ide STATIC EXCLUDE_FROM_ALL ${STREAMER_SOURCES})
 
 target_include_directories(nictus_streamer_ide PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/crates/streamer/cxx"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/streamer"
     "${WEBRTC_SRC}"
     "${WEBRTC_SRC}/out/Release/gen"
     "${WEBRTC_SRC}/third_party/abseil-cpp"
@@ -132,13 +132,13 @@ set_target_properties(nictus_streamer_ide PROPERTIES
 # ===========================================================================
 
 file(GLOB_RECURSE CONVERT_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/crates/convert/cxx/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/crates/convert/cxx/*.h")
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/convert/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/convert/*.h")
 
 add_library(nictus_convert_ide STATIC EXCLUDE_FROM_ALL ${CONVERT_SOURCES})
 
 target_include_directories(nictus_convert_ide PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/crates/convert/cxx"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/convert"
     "${FFMPEG_DIR}/include"
     "${LIBPLACEBO_DIR}/include")
 

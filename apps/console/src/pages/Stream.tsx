@@ -3,9 +3,10 @@ import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 
 import {
-    type StreamingConnection,
+    type MediaSession,
+    type MediaSessionState,
     type StreamStats,
-    type StreamVideoSettings,
+    type VideoSettings,
 } from "@nictus/core";
 import type { MouseMode } from "@nictus/core/input";
 
@@ -19,11 +20,11 @@ export default function StreamPage() {
     const { sessionId } = useParams();
     const root = useRef<HTMLElement | null>(null);
     const player = useRef<HTMLVideoElement | null>(null);
-    const connection = useRef<StreamingConnection | null>(null);
-    const [settings, setSettings] = useState<StreamVideoSettings>();
+    const connection = useRef<MediaSession | null>(null);
+    const [settings, setSettings] = useState<VideoSettings>();
     const [error, setError] = useState<string>();
     const [stats, setStats] = useState<StreamStats>();
-    const [connectionState, setConnectionState] = useState<RTCPeerConnectionState>("new");
+    const [connectionState, setConnectionState] = useState<MediaSessionState>("new");
     const [statsMode, setStatsMode] = useState<StatsMode>("compact");
     const [controlEnabled, setControlEnabled] = useState(false);
     const [mouseMode, setMouseMode] = useState<MouseMode>("absolute");
@@ -46,19 +47,19 @@ export default function StreamPage() {
 
         let active = true;
         connection.current = stream;
-        setSettings(stream.settings);
-        setConnectionState(stream.connectionState);
-        element.srcObject = stream.mediaStream;
+        setSettings(stream.session.settings);
+        setConnectionState(stream.state);
+        element.srcObject = stream.media.stream;
         element.muted = true;
         void element.play().catch(() => {});
-        stream.attachInput(element);
-        stream.setControlEnabled(false);
-        stream.setMouseMode("absolute");
+        stream.media.attachInput(element);
+        stream.media.setControlEnabled(false);
+        stream.media.setMouseMode("absolute");
 
         const handleState = (event: Event) => {
             if (active) {
                 setConnectionState(
-                    (event as CustomEvent<RTCPeerConnectionState>).detail,
+                    (event as CustomEvent<MediaSessionState>).detail,
                 );
             }
         };
@@ -77,12 +78,12 @@ export default function StreamPage() {
                 setError("session closed");
             }
         };
-        stream.addEventListener("connectionstatechange", handleState);
-        stream.addEventListener("mousemodechange", handleMouseMode);
-        stream.addEventListener("controlchange", handleControl);
+        stream.addEventListener("statechange", handleState);
+        stream.media.addEventListener("mousemodechange", handleMouseMode);
+        stream.media.addEventListener("controlchange", handleControl);
         stream.addEventListener("close", handleClose);
 
-        const unsubscribeStats = stream.subscribeStats((value) => {
+        const unsubscribeStats = stream.media.subscribeStats((value) => {
             if (active) {
                 setStats(value);
             }
@@ -90,9 +91,9 @@ export default function StreamPage() {
 
         return () => {
             active = false;
-            stream.removeEventListener("connectionstatechange", handleState);
-            stream.removeEventListener("mousemodechange", handleMouseMode);
-            stream.removeEventListener("controlchange", handleControl);
+            stream.removeEventListener("statechange", handleState);
+            stream.media.removeEventListener("mousemodechange", handleMouseMode);
+            stream.media.removeEventListener("controlchange", handleControl);
             stream.removeEventListener("close", handleClose);
             unsubscribeStats();
             element.srcObject = null;
@@ -114,7 +115,7 @@ export default function StreamPage() {
     }, []);
 
     const toggleControl = () => {
-        connection.current?.setControlEnabled(!controlEnabled);
+        connection.current?.media.setControlEnabled(!controlEnabled);
     };
 
     const toggleAudio = () => {
@@ -134,9 +135,9 @@ export default function StreamPage() {
     const toggleMouseMode = () => {
         const next = mouseMode === "absolute" ? "relative" : "absolute";
         if (next === "relative" && !controlEnabled) {
-            connection.current?.setControlEnabled(true);
+            connection.current?.media.setControlEnabled(true);
         }
-        connection.current?.setMouseMode(next);
+        connection.current?.media.setMouseMode(next);
     };
 
     const cycleStatsMode = () => {

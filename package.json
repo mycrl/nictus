@@ -12,6 +12,6 @@
     "workspaces": [
         "./apps/console",
         "./crates/gateway",
-        "./core/typescript"
+        "./core/browser"
     ]
 }

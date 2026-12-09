@@ -10,6 +10,7 @@
     },
     "dependencies": {
         "@nictus/core": "1.0.0",
+        "@nictus/gateway": "0.1.0",
         "@tailwindcss/vite": "4.3.5",
         "i18next": "27.2.8",
         "react": "19.3.1",

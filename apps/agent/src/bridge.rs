@@ -6,7 +6,7 @@ use gateway::{
     RTCSessionDescriptionType as GatewayDescriptionType, Session as GatewaySession,
     Signal as GatewaySignal, VideoCodec as GatewayVideoCodec,
 };
-use nictus_core::{
+use nictus_core::session::{
     IceCandidate, IceServer, SessionDescription, SessionDescriptionType, SessionInfo,
     Signal as CoreSignal, VideoCodec as CoreVideoCodec, VideoResolution, VideoSettings,
 };

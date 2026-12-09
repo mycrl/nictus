@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import type { StreamStats, StreamVideoSettings } from "@nictus/core";
+import type { MediaSessionState, StreamStats, VideoSettings } from "@nictus/core";
 
 export type StatsMode = "off" | "compact" | "full";
 
@@ -12,8 +12,8 @@ export function StreamStatsOverlay({
 }: {
     mode: Exclude<StatsMode, "off">;
     stats?: StreamStats;
-    settings: StreamVideoSettings;
-    connectionState: RTCPeerConnectionState;
+    settings: VideoSettings;
+    connectionState: MediaSessionState;
 }) {
     const { t } = useTranslation();
     const active =

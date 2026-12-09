@@ -11,7 +11,10 @@ use image::{
 };
 
 use gateway::node::NodeClient;
-use nictus_core::capture::{MonitorInfo, list_monitors, snapshot as capture_snapshot};
+use nictus_core::capture::{
+    snapshot as capture_snapshot,
+    video::{MonitorInfo, list_monitors},
+};
 
 use tokio::task::spawn_blocking;
 

@@ -217,9 +217,9 @@ node build.js build --clean
 Run scoped checks after changing the corresponding components:
 
 ```powershell
-cargo clippy -p nictus-hal -p nictus-convert -p nictus-codec `
-  -p nictus-capture -p nictus-input -p nictus-streamer -p nictus-core -p nictus-agent `
+cargo clippy -p nictus-core -p nictus-agent -p nictus-broker -p nictus-gateway `
   --all-targets -- -D warnings
+cargo test -p nictus-core --doc
 
 yarn workspace @nictus/core typecheck
 yarn build:console

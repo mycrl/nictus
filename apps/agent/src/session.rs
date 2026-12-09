@@ -4,11 +4,11 @@ use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use gateway::{Session as GatewaySession, Signal as GatewaySignal, SignalInput, VideoCodec};
 use nictus_core::{
-    Nictus, Signal as CoreSignal,
-    capture::{AudioCaptureOptions, list_audio_devices},
+    Nictus,
+    capture::audio::{AudioCaptureOptions, list_audio_devices},
     desktop::{DesktopMediaSession, DesktopMediaSessionConfig},
     hal::Graphics,
-    session::{MediaSessionConfig, MediaSessionSignaling, MediaSessionState},
+    session::{MediaSessionConfig, MediaSessionSignaling, MediaSessionState, Signal as CoreSignal},
 };
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};

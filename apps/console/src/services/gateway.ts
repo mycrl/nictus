@@ -1,12 +1,16 @@
 import {
     Gateway,
     type GatewayObserver,
-    StreamingService,
-    type StreamingConnection,
     type Node,
     type NodeEvent,
     type SessionInfo,
     type VideoSettings,
+} from "@nictus/gateway";
+
+import {
+    type MediaSession,
+    MediaSessionConfig,
+    Nictus,
 } from "@nictus/core";
 
 /** Application-owned WebSocket transport for the gateway byte stream. */
@@ -143,15 +147,15 @@ interface GatewayClientApi {
     getNodes(): Promise<Node[]>;
     getSessions(): Promise<SessionInfo[]>;
     getSnapshot(nodeId: string): Promise<Uint8Array | undefined>;
-    openSession(nodeId: string, settings: VideoSettings): Promise<StreamingConnection>;
-    getSession(sessionId: string): StreamingConnection | undefined;
+    openSession(nodeId: string, settings: VideoSettings): Promise<MediaSession>;
+    getSession(sessionId: string): MediaSession | undefined;
     closeSession(sessionId: string): Promise<void>;
 }
 
 class GatewayRuntime implements GatewayClientApi {
     private readonly nodeHandlers = new Set<(event: NodeEvent) => void>();
     private gateway?: Gateway;
-    private service?: StreamingService;
+    private service?: Nictus;
     private transport?: WebSocketGatewayTransport;
     private connecting?: Promise<Gateway>;
     private reconnectTimer?: number;
@@ -189,26 +193,28 @@ class GatewayRuntime implements GatewayClientApi {
     public async openSession(
         nodeId: string,
         settings: VideoSettings,
-    ): Promise<StreamingConnection> {
+    ): Promise<MediaSession> {
         await this.ensureGateway();
 
-        return this.service!.connect({
-            nodeId,
-            video: {
-                codec: settings.codec,
-                resolution: settings.resolution,
-                frameRate: settings.fps,
-                bitrateKbps: settings.bitrateKbps,
+        const session = await this.service!.createMediaSession(
+            new MediaSessionConfig({ audioEnabled: true }),
+            {
+                node: nodeId,
+                settings,
             },
-        });
+            {},
+        );
+        await session.start();
+
+        return session;
     }
 
-    public getSession(sessionId: string): StreamingConnection | undefined {
-        return this.service?.getConnection(sessionId);
+    public getSession(sessionId: string): MediaSession | undefined {
+        return this.service?.getSession(sessionId);
     }
 
     public async closeSession(sessionId: string): Promise<void> {
-        await this.service?.closeConnection(sessionId);
+        await this.service?.closeSession(sessionId);
     }
 
     public dispose(): void {
@@ -271,7 +277,7 @@ class GatewayRuntime implements GatewayClientApi {
                 }
 
                 this.gateway = gateway;
-                this.service = new StreamingService(gateway);
+        this.service = new Nictus(gateway);
                 this.reconnectAttempt = 0;
 
                 return gateway;
