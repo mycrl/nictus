@@ -46,7 +46,6 @@ const libplaceboSourceDir = path.join(convertThirdPartyDir, "libplacebo");
 const libplaceboBuildDir = path.join(convertThirdPartyDir, "libplacebo-build");
 const libplaceboInstallDir = path.join(convertThirdPartyDir, "libplacebo-install");
 const libplaceboInstallMarker = path.join(libplaceboInstallDir, ".nictus-build.json");
-const gatewayWasmOutput = path.join(root, "gateway", "dist");
 
 const WEBRTC_BRANCH = "branch-heads/8037";
 const WEBRTC_ARGS = {
@@ -69,8 +68,13 @@ const FFMPEG_URL =
     `https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/` +
     `latest/${FFMPEG_ARCHIVE}`;
 
-if (command !== "setup" && command !== "build" && command !== "gateway") {
-    fail(`unknown command "${command}"; expected setup, build, or gateway`);
+if (
+    command !== "setup" &&
+    command !== "build" &&
+    command !== "gateway" &&
+    command !== "gateway-packages"
+) {
+    fail(`unknown command "${command}"; expected setup, build, gateway, or gateway-packages`);
 }
 
 if (clean) {
@@ -81,6 +85,8 @@ if (command === "setup") {
     await setup();
 } else if (command === "build") {
     await build();
+} else if (command === "gateway-packages") {
+    await phase("Native gateway packages", buildGatewayPackages);
 } else {
     await phase("WebAssembly Gateway", buildGatewayWasm);
 }
@@ -113,7 +119,7 @@ async function build() {
 
     if (!skipRust) {
         await phase("Rust agent and broker", async () => {
-            const packages = ["-p", "nictus-broker"];
+            const packages = ["-p", "nictus-gateway", "-p", "nictus-broker"];
             if (buildHost) {
                 packages.push("-p", "nictus-agent");
             }
@@ -124,37 +130,29 @@ async function build() {
         });
     }
 
+    await phase("Stage gateway engine packages", stageGatewayPackages);
+
     await phase("Stage distribution", () => stageDistribution(buildHost));
     console.log(`\nArtifacts: ${distRoot}`);
 }
 
 async function buildGatewayWasm() {
-    run(cargoExecutable(), [
-        "build",
-        "--profile",
-        cargoProfile,
-        "--target",
-        "wasm32-unknown-unknown",
-        "-p",
-        "nictus-gateway",
-    ]);
-
-    let bindgen = await findExecutable("wasm-bindgen.exe", ["--version"]);
-    if (!bindgen) {
-        run(cargoExecutable(), ["install", "wasm-bindgen-cli", "--version", "0.2.130", "--locked"]);
-        bindgen = "wasm-bindgen.exe";
+    const wasmPack = await findExecutable("wasm-pack.exe", ["--version"]);
+    if (!wasmPack) {
+        run(cargoExecutable(), ["install", "wasm-pack", "--locked"]);
     }
 
-    const wasm = path.join(
-        root,
-        "target",
-        "wasm32-unknown-unknown",
-        cargoProfile,
-        "nictus_gateway.wasm",
-    );
+    runYarn(["workspace", "@nictus/gateway", "build"]);
+}
 
-    await mkdir(gatewayWasmOutput, { recursive: true });
-    run(bindgen, ["--target", "web", "--out-dir", gatewayWasmOutput, "--out-name", "index", wasm]);
+async function buildGatewayPackages() {
+    run(
+        cargoExecutable(),
+        ["build", "--profile", cargoProfile, "-p", "nictus-gateway"],
+        { env: rustEnvironment() },
+    );
+    await stageGatewayPackages();
+    await stageGatewayPlugins();
 }
 
 async function setupStreamerDependencies() {
@@ -589,6 +587,8 @@ async function stageDistribution(hasAgent) {
     const agentOutput = path.join(distRoot, "agent");
     const brokerOutput = path.join(distRoot, "broker");
     const consoleOutput = path.join(distRoot, "console");
+    const unrealOutput = path.join(distRoot, "plugins", "unreal", "NictusGateway");
+    const unityOutput = path.join(distRoot, "plugins", "unity", "com.nictus.gateway");
     const libraryOutput = path.join(distRoot, "lib");
     const outputs = [brokerOutput, consoleOutput, libraryOutput];
     if (hasAgent) {
@@ -631,6 +631,7 @@ async function stageDistribution(hasAgent) {
     await cp(path.join(consoleDir, "dist"), path.join(brokerOutput, "console"), {
         recursive: true,
     });
+    await stageGatewayPlugins();
 
     await copyFile(path.join(root, "LICENSE"), path.join(distRoot, "LICENSE"));
     const licenseOutput = await stageThirdPartyLicenses();
@@ -643,12 +644,101 @@ async function stageDistribution(hasAgent) {
         agent: hasAgent ? relativePath(agentOutput) : undefined,
         broker: relativePath(brokerOutput),
         console: relativePath(consoleOutput),
+        unreal: relativePath(unrealOutput),
+        unity: relativePath(unityOutput),
         libraries: relativePath(libraryOutput),
         licenses: relativePath(licenseOutput),
         runtimes: Array.from(runtimeFiles.keys()).sort(),
     };
 
     await writeFile(path.join(distRoot, "manifest.json"), `${JSON.stringify(manifest, null, 4)}\n`);
+}
+
+async function stageGatewayPlugins() {
+    const unrealOutput = path.join(distRoot, "plugins", "unreal", "NictusGateway");
+    const unityOutput = path.join(distRoot, "plugins", "unity", "com.nictus.gateway");
+
+    await Promise.all([
+        rm(unrealOutput, { recursive: true, force: true }),
+        rm(unityOutput, { recursive: true, force: true }),
+    ]);
+    await Promise.all([
+        mkdir(unrealOutput, { recursive: true }),
+        mkdir(unityOutput, { recursive: true }),
+    ]);
+    await cp(path.join(root, "gateway", "bindings", "unreal"), unrealOutput, {
+        recursive: true,
+    });
+    await cp(path.join(root, "gateway", "bindings", "unity"), unityOutput, {
+        recursive: true,
+    });
+}
+
+async function stageGatewayPackages() {
+    const cargoOutput = path.join(root, "target", cargoProfile);
+    const bindingsRoot = path.join(root, "gateway", "bindings");
+    const header = path.join(bindingsRoot, "include", "nictus", "gateway.h");
+    const runtime = path.join(cargoOutput, "nictus_gateway.dll");
+    const library = path.join(cargoOutput, "nictus-gateway.lib");
+    const definition = path.join(cargoOutput, "nictus-gateway.def");
+    const unrealThirdParty = path.join(
+        bindingsRoot,
+        "unreal",
+        "ThirdParty",
+        "Nictus",
+    );
+    const unrealInclude = path.join(unrealThirdParty, "Include", "nictus");
+    const unrealLibrary = path.join(unrealThirdParty, "Lib", "Win64");
+    const unrealRuntime = path.join(unrealThirdParty, "Bin", "Win64");
+    const unityRuntime = path.join(bindingsRoot, "unity", "Plugins", "x86_64");
+
+    await Promise.all([
+        mkdir(unrealInclude, { recursive: true }),
+        mkdir(unrealLibrary, { recursive: true }),
+        mkdir(unrealRuntime, { recursive: true }),
+        mkdir(unityRuntime, { recursive: true }),
+    ]);
+    const headerText = await readFile(header, "utf8");
+    const exports = Array.from(
+        new Set(
+            Array.from(headerText.matchAll(/\bnictus_gateway_[a-z0-9_]+(?=\s*\()/g), (match) => match[0]),
+        ),
+    );
+    if (exports.length === 0) {
+        throw new Error("gateway header contains no exported functions");
+    }
+
+    await writeFile(
+        definition,
+        [`LIBRARY nictus-gateway.dll`, "EXPORTS", ...exports.map((name) => `    ${name}`), ""].join("\n"),
+    );
+    const dlltool = await findExecutable("llvm-dlltool.exe", ["--help"]);
+    if (!dlltool) {
+        throw new Error("llvm-dlltool.exe is required to create nictus-gateway.lib");
+    }
+    run(dlltool, [
+        "-m",
+        "i386:x86-64",
+        "-D",
+        "nictus-gateway.dll",
+        "-d",
+        definition,
+        "-l",
+        library,
+    ]);
+
+    await Promise.all([
+        rm(path.join(unrealLibrary, "nictus_gateway.lib"), { force: true }),
+        rm(path.join(unrealRuntime, "nictus_gateway.dll"), { force: true }),
+        rm(path.join(unityRuntime, "nictus_gateway.dll"), { force: true }),
+        rm(path.join(unrealInclude, "gateway.h"), { force: true }),
+    ]);
+    await copyFile(header, path.join(unrealInclude, "gateway.h"));
+    await copyFile(library, path.join(unrealLibrary, "nictus-gateway.lib"));
+    await copyFile(runtime, path.join(unrealRuntime, "nictus-gateway.dll"));
+    await copyFile(runtime, path.join(unityRuntime, "nictus-gateway.dll"));
+    await copyFile(path.join(root, "LICENSE"), path.join(bindingsRoot, "unreal", "LICENSE"));
+    await copyFile(path.join(root, "LICENSE"), path.join(bindingsRoot, "unity", "LICENSE"));
 }
 
 async function collectRuntimeFiles(directories) {

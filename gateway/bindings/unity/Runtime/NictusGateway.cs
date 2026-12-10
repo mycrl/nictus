@@ -731,7 +731,7 @@ namespace Nictus.Gateway
     /// </summary>
     internal static unsafe class NativeMethods
     {
-        private const string Library = "nictus_gateway";
+        private const string Library = "nictus-gateway";
 
         [DllImport(
             Library,

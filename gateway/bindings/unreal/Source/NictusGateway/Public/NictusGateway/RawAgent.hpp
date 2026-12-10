@@ -1,5 +1,5 @@
 /**
- * Nictus gateway C++ wrapper.
+ * Nictus gateway Unreal raw C++ wrapper.
  *
  * The wrapper is header-only and owns only native gateway handles. It does not
  * own the WebSocket or other physical transport. Applications feed received

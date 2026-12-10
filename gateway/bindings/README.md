@@ -1,8 +1,12 @@
 # Gateway bindings
 
-The native library is `nictus_gateway`. It exposes the agent role through the
-stable C ABI in `c/include/nictus/gateway.h`; C++ and C# wrappers build on that
-ABI. Console support is provided separately by the WebAssembly package.
+The native library is `nictus-gateway.dll`. It exposes the agent role through the
+stable C ABI in `include/nictus/gateway.h`. Engine-specific wrappers are shipped
+as an Unreal Plugin and a Unity UPM package. Console support is provided
+separately by the WebAssembly package.
+
+The shared `include/nictus/gateway.h` header is the integration point for
+the Unreal and Unity native plugins.
 
 ## Responsibility boundary
 
@@ -83,77 +87,87 @@ Request and session identifiers are opaque native tokens. They are unique for
 the handle lifetime and are never reused. A JSON `Session.id` is separate from
 the numeric native `session_id`.
 
-## C++
+## Unreal Engine
 
-Add both include roots:
+Copy or reference `gateway/bindings/unreal` as the `NictusGateway` Plugin. The
+plugin contains:
 
-```text
-gateway/bindings/c/include
-gateway/bindings/cpp/include
-```
+- the Unreal runtime module
+- a game-thread event dispatcher
+- `FNictusGatewayAgent`
+- the raw `nictus::gateway::Agent` wrapper
+- staged Win64 native headers, import library, and DLL
 
-Implement `nictus::gateway::Observer` and keep it alive until the RAII
-`nictus::gateway::Agent` is destroyed:
+The Unreal facade copies native events into a thread-safe queue and broadcasts
+them on the game thread. `on_transport_send` still runs on a native worker
+thread and should only enqueue bytes for the WebSocket writer:
 
 ```cpp
-#include <nictus/gateway.hpp>
+#include "NictusGateway/Agent.h"
 
-class TransportObserver final : public nictus::gateway::Observer
-{
-public:
-    void on_event(const nictus::gateway::Event& event) override
+FNictusGatewayAgent Agent(
+    [](TArrayView<const uint8> Data)
     {
-        // Event payload views are callback-scoped. Copy data before returning.
-    }
-
-    nictus::gateway::Status on_transport_send(
-        std::span<const std::byte> data) override
-    {
-        // Copy data into the application's WebSocket write queue.
+        // Copy Data into the application's WebSocket write queue.
         return NictusGatewayStatusOk;
-    }
-};
+    });
 
-TransportObserver observer;
-nictus::gateway::Agent agent(observer);
-agent.start();
+FString Error;
+if (!Agent.Initialize(Error))
+{
+    UE_LOG(LogTemp, Error, TEXT("%s"), *Error);
+}
+
+Agent.OnEvent.AddLambda([](const FNictusGatewayEvent& Event)
+{
+    // Safe to access Unreal objects here.
+});
 ```
 
-The C++ wrapper contains C++ exceptions inside callback thunks. An exception
-from `on_transport_send` becomes `InternalError`; an exception from `on_event`
-is swallowed at the ABI boundary.
+`FNictusGatewayAgent::OnEvent` is dispatched from the core ticker on the game
+thread. The raw wrapper is available through `GetRawAgent()` for advanced use,
+but callers remain responsible for thread affinity.
 
-## C#
+## Unity
 
-Add `csharp/NictusGateway.cs` to the application and enable unsafe code for
-zero-copy input spans. Implement `IGatewayAgentObserver`:
+Add `gateway/bindings/unity` through a local UPM dependency:
+
+```json
+{
+    "dependencies": {
+        "com.nictus.gateway": "file:../../gateway/bindings/unity"
+    }
+}
+```
+
+Create a dispatcher with a transport handler:
 
 ```csharp
 using Nictus.Gateway;
 
-sealed class TransportObserver : IGatewayAgentObserver
-{
-    public void OnEvent(GatewayEvent value)
-    {
-        // GatewayEvent already contains managed copies of callback data.
-    }
-
-    public GatewayStatus OnTransportSend(ReadOnlySpan<byte> data)
+GatewayAgentDispatcher dispatcher = GatewayAgentDispatcher.Create(
+    "Nictus Gateway",
+    data =>
     {
         // Copy data into the application's WebSocket write queue.
         return GatewayStatus.Ok;
-    }
-}
+    });
 
-using var agent = GatewayAgent.Create(new TransportObserver());
-agent.Start();
+dispatcher.EventReceived += value =>
+{
+    // Safe to access Unity APIs here.
+};
+
+dispatcher.StartAgent();
 ```
 
-The C# wrapper copies every event into immutable managed memory and roots the
-observer through `GCHandle`. Managed exceptions never cross the native
-callback boundary.
+`GatewayAgentDispatcher` copies native events and drains them from `Update` on
+the Unity main thread. It owns the native `GatewayAgent` and releases it in
+`OnDestroy`. Transport callbacks remain on native threads because they directly
+drive WebSocket backpressure handling.
 
-Copy `nictus_gateway.dll` beside the native application output.
+The package includes the x86_64 Win64 native plugin settings and is limited to
+Unity Editor and Windows Standalone targets.
 
 ## Rust
 

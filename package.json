@@ -6,11 +6,12 @@
         "setup": "node build.js setup",
         "build": "node build.js build",
         "build:gateway": "node build.js gateway",
+        "build:gateway-packages": "node build.js gateway-packages",
         "build:console": "yarn workspace @nictus/console build"
     },
     "workspaces": [
         "./apps/console",
-        "./gateway",
+        "./gateway/bindings/typescript",
         "./core/receiver"
     ]
 }

@@ -11,11 +11,13 @@ use futures_util::{
     StreamExt,
     future::{AbortHandle, Abortable},
 };
+
 use protorpc::{
     result::IoResult,
     routers::Routes,
     transport::{IOStream, Transport as RpcTransport},
 };
+
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     sync::{
@@ -23,6 +25,7 @@ use tokio::{
         watch,
     },
 };
+
 use tokio_yamux::{Config as YamuxConfig, Control, Session as YamuxSession};
 
 /// Physical binary transport supplied by the application.
@@ -127,6 +130,7 @@ impl GatewayConnection {
         } else {
             YamuxSession::new_client(io, YamuxConfig::default())
         };
+
         let rpc = YamuxTransport::new(session.control());
         let routes = Arc::new(Routes::new());
         let driver_routes = routes.clone();
@@ -266,6 +270,7 @@ impl TransportIo {
         spawn_task(async move {
             let _ = Abortable::new(pump_input(read_transport, input), read_registration).await;
         });
+
         spawn_task(async move {
             let _ = Abortable::new(
                 async move {

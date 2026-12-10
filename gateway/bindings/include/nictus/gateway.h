@@ -1,5 +1,5 @@
 /**
- * Nictus gateway native agent API.
+ * Nictus gateway native agent ABI.
  *
  * This API exposes the native agent role of the gateway control plane. It does
  * not encode, decode, or transport media frames. Media capture and WebRTC

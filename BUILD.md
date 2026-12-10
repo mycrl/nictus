@@ -184,9 +184,16 @@ dist/
   agent/
   broker/
   console/
+  plugins/
+    unreal/NictusGateway/
+    unity/com.nictus.gateway/
   lib/
   manifest.json
 ```
+
+The Unreal and Unity packages are self-contained: native headers, import
+libraries, and Win64 runtime DLLs are staged into each package before the final
+distribution is assembled.
 
 ## Common build options
 
