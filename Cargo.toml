@@ -33,4 +33,4 @@ protorpc = { git = "https://github.com/mycrl/protorpc" }
 protorpc-build = { git = "https://github.com/mycrl/protorpc" }
 
 gateway = { path = "./gateway", package = "nictus-gateway" }
-nictus-core = { path = "./core" }
+nictus-core = { path = "./core/sender" }

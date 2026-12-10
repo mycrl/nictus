@@ -11,6 +11,6 @@
     "workspaces": [
         "./apps/console",
         "./gateway",
-        "./core/browser"
+        "./core/receiver"
     ]
 }
