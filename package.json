@@ -6,8 +6,7 @@
         "setup": "node build.js setup",
         "build": "node build.js build",
         "build:gateway": "node build.js gateway",
-        "build:console": "yarn workspace @nictus/console build",
-        "build:browser": "yarn build:console"
+        "build:console": "yarn workspace @nictus/console build"
     },
     "workspaces": [
         "./apps/console",

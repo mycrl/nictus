@@ -1,6 +1,7 @@
 import type { MediaSessionOutput, VideoOutputProvider, WebGpuFrameProcessor } from "../provider";
 import { WebGpuPipelines } from "./pipeline";
 import { fitViewport } from "./viewport";
+import { ScreenWakeLockController } from "./wake-lock";
 
 interface MediaStreamTrackProcessorInit {
     track: MediaStreamTrack;
@@ -49,6 +50,7 @@ export class WebGpuVideoRenderer extends EventTarget {
     private readonly audioStream = new MediaStream();
     private readonly resizeObserver: ResizeObserver;
     private readonly pipelines: WebGpuPipelines;
+    private readonly wakeLock = new ScreenWakeLockController();
     private attachedStream?: MediaStream;
     private videoReader?: ReadableStreamDefaultReader<VideoFrame>;
     private videoTrack?: MediaStreamTrack;
@@ -299,6 +301,7 @@ export class WebGpuVideoRenderer extends EventTarget {
         const reader = this.videoReader;
         this.videoReader = undefined;
         this.detachStream();
+        await this.wakeLock.close();
         this.resizeObserver.disconnect();
         window.removeEventListener("resize", this.handleWindowResize);
         this.device.removeEventListener("uncapturederror", this.handleUncapturedError);
@@ -326,10 +329,12 @@ export class WebGpuVideoRenderer extends EventTarget {
 
     private detachTrack(track: MediaStreamTrack): void {
         if (track === this.videoTrack) {
+            this.wakeLock.setActive(false);
             this.videoGeneration += 1;
             const reader = this.videoReader;
             this.videoReader = undefined;
             this.videoTrack = undefined;
+            track.removeEventListener("ended", this.handleVideoTrackEnded);
             void reader?.cancel().catch(() => {});
         } else {
             this.audioStream.removeTrack(track);
@@ -341,11 +346,14 @@ export class WebGpuVideoRenderer extends EventTarget {
             return;
         }
 
+        this.wakeLock.setActive(false);
+        this.videoTrack?.removeEventListener("ended", this.handleVideoTrackEnded);
         this.videoGeneration += 1;
         const generation = this.videoGeneration;
         const previousReader = this.videoReader;
         this.videoReader = undefined;
         this.videoTrack = track;
+        track.addEventListener("ended", this.handleVideoTrackEnded);
         void previousReader?.cancel().catch(() => {});
         void this.consumeVideo(track, generation);
     }
@@ -462,6 +470,7 @@ export class WebGpuVideoRenderer extends EventTarget {
         }
 
         this.device.queue.submit([encoder.finish()]);
+        this.wakeLock.setActive(true);
         this.gpuBusy = true;
         void this.device.queue.onSubmittedWorkDone().then(
             () => {
@@ -571,6 +580,7 @@ export class WebGpuVideoRenderer extends EventTarget {
         }
 
         this.failed = true;
+        this.wakeLock.setActive(false);
         const reason = error instanceof Error ? error : new Error(String(error));
         this.dispatchEvent(new CustomEvent<Error>("error", { detail: reason }));
         void this.videoReader?.cancel().catch(() => {});
@@ -583,6 +593,10 @@ export class WebGpuVideoRenderer extends EventTarget {
 
     private readonly handleTrackRemoved = (event: Event): void => {
         this.detachTrack((event as MediaStreamTrackEvent).track);
+    };
+
+    private readonly handleVideoTrackEnded = (): void => {
+        this.wakeLock.setActive(false);
     };
 
     private readonly handleWindowResize = (): void => {

@@ -246,6 +246,9 @@ for (auto& a : b) {
   Do not add a hidden video element, CPU readback, or 2D-canvas copy stage.
   The explicit GPU copy avoids Chromium/Windows black output from
   `importExternalTexture(VideoFrame)` while retaining the WebRTC frame path.
+- WebGPU canvas playback holds a Screen Wake Lock while presenting frames and
+  reacquires it when the document becomes visible again. Native video fallback
+  relies on the browser's built-in media playback power management.
 - The SDK owns media binding, audio playback, input content-area mapping, and
   renderer shutdown. Applications own mounting and removing the supplied
   canvas or video element.
