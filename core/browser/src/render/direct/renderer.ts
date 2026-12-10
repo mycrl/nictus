@@ -1,4 +1,4 @@
-import type { MediaSessionOutput, VideoOutputProvider, WebGpuFrameProcessor } from "../provider";
+import type { MediaSessionOutput, VideoOutputProvider, FrameTextureProcessor } from "../provider";
 import { WebGpuPipelines } from "./pipeline";
 import { fitViewport } from "./viewport";
 import { ScreenWakeLockController } from "./wake-lock";
@@ -72,7 +72,7 @@ export class WebGpuVideoRenderer extends EventTarget {
         private readonly context: GPUCanvasContext,
         private readonly format: GPUTextureFormat,
         pipelines: WebGpuPipelines,
-        private readonly processor?: WebGpuFrameProcessor,
+        private readonly processor?: FrameTextureProcessor,
     ) {
         super();
         this.pipelines = pipelines;
@@ -103,7 +103,7 @@ export class WebGpuVideoRenderer extends EventTarget {
      */
     public static async create(
         provideOutput: VideoOutputProvider,
-        processor?: WebGpuFrameProcessor,
+        processor?: FrameTextureProcessor,
     ): Promise<WebGpuVideoRenderer> {
         if (!navigator.gpu) {
             throw new WebGpuUnavailableError("WebGPU is not available in this browser");
@@ -459,7 +459,7 @@ export class WebGpuVideoRenderer extends EventTarget {
         ]);
 
         if (this.processor) {
-            const processed = this.processor.process(source);
+            const processed = this.processor.process(source, encoder);
             if (!processed) {
                 throw new Error("the WebGPU frame processor returned no texture");
             }
@@ -609,7 +609,7 @@ export class WebGpuVideoRenderer extends EventTarget {
     };
 }
 
-async function disposeProcessor(processor?: WebGpuFrameProcessor): Promise<void> {
+async function disposeProcessor(processor?: FrameTextureProcessor): Promise<void> {
     try {
         await processor?.dispose?.();
     } catch {

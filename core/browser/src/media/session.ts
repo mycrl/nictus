@@ -4,7 +4,7 @@ import {
     MediaOutputController,
     type MediaSessionOutput,
     type VideoOutputProvider,
-    type WebGpuFrameProcessor,
+    type FrameTextureProcessor,
 } from "../render/index";
 import { MediaSessionBackend } from "../session/backend";
 import {
@@ -32,9 +32,10 @@ export interface MediaSessionConfigOptions {
      */
     output: VideoOutputProvider;
     /**
-     * Optional WebGPU work inserted between decoding and final presentation.
+     * Optional application WebGPU work inserted between decoding and final
+     * presentation.
      */
-    frameProcessor?: WebGpuFrameProcessor;
+    frameProcessor?: FrameTextureProcessor;
     /**
      * Whether to negotiate inbound audio.
      */
@@ -94,9 +95,10 @@ export class MediaSessionConfig implements MediaSessionBackendConfig {
      */
     public readonly output: VideoOutputProvider;
     /**
-     * Optional WebGPU processing inserted before final presentation.
+     * Optional application WebGPU processing inserted before final
+     * presentation.
      */
-    public readonly frameProcessor?: WebGpuFrameProcessor;
+    public readonly frameProcessor?: FrameTextureProcessor;
     /**
      * Whether to negotiate inbound audio.
      */

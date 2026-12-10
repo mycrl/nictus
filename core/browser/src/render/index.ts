@@ -4,5 +4,5 @@ export type {
     VideoOutputElement,
     VideoOutputKind,
     VideoOutputProvider,
-    WebGpuFrameProcessor,
+    FrameTextureProcessor,
 } from "./provider";

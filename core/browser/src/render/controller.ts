@@ -1,4 +1,4 @@
-import type { MediaSessionOutput, VideoOutputProvider, WebGpuFrameProcessor } from "./provider";
+import type { MediaSessionOutput, VideoOutputProvider, FrameTextureProcessor } from "./provider";
 import { VideoOutputRenderer } from "./video";
 import { WebGpuUnavailableError, WebGpuVideoRenderer } from "./direct/renderer";
 
@@ -27,7 +27,7 @@ export class MediaOutputController extends EventTarget {
      */
     public static async create(
         provideOutput: VideoOutputProvider,
-        frameProcessor?: WebGpuFrameProcessor,
+        frameProcessor?: FrameTextureProcessor,
     ): Promise<MediaOutputController> {
         try {
             return new MediaOutputController(

@@ -25,7 +25,7 @@ export type {
     VideoOutputElement,
     VideoOutputKind,
     VideoOutputProvider,
-    WebGpuFrameProcessor,
+    FrameTextureProcessor,
 } from "./render/index";
 export { MediaSession, MediaSessionConfig, MediaSessionMedia } from "./media/session";
 

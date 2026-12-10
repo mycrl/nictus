@@ -44,8 +44,8 @@ export type VideoOutputProvider = (
  *
  * The SDK creates the WebGPU device and calls {@link initialize} once. Each
  * frame then calls {@link process} with a GPU texture copied directly from the
- * decoded VideoFrame. The processor must synchronously encode and submit work
- * that consumes the source texture.
+ * decoded VideoFrame. The SDK supplies its command encoder so processors can
+ * record work into the same GPU submission as frame upload and presentation.
  *
  * The returned texture is borrowed by the SDK for final presentation. The
  * processor retains ownership and releases it through {@link dispose}.
@@ -53,20 +53,20 @@ export type VideoOutputProvider = (
  * textures across concurrently initialized devices.
  *
  * ```ts
- * class MyProcessor implements WebGpuFrameProcessor {
+ * class MyProcessor implements FrameTextureProcessor {
  *     private device?: GPUDevice;
  *
  *     public initialize(device: GPUDevice): void {
  *         this.device = device;
  *     }
  *
- *     public process(source: GPUTexture): GPUTexture {
- *         // Encode custom GPU work and return a sampleable GPUTexture.
+ *     public process(source: GPUTexture, encoder?: GPUCommandEncoder): GPUTexture {
+ *         // Record custom GPU work into `encoder` and return a sampleable texture.
  *     }
  * }
  * ```
  */
-export interface WebGpuFrameProcessor {
+export interface FrameTextureProcessor {
     /**
      * Stores the SDK device and creates processor-owned GPU resources.
      */
@@ -77,8 +77,12 @@ export interface WebGpuFrameProcessor {
      *
      * The returned texture must be sampleable by the SDK device. The SDK does
      * not destroy it; the processor may reuse it for later frames.
+     *
+     * Processors should record commands into the supplied encoder whenever
+     * possible. When the encoder is omitted, a processor may submit its own
+     * command buffer.
      */
-    process(source: GPUTexture): GPUTexture;
+    process(source: GPUTexture, encoder?: GPUCommandEncoder): GPUTexture;
 
     /**
      * Releases processor-owned pipelines and textures when the session closes.
