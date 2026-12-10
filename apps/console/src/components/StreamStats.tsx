@@ -66,10 +66,7 @@ export function StreamStatsOverlay({
                     label={t("stream.stats.packetLoss")}
                     value={formatPercent(stats?.packetLossPercent)}
                 />
-                <StatusItem
-                    label={t("stream.codec")}
-                    value={settings.codec.toUpperCase()}
-                />
+                <StatusItem label={t("stream.codec")} value={settings.codec.toUpperCase()} />
                 <StatusItem
                     label={t("stream.frame")}
                     value={`${settings.resolution.width}×${settings.resolution.height}`}

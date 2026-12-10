@@ -1,15 +1,11 @@
-import type { AdaptiveJitterBufferOptions } from "../jitter/index.js";
-import type { IceServer } from "./peer-connection-controller.js";
-import type { Signal } from "./signal-channel.js";
+import type { AdaptiveJitterBufferOptions } from "../jitter/index";
+import type { IceServer } from "./peer";
+import type { Signal } from "./signaling";
 
-export type { AdaptiveJitterBufferOptions } from "../jitter/index.js";
-export type { IceCandidate, IceServer } from "./peer-connection-controller.js";
-export type {
-    SessionDescription,
-    SessionDescriptionType,
-    Signal,
-} from "./signal-channel.js";
-export type { StreamStats } from "./stream-stats.js";
+export type { AdaptiveJitterBufferOptions } from "../jitter/index";
+export type { IceCandidate, IceServer } from "./peer";
+export type { SessionDescription, SessionDescriptionType, Signal } from "./signaling";
+export type { StreamStats } from "./stats";
 
 /**
  * Video codec requested for one browser streaming session.

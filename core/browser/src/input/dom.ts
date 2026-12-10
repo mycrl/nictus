@@ -1,4 +1,4 @@
-import type { MouseButton } from "./index.js";
+import type { MouseButton } from "./index";
 
 const WHEEL_DELTA = 120;
 const PIXELS_PER_WHEEL_NOTCH = 100;

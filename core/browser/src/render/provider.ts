@@ -1,0 +1,112 @@
+/**
+ * Video backend selected by the SDK for one media session.
+ */
+export type VideoOutputKind = "webgpu" | "video";
+
+/**
+ * Element returned for the backend requested by the SDK.
+ */
+export type VideoOutputElement = HTMLCanvasElement | HTMLVideoElement;
+
+/**
+ * Supplies the DOM element required by the selected video backend.
+ *
+ * The SDK calls this provider only after deciding whether WebGPU is available.
+ * The application owns the returned element, including mounting and removing
+ * it from the document. A WebGPU request must return a canvas that has not
+ * already been claimed by another rendering context. A video request must
+ * return a video element whose `srcObject` the SDK may replace.
+ *
+ * ```ts
+ * const output: VideoOutputProvider = async (kind) => {
+ *     if (kind === "webgpu") {
+ *         const canvas = document.createElement("canvas");
+ *         host.append(canvas);
+ *
+ *         return canvas;
+ *     }
+ *
+ *     const video = document.createElement("video");
+ *     video.autoplay = true;
+ *     video.muted = true;
+ *     host.append(video);
+ *
+ *     return video;
+ * };
+ * ```
+ */
+export type VideoOutputProvider = (
+    kind: VideoOutputKind,
+) => VideoOutputElement | Promise<VideoOutputElement>;
+
+/**
+ * Optional GPU work applied to each decoded video frame before presentation.
+ *
+ * The SDK creates the WebGPU device and calls {@link initialize} once. Each
+ * frame then calls {@link process} with a GPU texture copied directly from the
+ * decoded VideoFrame. The processor must synchronously encode and submit work
+ * that consumes the source texture.
+ *
+ * The returned texture is borrowed by the SDK for final presentation. The
+ * processor retains ownership and releases it through {@link dispose}.
+ * Use one processor instance per session; do not share mutable pipelines or
+ * textures across concurrently initialized devices.
+ *
+ * ```ts
+ * class MyProcessor implements WebGpuFrameProcessor {
+ *     private device?: GPUDevice;
+ *
+ *     public initialize(device: GPUDevice): void {
+ *         this.device = device;
+ *     }
+ *
+ *     public process(source: GPUTexture): GPUTexture {
+ *         // Encode custom GPU work and return a sampleable GPUTexture.
+ *     }
+ * }
+ * ```
+ */
+export interface WebGpuFrameProcessor {
+    /**
+     * Stores the SDK device and creates processor-owned GPU resources.
+     */
+    initialize(device: GPUDevice): void | Promise<void>;
+
+    /**
+     * Processes one decoded frame texture and returns its presentation texture.
+     *
+     * The returned texture must be sampleable by the SDK device. The SDK does
+     * not destroy it; the processor may reuse it for later frames.
+     */
+    process(source: GPUTexture): GPUTexture;
+
+    /**
+     * Releases processor-owned pipelines and textures when the session closes.
+     */
+    dispose?(): void | Promise<void>;
+}
+
+/**
+ * Selected video output and the DOM element owned by the application.
+ */
+export type MediaSessionOutput =
+    | {
+          /**
+           * WebGPU canvas presentation.
+           */
+          readonly kind: "webgpu";
+          /**
+           * Canvas configured by the SDK.
+           */
+          readonly element: HTMLCanvasElement;
+      }
+    | {
+          /**
+           * Native video fallback presentation.
+           */
+          readonly kind: "video";
+          /**
+           * Video element bound to the inbound media stream by the SDK.
+           */
+          readonly element: HTMLVideoElement;
+      };

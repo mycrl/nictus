@@ -1,7 +1,7 @@
 {
     "name": "@nictus/core",
     "version": "1.0.0",
-    "description": "Browser SDK for Nictus WebRTC media and remote input",
+    "description": "Browser SDK for Nictus WebRTC media, WebGPU presentation, and remote input",
     "license": "MIT",
     "author": "",
     "type": "module",

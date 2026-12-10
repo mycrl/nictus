@@ -1,4 +1,4 @@
-import type { JitterBufferStatsSample, ResolvedAdaptiveJitterBufferOptions } from "./index.js";
+import type { JitterBufferStatsSample, ResolvedAdaptiveJitterBufferOptions } from "./index";
 
 type PreviousStats = Omit<JitterBufferStatsSample, "timestampMs">;
 
@@ -51,10 +51,12 @@ export class JitterBufferPolicy {
             0,
             sample.jitterBufferEmittedCount - previous.jitterBufferEmittedCount,
         );
+
         const minimumDelayDelta = Math.max(
             0,
             sample.jitterBufferMinimumDelay - previous.jitterBufferMinimumDelay,
         );
+
         const minimumDelayMs = emittedDelta > 0 ? (minimumDelayDelta / emittedDelta) * 1000 : 0;
 
         // Decoder drops and freezes are immediate pressure signals. Increase the
@@ -77,6 +79,7 @@ export class JitterBufferPolicy {
                     this.options.maxTargetMs,
                     this.targetMs + this.options.stepMs,
                 );
+
                 this.stableSinceMs = sample.timestampMs;
 
                 return this.targetMs;
@@ -93,6 +96,7 @@ export class JitterBufferPolicy {
         // minimum delay no longer requires the current target.
         const canReduce =
             minimumDelayMs <= this.targetMs + this.options.stepMs / 2 || minimumDelayMs === 0;
+
         if (
             canReduce &&
             this.targetMs > this.options.minTargetMs &&

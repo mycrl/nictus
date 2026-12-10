@@ -51,9 +51,15 @@ Applications can use the Rust native SDK and TypeScript browser SDK directly;
   source-agnostic session. It must not depend on gateway or protorpc.
 - `crates/interop`: temporarily excluded from the Cargo workspace while it is
   migrated to the merged core crate.
-- `core/browser`: owns browser Gateway integration, WebRTC sessions, media
-  stream delivery, input transport, statistics, and adaptive jitter buffering.
-- `apps/console`: binds SDK media to the DOM and implements UI. It must use node
+- `core/browser`: owns browser Gateway integration, WebRTC sessions, WebGPU and
+  video media presentation, optional GPU frame processing, input transport,
+  statistics, and adaptive jitter buffering.
+- `core/browser` uses directory namespaces with `index.ts` public boundaries.
+  Use semantic directory paths instead of hyphenated filenames.
+  Do not introduce a directory when it contains only a single `index.ts`;
+  place that module at the parent level instead.
+- `apps/console`: supplies session configuration and application-owned output
+  hosts, then implements UI around SDK-managed media. It must use node
   capabilities and real stats, never mock node or media data.
 
 ## Main Flows
@@ -69,7 +75,10 @@ shared Graphics device/context
   -> injected Rust/FFmpeg encoder factory
   -> WebRTC/RTP
   -> browser decode
-  -> HTMLVideoElement
+  -> MediaStreamTrackProcessor
+  -> copyExternalImageToTexture
+  -> optional WebGPU frame processor
+  -> WebGPU canvas or native HTMLVideoElement fallback
 ```
 
 Control plane:
@@ -226,6 +235,25 @@ for (auto& a : b) {
 
 ## Renderer
 
+- `MediaSessionConfig.output` is an application-owned async element provider.
+  The SDK selects WebGPU or video fallback and requests only the element that
+  the selected backend needs.
+- WebGPU presentation is selected only when `navigator.gpu`,
+  `MediaStreamTrackProcessor`, adapter/device creation, and optional frame
+  processor initialization all succeed. Video fallback skips frame processing.
+- The WebGPU path consumes decoded `VideoFrame`s through
+  `MediaStreamTrackProcessor` and copies each frame into a reusable GPUTexture.
+  Do not add a hidden video element, CPU readback, or 2D-canvas copy stage.
+  The explicit GPU copy avoids Chromium/Windows black output from
+  `importExternalTexture(VideoFrame)` while retaining the WebRTC frame path.
+- The SDK owns media binding, audio playback, input content-area mapping, and
+  renderer shutdown. Applications own mounting and removing the supplied
+  canvas or video element.
+- `MediaSessionConfig.inputElement` is independent of the render output. It may
+  be a wrapper or another layout node; pointer coordinates remain mapped to the
+  visible canvas/video content unless the application supplies `contentArea`.
+- WebGPU frame processors receive the copied source `GPUTexture` and return
+  their owned presentation `GPUTexture`.
 - Keep the node list compact with thin separators.
 - Keep connection-settings state in a dedicated component and restore its saved
   position.

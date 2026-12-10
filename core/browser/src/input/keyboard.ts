@@ -1,6 +1,6 @@
-import { isEditableTarget } from "./dom-input.js";
-import { keyFromEvent, keyId } from "./scan-codes.js";
-import type { InputKey, InputMessage } from "./index.js";
+import { isEditableTarget } from "./dom";
+import { keyFromEvent, keyId } from "./scan";
+import type { InputKey, InputMessage } from "./index";
 
 type MessageEmitter = (message: InputMessage) => void;
 
@@ -35,6 +35,7 @@ export class KeyboardInputState {
         if (this.preventDefault && event.code !== "Escape") {
             event.preventDefault();
         }
+
         if (event.repeat || this.pressedKeys.has(id)) {
             return;
         }
@@ -59,6 +60,7 @@ export class KeyboardInputState {
         if (this.preventDefault && event.code !== "Escape") {
             event.preventDefault();
         }
+
         this.emitMessage({ keyboard: { key, state: "up" } });
     }
 

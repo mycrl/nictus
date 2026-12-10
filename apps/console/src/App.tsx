@@ -7,7 +7,7 @@ export default function App() {
     return (
         <Routes>
             <Route path='/' element={<NodesPage />} />
-            <Route path='/stream/:sessionId' element={<StreamPage />} />
+            <Route path='/stream' element={<StreamPage />} />
         </Routes>
     );
 }

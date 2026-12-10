@@ -4,11 +4,12 @@ import {
     type Node,
     type NodeEvent,
     type SessionInfo,
-    type VideoSettings,
 } from "@nictus/gateway";
 
 import {
     type MediaSession,
+    type SessionParams,
+    type VideoOutputProvider,
     MediaSessionConfig,
     Nictus,
 } from "@nictus/core";
@@ -147,9 +148,11 @@ interface GatewayClientApi {
     getNodes(): Promise<Node[]>;
     getSessions(): Promise<SessionInfo[]>;
     getSnapshot(nodeId: string): Promise<Uint8Array | undefined>;
-    openSession(nodeId: string, settings: VideoSettings): Promise<MediaSession>;
-    getSession(sessionId: string): MediaSession | undefined;
-    closeSession(sessionId: string): Promise<void>;
+    openSession(
+        params: SessionParams,
+        output: VideoOutputProvider,
+        inputElement?: HTMLElement,
+    ): Promise<MediaSession>;
 }
 
 class GatewayRuntime implements GatewayClientApi {
@@ -191,30 +194,25 @@ class GatewayRuntime implements GatewayClientApi {
     }
 
     public async openSession(
-        nodeId: string,
-        settings: VideoSettings,
+        params: SessionParams,
+        output: VideoOutputProvider,
+        inputElement?: HTMLElement,
     ): Promise<MediaSession> {
         await this.ensureGateway();
 
         const session = await this.service!.createMediaSession(
-            new MediaSessionConfig({ audioEnabled: true }),
-            {
-                node: nodeId,
-                settings,
-            },
+            new MediaSessionConfig({
+                audioEnabled: true,
+                output,
+                inputElement,
+            }),
+            params,
             {},
         );
+
         await session.start();
 
         return session;
-    }
-
-    public getSession(sessionId: string): MediaSession | undefined {
-        return this.service?.getSession(sessionId);
-    }
-
-    public async closeSession(sessionId: string): Promise<void> {
-        await this.service?.closeSession(sessionId);
     }
 
     public dispose(): void {
@@ -277,7 +275,7 @@ class GatewayRuntime implements GatewayClientApi {
                 }
 
                 this.gateway = gateway;
-        this.service = new Nictus(gateway);
+                this.service = new Nictus(gateway);
                 this.reconnectAttempt = 0;
 
                 return gateway;

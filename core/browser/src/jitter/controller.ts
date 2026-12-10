@@ -1,11 +1,11 @@
-import { resolveAdaptiveJitterBufferOptions } from "./options.js";
-import { JitterBufferPolicy } from "./policy.js";
+import { resolveAdaptiveJitterBufferOptions } from "./options";
+import { JitterBufferPolicy } from "./policy";
 import type {
     AdaptiveJitterBufferOptions,
     JitterBufferStatsSample,
     LowLatencyReceiver,
     ResolvedAdaptiveJitterBufferOptions,
-} from "./index.js";
+} from "./index";
 
 /**
  * Owns adaptive jitter-buffer receivers and periodic sampling.
@@ -53,7 +53,11 @@ export class AdaptiveJitterBufferController {
         // Setting it to zero requests the lowest base delay; the policy adds
         // delay only when pressure is observed.
         if ("playoutDelayHint" in receiver) {
-            receiver.playoutDelayHint = 0;
+            try {
+                receiver.playoutDelayHint = 0;
+            } catch {
+                // Deprecated browser shims may expose a throwing setter.
+            }
         }
 
         this.start();

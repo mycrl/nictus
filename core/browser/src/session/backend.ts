@@ -1,9 +1,7 @@
-import {
-    AdaptiveJitterBufferController,
-} from "../jitter/index.js";
-import { PeerConnectionController } from "./peer-connection-controller.js";
-import { SignalChannel, type Signal } from "./signal-channel.js";
-import { StreamStatsReader, type StreamStats } from "./stream-stats.js";
+import { AdaptiveJitterBufferController } from "../jitter/index";
+import { PeerConnectionController } from "./peer";
+import { SignalChannel, type Signal } from "./signaling";
+import { StreamStatsReader, type StreamStats } from "./stats";
 import type {
     MediaSessionBackendConfig,
     MediaSessionProvider,
@@ -11,7 +9,7 @@ import type {
     MediaSessionState,
     SessionInfo,
     SessionParams,
-} from "./index.js";
+} from "./index";
 
 export class MediaSessionBackend extends EventTarget {
     /**
@@ -45,6 +43,7 @@ export class MediaSessionBackend extends EventTarget {
             config.adaptiveJitterBuffer,
             () => this.getStats(),
         );
+
         this.peer = new PeerConnectionController({
             iceServers: session.iceServers,
             rtcConfiguration: config.rtcConfiguration,
@@ -52,6 +51,7 @@ export class MediaSessionBackend extends EventTarget {
             audioEnabled: config.audioEnabled,
             jitterBuffer: this.adaptiveJitterBuffer,
         });
+
         this.stats = new StreamStatsReader(this.peer, this.adaptiveJitterBuffer);
 
         // SignalChannel receives remote signals and writes local descriptions
@@ -64,6 +64,7 @@ export class MediaSessionBackend extends EventTarget {
             () => void this.close(),
             (signal) => this.sessionSignaling.onSignal?.(signal),
         );
+
         this.unsubscribeConnectionState = this.peer.subscribeConnectionState((state) => {
             this.sessionSignaling.onStateChange?.(toMediaSessionState(state));
             this.dispatchEvent(
@@ -169,10 +170,15 @@ export class MediaSessionBackend extends EventTarget {
     /**
      * Subscribes to input-channel readiness without exposing the channel.
      */
-    public subscribeInputChannelState(
-        listener: (state: RTCDataChannelState) => void,
-    ): () => void {
+    public subscribeInputChannelState(listener: (state: RTCDataChannelState) => void): () => void {
         return this.peer.subscribeInputChannelState(listener);
+    }
+
+    /**
+     * Subscribes to inbound media tracks and emits tracks already received.
+     */
+    public subscribeMediaTracks(listener: (track: MediaStreamTrack) => void): () => void {
+        return this.peer.subscribeMediaTracks(listener);
     }
 
     /**

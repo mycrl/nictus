@@ -1,4 +1,4 @@
-import type { JitterBufferStatsSample } from "../jitter/index.js";
+import type { JitterBufferStatsSample } from "../jitter/index";
 
 /**
  * Inbound video and network metrics for one streaming session.
@@ -203,8 +203,7 @@ export class StreamStatsReader {
         };
 
         return {
-            latencyMs:
-                roundTripMs > 0 || jitterBufferMs > 0 ? roundTripMs / 2 + jitterBufferMs : 0,
+            latencyMs: roundTripMs > 0 || jitterBufferMs > 0 ? roundTripMs / 2 + jitterBufferMs : 0,
             roundTripMs,
             bitrateKbps,
             framesPerSecond: video?.framesPerSecond ?? measuredFps,

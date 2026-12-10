@@ -5,7 +5,7 @@
  * worker. Keyboard, mouse, pointer-lock, and scan-code implementations remain
  * private package details.
  */
-export { InputController } from "./input-controller.js";
+export { InputController } from "./controller";
 
 /**
  * Browser pointer mode used by the application UI.
@@ -86,6 +86,14 @@ export interface InputControllerOptions {
      * Element that defines the captured content area.
      */
     element: HTMLElement;
+    /**
+     * Resolves the visible video rectangle inside the attached element.
+     *
+     * WebGPU presentation can letterbox a canvas independently of its CSS
+     * bounds. Supplying this callback keeps absolute pointer coordinates
+     * aligned with the rendered video.
+     */
+    contentArea?: (element: HTMLElement) => DOMRect;
     /**
      * Sends one encoded message to the active input transport.
      */

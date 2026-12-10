@@ -1,4 +1,4 @@
-import type { InputKey, ScanCodeValue } from "./index.js";
+import type { InputKey, ScanCodeValue } from "./index";
 
 const U16_MAX = 0xffff;
 

@@ -1,4 +1,4 @@
-import type { StreamStats } from "./session/stream-stats.js";
+import type { StreamStats } from "../session/stats";
 
 /**
  * Controls period and initial emission for one stats subscription.
@@ -29,9 +29,7 @@ export class StatsSampler {
     private sampling = false;
     private stopped = false;
 
-    public constructor(
-        private readonly sample: () => Promise<StreamStats | undefined>,
-    ) {}
+    public constructor(private readonly sample: () => Promise<StreamStats | undefined>) {}
 
     /**
      * Adds one listener and returns an idempotent unsubscribe callback.

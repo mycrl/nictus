@@ -12,6 +12,8 @@ build/
 .idea/
 pkg/
 out*/
+!core/browser/src/render/
+!core/browser/src/render/**
 yarn.lock
 
 /target

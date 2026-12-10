@@ -1,7 +1,4 @@
-import type {
-    IceCandidate,
-    PeerConnectionController,
-} from "./peer-connection-controller.js";
+import type { IceCandidate, PeerConnectionController } from "./peer";
 
 /**
  * Which part of an offer/answer exchange a description represents.
@@ -84,6 +81,7 @@ export class SignalChannel {
                     kind: "iceCandidate",
                     value: candidate,
                 };
+
                 this.onLocalSignal(signal);
                 void this.signalWriter.write(signal).catch(() => {});
             }
@@ -98,6 +96,7 @@ export class SignalChannel {
 
         const offer = await this.peer.createOffer();
         await this.peer.setLocalDescription(offer);
+
         const signal: Signal = {
             kind: "offer",
             value: {
@@ -105,6 +104,7 @@ export class SignalChannel {
                 sdp: offer.sdp ?? "",
             },
         };
+
         this.onLocalSignal(signal);
         await this.signalWriter.write(signal);
     }
@@ -161,6 +161,7 @@ export class SignalChannel {
                     // complete answer in the same signal-processing step.
                     const answer = await this.peer.createAnswer();
                     await this.peer.setLocalDescription(answer);
+
                     const signal: Signal = {
                         kind: "answer",
                         value: {
@@ -168,6 +169,7 @@ export class SignalChannel {
                             sdp: answer.sdp ?? "",
                         },
                     };
+
                     this.onLocalSignal(signal);
                     await this.signalWriter.write(signal);
                 }

@@ -1,9 +1,9 @@
 import { encode } from "@msgpack/msgpack";
 
-import { KeyboardInputState } from "./keyboard-input-state.js";
-import { MouseInputState } from "./mouse-input-state.js";
-import { PointerLockController } from "./pointer-lock-controller.js";
-import type { InputControllerOptions, InputMessage } from "./index.js";
+import { KeyboardInputState } from "./keyboard";
+import { MouseInputState } from "./mouse";
+import { PointerLockController } from "./pointer";
+import type { InputControllerOptions, InputMessage } from "./index";
 
 /**
  * Captures browser input and emits MessagePack accepted by the node input
@@ -20,14 +20,20 @@ export class InputController {
     public constructor({
         element,
         send,
+        contentArea,
         preventDefault = true,
         pointerLockOnClick = true,
     }: InputControllerOptions) {
         this.element = element;
         this.send = send;
         this.keyboard = new KeyboardInputState((message) => this.emit(message), preventDefault);
-        this.mouse = new MouseInputState(element, (message) => this.emit(message), preventDefault);
         this.pointerLock = new PointerLockController(element, pointerLockOnClick);
+        this.mouse = new MouseInputState(
+            element,
+            (message) => this.emit(message),
+            preventDefault,
+            contentArea,
+        );
     }
 
     /**
@@ -49,9 +55,11 @@ export class InputController {
         }
 
         this.active = true;
+
         window.addEventListener("keydown", this.handleKeyDown, true);
         window.addEventListener("keyup", this.handleKeyUp, true);
         window.addEventListener("blur", this.handleBlur);
+
         document.addEventListener("visibilitychange", this.handleVisibility);
         document.addEventListener("mousemove", this.handleMouseMove, true);
         document.addEventListener("mousedown", this.handleMouseDown, true);
@@ -61,6 +69,7 @@ export class InputController {
             capture: true,
             passive: false,
         });
+
         this.element.addEventListener("click", this.handleClick);
         this.element.addEventListener("contextmenu", this.handleContextMenu);
     }
@@ -76,18 +85,23 @@ export class InputController {
         }
 
         this.releaseAll();
+
         this.active = false;
+
         window.removeEventListener("keydown", this.handleKeyDown, true);
         window.removeEventListener("keyup", this.handleKeyUp, true);
         window.removeEventListener("blur", this.handleBlur);
+
         document.removeEventListener("visibilitychange", this.handleVisibility);
         document.removeEventListener("mousemove", this.handleMouseMove, true);
         document.removeEventListener("mousedown", this.handleMouseDown, true);
         document.removeEventListener("mouseup", this.handleMouseUp, true);
         document.removeEventListener("pointerlockchange", this.handlePointerLockChange);
         document.removeEventListener("wheel", this.handleWheel, true);
+
         this.element.removeEventListener("click", this.handleClick);
         this.element.removeEventListener("contextmenu", this.handleContextMenu);
+
         this.pointerLock.release();
     }
 

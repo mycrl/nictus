@@ -1,5 +1,5 @@
-import type { AdaptiveJitterBufferController } from "../jitter/index.js";
-import type { MediaSessionRtcConfiguration } from "./index.js";
+import type { AdaptiveJitterBufferController } from "../jitter/index";
+import type { MediaSessionRtcConfiguration } from "./index";
 
 /**
  * One STUN or TURN endpoint supplied for a session.
@@ -40,6 +40,7 @@ export interface IceCandidate {
 type ConnectionStateListener = (state: RTCPeerConnectionState) => void;
 type IceCandidateListener = (candidate: IceCandidate) => void;
 type InputChannelStateListener = (state: RTCDataChannelState) => void;
+type MediaTrackListener = (track: MediaStreamTrack) => void;
 
 interface PeerConnectionControllerOptions {
     iceServers: IceServer[];
@@ -63,6 +64,7 @@ export class PeerConnectionController {
     private readonly connectionStateListeners = new Set<ConnectionStateListener>();
     private readonly iceCandidateListeners = new Set<IceCandidateListener>();
     private readonly inputChannelStateListeners = new Set<InputChannelStateListener>();
+    private readonly mediaTrackListeners = new Set<MediaTrackListener>();
     private closed = false;
 
     public constructor(private readonly options: PeerConnectionControllerOptions) {
@@ -81,6 +83,7 @@ export class PeerConnectionController {
             ordered: true,
             maxRetransmits: 0,
         });
+
         this.inputChannel.binaryType = "arraybuffer";
 
         // Create receivers up front so the SDP advertises every enabled media
@@ -89,6 +92,7 @@ export class PeerConnectionController {
         if (options.audioEnabled) {
             this.peer.addTransceiver("audio", { direction: "recvonly" });
         }
+
         this.peer.addEventListener("track", this.handleTrack);
         this.peer.addEventListener("icecandidate", this.handleIceCandidate);
         this.peer.addEventListener("connectionstatechange", this.handleConnectionStateChange);
@@ -152,6 +156,18 @@ export class PeerConnectionController {
         listener(this.inputChannel.readyState);
 
         return () => this.inputChannelStateListeners.delete(listener);
+    }
+
+    /**
+     * Subscribes to inbound media tracks and emits tracks already received.
+     */
+    public subscribeMediaTracks(listener: MediaTrackListener): () => void {
+        this.mediaTrackListeners.add(listener);
+        for (const track of this.mediaStream.getTracks()) {
+            listener(track);
+        }
+
+        return () => this.mediaTrackListeners.delete(listener);
     }
 
     public async createOffer(): Promise<RTCSessionDescriptionInit> {
@@ -221,15 +237,26 @@ export class PeerConnectionController {
         this.connectionStateListeners.clear();
         this.iceCandidateListeners.clear();
         this.inputChannelStateListeners.clear();
+        this.mediaTrackListeners.clear();
     }
 
     private readonly handleTrack = (event: RTCTrackEvent): void => {
-        // Adaptive buffering needs the receiver; applications only need the
-        // track exposed through MediaStream.
-        this.options.jitterBuffer.addReceiver(event.receiver);
-
         if (!this.mediaStream.getTracks().some((track) => track.id === event.track.id)) {
             this.mediaStream.addTrack(event.track);
+        }
+
+        for (const listener of this.mediaTrackListeners) {
+            try {
+                listener(event.track);
+            } catch {
+                // One media consumer must not prevent track delivery to others.
+            }
+        }
+
+        try {
+            this.options.jitterBuffer.addReceiver(event.receiver);
+        } catch {
+            // Jitter-buffer tuning is optional and must never block media.
         }
     };
 

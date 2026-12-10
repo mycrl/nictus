@@ -1,8 +1,4 @@
-import {
-    InputController,
-    type InputControllerOptions,
-    type MouseMode,
-} from "./input/index.js";
+import { InputController, type InputControllerOptions, type MouseMode } from "../input/index";
 
 /**
  * Browser input behavior applied when an input element is attached.
@@ -13,9 +9,7 @@ export type StreamingInputOptions = Omit<InputControllerOptions, "element" | "se
 
 interface StreamingInputTransport {
     sendInput(message: Uint8Array): boolean;
-    subscribeInputChannelState(
-        listener: (state: RTCDataChannelState) => void,
-    ): () => void;
+    subscribeInputChannelState(listener: (state: RTCDataChannelState) => void): () => void;
 }
 
 /**
@@ -144,12 +138,7 @@ export class ConnectionInputController extends EventTarget {
 
     private startInput(): void {
         const element = this.inputElement;
-        if (
-            !this.controlEnabled ||
-            !element ||
-            this.input ||
-            this.closed
-        ) {
+        if (!this.controlEnabled || !element || this.input || this.closed) {
             return;
         }
 

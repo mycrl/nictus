@@ -4,7 +4,7 @@
  * Exposes configuration, stats samples, and the controller while keeping the
  * pure policy and option-resolution implementation private to the package.
  */
-export { AdaptiveJitterBufferController } from "./controller.js";
+export { AdaptiveJitterBufferController } from "./controller";
 
 /**
  * Configuration for adaptive browser jitter-buffer targets.

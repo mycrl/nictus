@@ -4,8 +4,8 @@ import {
     contentArea,
     normalizeCoordinate,
     normalizedWheelDelta,
-} from "./dom-input.js";
-import type { InputMessage, KeyState, MouseButton } from "./index.js";
+} from "./dom";
+import type { InputMessage, KeyState, MouseButton } from "./index";
 
 type MessageEmitter = (message: InputMessage) => void;
 
@@ -26,6 +26,7 @@ export class MouseInputState {
         private readonly element: HTMLElement,
         private readonly emitMessage: MessageEmitter,
         private readonly preventDefault: boolean,
+        private readonly resolveContentArea?: (element: HTMLElement) => DOMRect,
     ) {}
 
     /**
@@ -80,6 +81,7 @@ export class MouseInputState {
         if (deltaX !== 0) {
             this.emitMessage({ mouse: { horizontalWheel: { delta: deltaX } } });
         }
+
         if (deltaY !== 0) {
             this.emitMessage({ mouse: { wheel: { delta: deltaY } } });
         }
@@ -119,13 +121,14 @@ export class MouseInputState {
         if (this.preventDefault) {
             event.preventDefault();
         }
+
         this.emitMessage({ mouse: { moveRelative: { dx, dy } } });
     }
 
     private emitAbsoluteMove(event: MouseEvent): void {
         // Pointer coordinates are relative to the visible video content, not the
         // letterboxed element bounds.
-        const rect = contentArea(this.element);
+        const rect = this.resolveContentArea?.(this.element) ?? contentArea(this.element);
         if (
             rect.width <= 0 ||
             rect.height <= 0 ||
@@ -142,6 +145,7 @@ export class MouseInputState {
         if (this.preventDefault) {
             event.preventDefault();
         }
+
         this.emitMessage({ mouse: { moveAbsolute: { x, y } } });
     }
 
@@ -164,6 +168,7 @@ export class MouseInputState {
             if (pressed) {
                 return;
             }
+
             this.pressedButtons.set(event.button, button);
         } else {
             this.pressedButtons.delete(event.button);

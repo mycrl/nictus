@@ -22,7 +22,6 @@ export default function NodesPage() {
     const [nodes, setNodes] = useState<Node[]>([]);
     const [sessions, setSessions] = useState<SessionInfo[]>([]);
     const [error, setError] = useState<string>();
-    const [connecting, setConnecting] = useState<string>();
     const [loaded, setLoaded] = useState(false);
     const [lastSync, setLastSync] = useState<Date>();
     const [snapshots, setSnapshots] = useState<Map<string, string>>(new Map());
@@ -58,6 +57,7 @@ export default function NodesPage() {
                         type: snapshotMime(snapshot),
                     }),
                 );
+
                 objectUrls.current.set(nodeId, url);
                 if (previous) {
                     URL.revokeObjectURL(previous);
@@ -89,6 +89,7 @@ export default function NodesPage() {
                     ...current.filter((node) => node.id !== event.value.node.id),
                     event.value.node,
                 ]);
+
                 void refreshSnapshot(event.value.node.id);
             } else if (event.kind === "nodeUpdated") {
                 setNodes((current) =>
@@ -118,6 +119,7 @@ export default function NodesPage() {
             for (const url of objectUrls.current.values()) {
                 URL.revokeObjectURL(url);
             }
+
             objectUrls.current.clear();
         };
     }, []);
@@ -139,19 +141,18 @@ export default function NodesPage() {
         };
     }, []);
 
-    const connect = async (node: Node, settings: VideoSettings) => {
-        setConnecting(node.id);
-        setError(undefined);
+    const connect = (node: Node, settings: VideoSettings) => {
+        const request = new URLSearchParams({
+            node: node.id,
+            codec: settings.codec,
+            width: settings.resolution.width.toString(),
+            height: settings.resolution.height.toString(),
+            fps: settings.fps.toString(),
+            bitrate: settings.bitrateKbps.toString(),
+        });
 
-        try {
-            const session = await gatewayClient.openSession(node.id, settings);
-            navigate(`/stream/${session.session.id}`);
-        } catch (reason) {
-            await gatewayClient.getSessions().then(setSessions).catch(() => {});
-            setError(String(reason));
-        } finally {
-            setConnecting(undefined);
-        }
+        setError(undefined);
+        navigate(`/stream?${request.toString()}`);
     };
 
     const syncTime =
@@ -212,7 +213,6 @@ export default function NodesPage() {
                                     node={node}
                                     snapshot={snapshots.get(node.id)}
                                     session={occupiedNodes.get(node.id)}
-                                    connecting={connecting === node.id}
                                     onConnect={connect}
                                 />
                             ))}
@@ -247,11 +247,10 @@ interface NodeRowProps {
     node: Node;
     snapshot?: string;
     session?: SessionInfo;
-    connecting: boolean;
-    onConnect: (node: Node, settings: VideoSettings) => Promise<void>;
+    onConnect: (node: Node, settings: VideoSettings) => void;
 }
 
-function NodeRow({ node, snapshot, session, connecting, onConnect }: NodeRowProps) {
+function NodeRow({ node, snapshot, session, onConnect }: NodeRowProps) {
     const { t } = useTranslation();
     const [codec, setCodec] = useState<VideoCodec>(node.capabilities.codecs[0] ?? "h264");
     const [resolutionIndex, setResolutionIndex] = useState(0);
@@ -274,15 +273,14 @@ function NodeRow({ node, snapshot, session, connecting, onConnect }: NodeRowProp
         selectedFps !== undefined &&
         selectedFps > 0 &&
         bitrateKbps > 0 &&
-        !session &&
-        !connecting;
+        !session;
 
     const connect = () => {
         if (session || !selectedCodec || !selectedResolution || !selectedFps) {
             return;
         }
 
-        void onConnect(node, {
+        onConnect(node, {
             codec: selectedCodec,
             resolution: selectedResolution,
             fps: selectedFps,
@@ -413,14 +411,12 @@ function NodeRow({ node, snapshot, session, connecting, onConnect }: NodeRowProp
 
                     <button
                         className='h-8 min-w-20 border border-amber-300 bg-amber-400 px-3 text-[10px] font-bold tracking-[0.1em] text-black uppercase transition-colors hover:bg-amber-300 disabled:cursor-not-allowed disabled:border-zinc-800 disabled:bg-zinc-900 disabled:text-zinc-600'
+                        data-node-id={node.id}
+                        id={`connect-${node.id}`}
                         type='submit'
                         disabled={!canConnect}
                     >
-                        {session
-                            ? t("nodes.occupied")
-                            : connecting
-                              ? t("nodes.negotiating")
-                              : t("nodes.connect")}
+                        {session ? t("nodes.occupied") : t("nodes.connect")}
                     </button>
                 </form>
             </div>
