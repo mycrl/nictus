@@ -23,7 +23,7 @@ Applications can use the Rust native SDK and TypeScript browser SDK directly;
 - `apps/broker`: owns the single HTTP server and the browser/node WebSocket
   endpoints. It validates node capabilities, manages sessions, and caches
   preview snapshots.
-- `crates/gateway`: owns transport-neutral protorpc services, node/session
+- `gateway`: owns transport-neutral protorpc services, node/session
   signaling types, capability exchange, and public Rust/WASM conversions.
   Protobuf types stay private to the crate.
 - `core`: the single `nictus-core` crate. Its modules own the high-level
@@ -277,4 +277,4 @@ Format changed C++ with repository `clang-format` and changed Rust with scoped
 `cargo fmt`. Do not proactively start services or run browser/device/audio/video
 validation; leave runtime checks to the user and report what remains. If
 `core/cxx/streamer/rtc.h` changes, also rebuild the native librtc bridge and
-`crates/gateway/dist` when its public bridge changes.
+`gateway/dist` when its public bridge changes.

@@ -11,7 +11,7 @@
     },
     "workspaces": [
         "./apps/console",
-        "./crates/gateway",
+        "./gateway",
         "./core/browser"
     ]
 }

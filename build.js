@@ -46,7 +46,7 @@ const libplaceboSourceDir = path.join(convertThirdPartyDir, "libplacebo");
 const libplaceboBuildDir = path.join(convertThirdPartyDir, "libplacebo-build");
 const libplaceboInstallDir = path.join(convertThirdPartyDir, "libplacebo-install");
 const libplaceboInstallMarker = path.join(libplaceboInstallDir, ".nictus-build.json");
-const gatewayWasmOutput = path.join(root, "crates", "gateway", "dist");
+const gatewayWasmOutput = path.join(root, "gateway", "dist");
 
 const WEBRTC_BRANCH = "branch-heads/8037";
 const WEBRTC_ARGS = {
