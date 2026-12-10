@@ -1,29 +1,24 @@
-//! Transport-neutral gateway protocol used by Nictus nodes, the router, and
-//! browsers.
+//! Transport-neutral gateway protocol used by Nictus agents, the broker, and
+//! consoles.
 //!
-//! Native callers own their physical connection, multiplexing, and connection
-//! lifecycle. They pass byte streams through protorpc
-//! [`IOStream`](protorpc::transport::IOStream) values and implement protorpc
-//! [`Transport`](protorpc::transport::Transport) when a service needs to open
-//! a new stream.
+//! Applications own the physical connection and implement the gateway byte
+//! [`Transport`]. Gateway owns yamux multiplexing and adapts it to protorpc
+//! internally.
 //!
 //! Protocol buffer types are private implementation details. Public APIs use the
 //! Rust types in this module.
 
-#[cfg(target_arch = "wasm32")]
-mod browser;
+mod exports;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub mod node;
+pub mod agent;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub mod server;
+pub mod broker;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod transport;
 
-#[cfg(not(target_arch = "wasm32"))]
-pub use transport::NodeTransport;
+pub use transport::{AgentTransport, GatewayConnection, Transport};
 
 mod proto {
     #![allow(
@@ -41,7 +36,7 @@ mod proto {
 pub use protorpc::async_trait;
 
 #[cfg(target_arch = "wasm32")]
-pub use browser::Gateway;
+pub use exports::console::Gateway;
 
 #[cfg(not(target_arch = "wasm32"))]
 use futures_util::Stream;
@@ -51,7 +46,7 @@ use std::pin::Pin;
 
 use serde::{Deserialize, Serialize};
 
-/// A video codec supported by the host.
+/// A video codec supported by the agent.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VideoCodec {
@@ -156,15 +151,15 @@ impl TryFrom<proto::VideoSettings> for VideoSettings {
     }
 }
 
-/// Video choices advertised by one host.
+/// Video choices advertised by one agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoCapabilities {
-    /// Codecs for which the host has an encoder.
+    /// Codecs for which the agent has an encoder.
     pub codecs: Vec<VideoCodec>,
-    /// Output resolutions accepted by the host.
+    /// Output resolutions accepted by the agent.
     pub resolutions: Vec<VideoResolution>,
-    /// Output frame rates accepted by the host.
+    /// Output frame rates accepted by the agent.
     pub frame_rates: Vec<u32>,
 }
 
@@ -383,45 +378,45 @@ impl TryFrom<proto::Signal> for Signal {
     }
 }
 
-/// Public information about one connected host.
+/// Public information about one connected agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Node {
-    /// Stable node identifier.
+pub struct Agent {
+    /// Stable agent identifier.
     pub id: String,
-    /// Human-readable node name.
+    /// Human-readable agent name.
     pub name: String,
-    /// Host media capabilities.
+    /// Agent media capabilities.
     pub capabilities: VideoCapabilities,
 }
 
-impl From<Node> for proto::Node {
-    fn from(node: Node) -> Self {
+impl From<Agent> for proto::Agent {
+    fn from(agent: Agent) -> Self {
         Self {
-            id: node.id,
-            name: node.name,
-            capabilities: Some(node.capabilities.into()),
+            id: agent.id,
+            name: agent.name,
+            capabilities: Some(agent.capabilities.into()),
         }
     }
 }
 
-impl TryFrom<proto::Node> for Node {
+impl TryFrom<proto::Agent> for Agent {
     type Error = String;
 
-    fn try_from(node: proto::Node) -> Result<Self, Self::Error> {
-        let capabilities = node
+    fn try_from(agent: proto::Agent) -> Result<Self, Self::Error> {
+        let capabilities = agent
             .capabilities
-            .ok_or_else(|| "node capabilities are missing".to_owned())?;
+            .ok_or_else(|| "agent capabilities are missing".to_owned())?;
 
         Ok(Self {
-            id: node.id,
-            name: node.name,
+            id: agent.id,
+            name: agent.name,
             capabilities: capabilities.try_into()?,
         })
     }
 }
 
-/// One cached browser preview image.
+/// One cached console preview image.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
     /// JPEG image bytes.
@@ -454,29 +449,29 @@ impl TryFrom<proto::Snapshot> for Snapshot {
     }
 }
 
-/// Server-created immutable session metadata.
+/// Broker-created immutable session metadata.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     /// Stable session identifier.
     pub id: String,
-    /// Host node identifier.
-    pub node: String,
-    /// Browser-selected settings.
+    /// Connected agent identifier.
+    pub agent: String,
+    /// Console-selected settings.
     pub settings: VideoSettings,
     /// ICE servers shared by both peers.
     pub ice_servers: Vec<RTCIceServer>,
 }
 
-/// Public session metadata exposed to browser occupancy discovery.
+/// Public session metadata exposed to console occupancy discovery.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
     /// Stable session identifier.
     pub id: String,
-    /// Host node identifier.
-    pub node: String,
-    /// Browser-selected settings.
+    /// Connected agent identifier.
+    pub agent: String,
+    /// Console-selected settings.
     pub settings: VideoSettings,
 }
 
@@ -484,7 +479,7 @@ impl From<&Session> for SessionInfo {
     fn from(session: &Session) -> Self {
         Self {
             id: session.id.clone(),
-            node: session.node.clone(),
+            agent: session.agent.clone(),
             settings: session.settings.clone(),
         }
     }
@@ -494,7 +489,7 @@ impl From<SessionInfo> for proto::SessionInfo {
     fn from(session: SessionInfo) -> Self {
         Self {
             id: session.id,
-            node: session.node,
+            agent: session.agent,
             settings: Some(session.settings.into()),
         }
     }
@@ -510,26 +505,26 @@ impl TryFrom<proto::SessionInfo> for SessionInfo {
 
         Ok(Self {
             id: session.id,
-            node: session.node,
+            agent: session.agent,
             settings: settings.try_into()?,
         })
     }
 }
 
-impl From<Session> for proto::SessionServerMessage {
+impl From<Session> for proto::SessionBrokerMessage {
     fn from(session: Session) -> Self {
         Self {
-            message: Some(proto::session_server_message::Message::Opened(
+            message: Some(proto::session_broker_message::Message::Opened(
                 session.into(),
             )),
         }
     }
 }
 
-impl From<Signal> for proto::SessionServerMessage {
+impl From<Signal> for proto::SessionBrokerMessage {
     fn from(signal: Signal) -> Self {
         Self {
-            message: Some(proto::session_server_message::Message::Signal(
+            message: Some(proto::session_broker_message::Message::Signal(
                 signal.into(),
             )),
         }
@@ -540,7 +535,7 @@ impl From<Session> for proto::Session {
     fn from(session: Session) -> Self {
         Self {
             id: session.id,
-            node: session.node,
+            agent: session.agent,
             settings: Some(session.settings.into()),
             ice_servers: session.ice_servers.into_iter().map(Into::into).collect(),
         }
@@ -557,36 +552,36 @@ impl TryFrom<proto::Session> for Session {
 
         Ok(Self {
             id: session.id,
-            node: session.node,
+            agent: session.agent,
             settings: settings.try_into()?,
             ice_servers: session.ice_servers.into_iter().map(Into::into).collect(),
         })
     }
 }
 
-/// Parameters used by a browser to open one session.
+/// Parameters used by a console to open one session.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionParams {
-    /// Target node identifier.
-    pub node: String,
+    /// Target agent identifier.
+    pub agent: String,
     /// Requested media settings.
     pub settings: VideoSettings,
 }
 
-pub(crate) enum BrowserSessionMessage {
+pub(crate) enum ConsoleSessionMessage {
     Open(SessionParams),
     Signal(Signal),
 }
 
-impl From<BrowserSessionMessage> for proto::BrowserSessionMessage {
-    fn from(message: BrowserSessionMessage) -> Self {
+impl From<ConsoleSessionMessage> for proto::ConsoleSessionMessage {
+    fn from(message: ConsoleSessionMessage) -> Self {
         let message = match message {
-            BrowserSessionMessage::Open(params) => {
-                proto::browser_session_message::Message::Open(params.into())
+            ConsoleSessionMessage::Open(params) => {
+                proto::console_session_message::Message::Open(params.into())
             }
-            BrowserSessionMessage::Signal(signal) => {
-                proto::browser_session_message::Message::Signal(signal.into())
+            ConsoleSessionMessage::Signal(signal) => {
+                proto::console_session_message::Message::Signal(signal.into())
             }
         };
 
@@ -596,18 +591,18 @@ impl From<BrowserSessionMessage> for proto::BrowserSessionMessage {
     }
 }
 
-impl TryFrom<proto::BrowserSessionMessage> for BrowserSessionMessage {
+impl TryFrom<proto::ConsoleSessionMessage> for ConsoleSessionMessage {
     type Error = String;
 
-    fn try_from(message: proto::BrowserSessionMessage) -> Result<Self, Self::Error> {
+    fn try_from(message: proto::ConsoleSessionMessage) -> Result<Self, Self::Error> {
         match message
             .message
-            .ok_or_else(|| "browser session payload is missing".to_owned())?
+            .ok_or_else(|| "console session payload is missing".to_owned())?
         {
-            proto::browser_session_message::Message::Open(params) => {
+            proto::console_session_message::Message::Open(params) => {
                 Ok(Self::Open(params.try_into()?))
             }
-            proto::browser_session_message::Message::Signal(signal) => {
+            proto::console_session_message::Message::Signal(signal) => {
                 Ok(Self::Signal(signal.try_into()?))
             }
         }
@@ -615,7 +610,7 @@ impl TryFrom<proto::BrowserSessionMessage> for BrowserSessionMessage {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) enum HostSessionMessage {
+pub(crate) enum AgentSessionMessage {
     Open(Session),
     Signal(Signal),
 }
@@ -623,7 +618,7 @@ pub(crate) enum HostSessionMessage {
 impl From<SessionParams> for proto::SessionParams {
     fn from(params: SessionParams) -> Self {
         Self {
-            node: params.node,
+            agent: params.agent,
             settings: Some(params.settings.into()),
         }
     }
@@ -638,21 +633,21 @@ impl TryFrom<proto::SessionParams> for SessionParams {
             .ok_or_else(|| "session video settings are missing".to_owned())?;
 
         Ok(Self {
-            node: params.node,
+            agent: params.agent,
             settings: settings.try_into()?,
         })
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-impl From<HostSessionMessage> for proto::HostSessionMessage {
-    fn from(message: HostSessionMessage) -> Self {
+impl From<AgentSessionMessage> for proto::AgentSessionMessage {
+    fn from(message: AgentSessionMessage) -> Self {
         let message = match message {
-            HostSessionMessage::Open(session) => {
-                proto::host_session_message::Message::Open(session.into())
+            AgentSessionMessage::Open(session) => {
+                proto::agent_session_message::Message::Open(session.into())
             }
-            HostSessionMessage::Signal(signal) => {
-                proto::host_session_message::Message::Signal(signal.into())
+            AgentSessionMessage::Signal(signal) => {
+                proto::agent_session_message::Message::Signal(signal.into())
             }
         };
 
@@ -663,49 +658,49 @@ impl From<HostSessionMessage> for proto::HostSessionMessage {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-impl TryFrom<proto::HostSessionMessage> for HostSessionMessage {
+impl TryFrom<proto::AgentSessionMessage> for AgentSessionMessage {
     type Error = String;
 
-    fn try_from(message: proto::HostSessionMessage) -> Result<Self, Self::Error> {
+    fn try_from(message: proto::AgentSessionMessage) -> Result<Self, Self::Error> {
         match message
             .message
-            .ok_or_else(|| "host session payload is missing".to_owned())?
+            .ok_or_else(|| "agent session payload is missing".to_owned())?
         {
-            proto::host_session_message::Message::Open(session) => {
+            proto::agent_session_message::Message::Open(session) => {
                 Ok(Self::Open(session.try_into()?))
             }
-            proto::host_session_message::Message::Signal(signal) => {
+            proto::agent_session_message::Message::Signal(signal) => {
                 Ok(Self::Signal(signal.try_into()?))
             }
         }
     }
 }
 
-pub(crate) enum SessionServerMessage {
+pub(crate) enum SessionBrokerMessage {
     #[allow(dead_code)]
     Opened(Session),
     Signal(Signal),
 }
 
-impl TryFrom<proto::SessionServerMessage> for SessionServerMessage {
+impl TryFrom<proto::SessionBrokerMessage> for SessionBrokerMessage {
     type Error = String;
 
-    fn try_from(message: proto::SessionServerMessage) -> Result<Self, Self::Error> {
+    fn try_from(message: proto::SessionBrokerMessage) -> Result<Self, Self::Error> {
         match message
             .message
             .ok_or_else(|| "session response payload is missing".to_owned())?
         {
-            proto::session_server_message::Message::Opened(session) => {
+            proto::session_broker_message::Message::Opened(session) => {
                 Ok(Self::Opened(session.try_into()?))
             }
-            proto::session_server_message::Message::Signal(signal) => {
+            proto::session_broker_message::Message::Signal(signal) => {
                 Ok(Self::Signal(signal.try_into()?))
             }
         }
     }
 }
 
-/// Browser node-discovery event.
+/// Console agent-discovery event.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -713,58 +708,67 @@ impl TryFrom<proto::SessionServerMessage> for SessionServerMessage {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-pub enum NodeEvent {
-    /// Complete node snapshot.
-    NodeList {
-        /// Current online nodes.
-        nodes: Vec<Node>,
+pub enum AgentEvent {
+    /// Complete agent snapshot.
+    AgentList {
+        /// Current online agents.
+        agents: Vec<Agent>,
     },
-    /// A node became available.
-    NodeOnline {
-        /// Newly available node.
-        node: Node,
+    /// An agent became available.
+    AgentOnline {
+        /// Newly available agent.
+        agent: Agent,
     },
-    /// A node changed its public capabilities.
-    NodeUpdated {
-        /// Updated node.
-        node: Node,
+    /// An agent changed its public capabilities.
+    AgentUpdated {
+        /// Updated agent.
+        agent: Agent,
     },
-    /// A node left discovery.
-    NodeOffline {
-        /// Offline node identifier.
-        node: String,
-        /// Why the node left discovery.
-        reason: NodeOfflineReason,
+    /// An agent left discovery.
+    AgentOffline {
+        /// Offline agent identifier.
+        agent: String,
+        /// Why the agent left discovery.
+        reason: AgentOfflineReason,
     },
-    /// A node uploaded a new preview snapshot.
+    /// An agent uploaded a new preview snapshot.
     SnapshotUpdated {
-        /// Node identifier.
-        node: String,
+        /// Agent identifier.
+        agent: String,
         /// Monotonic snapshot revision.
         revision: u64,
     },
 }
 
-impl From<NodeEvent> for proto::NodeEvent {
-    fn from(event: NodeEvent) -> Self {
+impl From<AgentEvent> for proto::AgentEvent {
+    fn from(event: AgentEvent) -> Self {
         let event = match event {
-            NodeEvent::NodeList { nodes } => proto::node_event::Event::NodeList(proto::NodeList {
-                nodes: nodes.into_iter().map(Into::into).collect(),
-            }),
-            NodeEvent::NodeOnline { node } => proto::node_event::Event::NodeOnline(node.into()),
-            NodeEvent::NodeUpdated { node } => proto::node_event::Event::NodeUpdated(node.into()),
-            NodeEvent::NodeOffline { node, reason } => {
-                proto::node_event::Event::NodeOffline(proto::NodeOffline {
-                    node,
+            AgentEvent::AgentList { agents } => {
+                proto::agent_event::Event::AgentList(proto::AgentList {
+                    agents: agents.into_iter().map(Into::into).collect(),
+                })
+            }
+            AgentEvent::AgentOnline { agent } => {
+                proto::agent_event::Event::AgentOnline(agent.into())
+            }
+            AgentEvent::AgentUpdated { agent } => {
+                proto::agent_event::Event::AgentUpdated(agent.into())
+            }
+            AgentEvent::AgentOffline { agent, reason } => {
+                proto::agent_event::Event::AgentOffline(proto::AgentOffline {
+                    agent,
                     reason: match reason {
-                        NodeOfflineReason::Disconnected => "disconnected",
-                        NodeOfflineReason::HeartbeatTimeout => "heartbeatTimeout",
+                        AgentOfflineReason::Disconnected => "disconnected",
+                        AgentOfflineReason::HeartbeatTimeout => "heartbeatTimeout",
                     }
                     .to_owned(),
                 })
             }
-            NodeEvent::SnapshotUpdated { node, revision } => {
-                proto::node_event::Event::SnapshotUpdated(proto::SnapshotUpdated { node, revision })
+            AgentEvent::SnapshotUpdated { agent, revision } => {
+                proto::agent_event::Event::SnapshotUpdated(proto::SnapshotUpdated {
+                    agent,
+                    revision,
+                })
             }
         };
 
@@ -772,49 +776,49 @@ impl From<NodeEvent> for proto::NodeEvent {
     }
 }
 
-impl TryFrom<proto::NodeEvent> for NodeEvent {
+impl TryFrom<proto::AgentEvent> for AgentEvent {
     type Error = String;
 
-    fn try_from(event: proto::NodeEvent) -> Result<Self, Self::Error> {
+    fn try_from(event: proto::AgentEvent) -> Result<Self, Self::Error> {
         match event
             .event
-            .ok_or_else(|| "node event payload is missing".to_owned())?
+            .ok_or_else(|| "agent event payload is missing".to_owned())?
         {
-            proto::node_event::Event::NodeList(list) => Ok(Self::NodeList {
-                nodes: list
-                    .nodes
+            proto::agent_event::Event::AgentList(list) => Ok(Self::AgentList {
+                agents: list
+                    .agents
                     .into_iter()
-                    .map(Node::try_from)
+                    .map(Agent::try_from)
                     .collect::<Result<_, _>>()?,
             }),
-            proto::node_event::Event::NodeOnline(node) => Ok(Self::NodeOnline {
-                node: node.try_into()?,
+            proto::agent_event::Event::AgentOnline(agent) => Ok(Self::AgentOnline {
+                agent: agent.try_into()?,
             }),
-            proto::node_event::Event::NodeUpdated(node) => Ok(Self::NodeUpdated {
-                node: node.try_into()?,
+            proto::agent_event::Event::AgentUpdated(agent) => Ok(Self::AgentUpdated {
+                agent: agent.try_into()?,
             }),
-            proto::node_event::Event::NodeOffline(node) => Ok(Self::NodeOffline {
-                node: node.node,
-                reason: match node.reason.as_str() {
-                    "heartbeatTimeout" => NodeOfflineReason::HeartbeatTimeout,
-                    _ => NodeOfflineReason::Disconnected,
+            proto::agent_event::Event::AgentOffline(agent) => Ok(Self::AgentOffline {
+                agent: agent.agent,
+                reason: match agent.reason.as_str() {
+                    "heartbeatTimeout" => AgentOfflineReason::HeartbeatTimeout,
+                    _ => AgentOfflineReason::Disconnected,
                 },
             }),
-            proto::node_event::Event::SnapshotUpdated(snapshot) => Ok(Self::SnapshotUpdated {
-                node: snapshot.node,
+            proto::agent_event::Event::SnapshotUpdated(snapshot) => Ok(Self::SnapshotUpdated {
+                agent: snapshot.agent,
                 revision: snapshot.revision,
             }),
         }
     }
 }
 
-/// Reason a node left browser discovery.
+/// Reason an agent left console discovery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum NodeOfflineReason {
-    /// The node connection closed.
+pub enum AgentOfflineReason {
+    /// The agent connection closed.
     Disconnected,
-    /// The server stopped receiving heartbeats.
+    /// The broker stopped receiving heartbeats.
     HeartbeatTimeout,
 }
 
@@ -852,14 +856,14 @@ pub type SignalInput = Pin<Box<dyn Stream<Item = Signal> + Send + 'static>>;
 #[cfg(not(target_arch = "wasm32"))]
 pub type SignalOutput = Pin<Box<dyn Stream<Item = Result<Signal, GatewayFault>> + Send + 'static>>;
 
-/// Output future returned by a node [`SessionHandler`].
+/// Output future returned by an agent [`SessionHandler`].
 #[cfg(not(target_arch = "wasm32"))]
 pub type SessionFuture =
     Pin<Box<dyn std::future::Future<Output = Result<SignalOutput, GatewayFault>> + Send + 'static>>;
 
-/// Node-side handler for one bidirectional session stream.
+/// Agent-side handler for one bidirectional session stream.
 ///
-/// The handler owns the browser signal stream and returns the signals produced
+/// The handler owns the console signal stream and returns the signals produced
 /// by WebRTC. Ending either stream closes the session.
 ///
 /// ```no_run

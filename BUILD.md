@@ -2,8 +2,8 @@
 
 Nictus currently targets Windows x64. A complete build produces:
 
-- the Rust node and router;
-- the browser renderer and WebAssembly gateway;
+- the Rust agent and broker;
+- the console renderer and WebAssembly gateway;
 - the shared native runtime libraries.
 
 The first build is large because WebRTC, FFmpeg, libplacebo, and their
@@ -28,8 +28,8 @@ dependencies are prepared under `third_party/`.
 | Git for Windows                                     | Sources, WebRTC `depot_tools`, libplacebo, and vcpkg                   |
 | Visual Studio with **Desktop development with C++** | MSVC x64 compiler, Windows SDK, MSBuild, native headers, and libraries |
 | Rust stable MSVC toolchain                          | Rust applications, native SDK, and WebAssembly gateway                 |
-| `wasm32-unknown-unknown` Rust target                | Browser gateway WebAssembly                                            |
-| Node.js 22 or newer                                 | Build orchestration and browser tooling                                |
+| `wasm32-unknown-unknown` Rust target                | Console gateway WebAssembly                                            |
+| Node.js 22 or newer                                 | Build orchestration and console tooling                                |
 | Yarn 1.22                                           | Workspace installation and renderer builds                             |
 | Python 3                                            | WebRTC tooling and Meson                                               |
 | LLVM with `clang-cl.exe`                            | libplacebo and native C++ dependencies                                 |
@@ -43,7 +43,7 @@ available.
 
 ### Runtime requirement for USB input
 
-When browser input is enabled, the
+When console input is enabled, the
 [usbip-win2](https://github.com/vadimgrn/usbip-win2) client and its signed UDE
 driver are required. Enable input in `agent.toml`:
 
@@ -91,7 +91,7 @@ Install Node.js 22 or newer, then:
 
 ```powershell
 npm install --global yarn@1.22.22
-node --version
+agent --version
 yarn --version
 ```
 
@@ -181,9 +181,9 @@ The complete distribution is written to `dist/`:
 
 ```text
 dist/
-  node/
-  router/
-  renderer/
+  agent/
+  broker/
+  console/
   lib/
   manifest.json
 ```
@@ -200,8 +200,8 @@ node build.js build --debug
 # Reuse installed JavaScript dependencies
 node build.js build --skip-install
 
-# Reuse an existing browser build
-node build.js build --skip-browser
+# Reuse an existing console build
+node build.js build --skip-console
 
 # Skip native/Rust host rebuilds
 node build.js build --skip-native --skip-rust
@@ -225,7 +225,7 @@ yarn workspace @nictus/core typecheck
 yarn build:console
 ```
 
-Runtime capture, audio, browser, and USB/IP attachment checks require a real
+Runtime capture, audio, console, and USB/IP attachment checks require a real
 interactive Windows session and are not performed by the build.
 
 ## Troubleshooting

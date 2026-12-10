@@ -10,7 +10,7 @@ use image::{
     imageops::{self, FilterType},
 };
 
-use gateway::node::NodeClient;
+use gateway::agent::AgentClient;
 use nictus_core::capture::{
     snapshot as capture_snapshot,
     video::{MonitorInfo, list_monitors},
@@ -27,8 +27,8 @@ const PREVIEW_JPEG_QUALITY: u8 = 80;
 pub struct Monitor;
 
 impl Monitor {
-    /// Periodically captures and uploads one browser preview.
-    pub async fn run(client: NodeClient, config: Arc<Config>) {
+    /// Periodically captures and uploads one console preview.
+    pub async fn run(client: AgentClient, config: Arc<Config>) {
         let interval = Duration::from_secs(config.snapshot.interval.max(1));
 
         loop {

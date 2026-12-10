@@ -3,7 +3,7 @@ import init, { Gateway as NativeGateway } from "./dist/index.js";
 /** Video codec accepted by a streaming profile. */
 export type VideoCodec = "h264" | "hevc" | "av1";
 
-/** One output resolution supported by a host. */
+/** One output resolution supported by an agent. */
 export interface VideoResolution {
     /** Visible width in pixels. */
     width: number;
@@ -11,7 +11,7 @@ export interface VideoResolution {
     height: number;
 }
 
-/** Browser-selected video settings for one session. */
+/** Console-selected video settings for one session. */
 export interface VideoSettings {
     /** Encoder selected for the session. */
     codec: VideoCodec;
@@ -23,13 +23,13 @@ export interface VideoSettings {
     bitrateKbps: number;
 }
 
-/** Video choices advertised by one host. */
+/** Video choices advertised by one agent. */
 export interface VideoCapabilities {
-    /** Encoder codecs available on the node. */
+    /** Encoder codecs available on the agent. */
     codecs: VideoCodec[];
-    /** Resolutions accepted by the node. */
+    /** Resolutions accepted by the agent. */
     resolutions: VideoResolution[];
-    /** Frame rates accepted by the node. */
+    /** Frame rates accepted by the agent. */
     frameRates: number[];
 }
 
@@ -67,25 +67,25 @@ export type Signal =
     | { kind: "answer"; value: SdpDescription }
     | { kind: "iceCandidate"; value: IceCandidate };
 
-/** Public information about one streaming host. */
-export interface Node {
-    /** Stable server-assigned identifier. */
+/** Public information about one connected agent. */
+export interface Agent {
+    /** Stable broker-assigned identifier. */
     id: string;
-    /** Human-readable node name. */
+    /** Human-readable agent name. */
     name: string;
-    /** Encoder capabilities advertised by the node. */
+    /** Encoder capabilities advertised by the agent. */
     capabilities: VideoCapabilities;
 }
 
-/** Immutable server-created session metadata. */
+/** Immutable broker-created session metadata. */
 export interface Session {
-    /** Stable server-assigned identifier. */
+    /** Stable broker-assigned identifier. */
     id: string;
-    /** Identifier of the node bound to this session. */
-    node: string;
+    /** Identifier of the agent bound to this session. */
+    agent: string;
     /** Settings selected when the session was created. */
     settings: VideoSettings;
-    /** ICE servers shared by the browser and node peers. */
+    /** ICE servers shared by the console and agent peers. */
     iceServers: IceServer[];
 }
 
@@ -93,42 +93,42 @@ export interface Session {
 export interface SessionInfo {
     /** Stable session identifier. */
     id: string;
-    /** Identifier of the node bound to this session. */
-    node: string;
+    /** Identifier of the agent bound to this session. */
+    agent: string;
     /** Settings selected when the session was created. */
     settings: VideoSettings;
 }
 
 /** Parameters used to enter one session. */
 export interface SessionParams {
-    /** Node that should host the session. */
-    node: string;
+    /** Agent that should own the session. */
+    agent: string;
     /** Requested video settings. */
     settings: VideoSettings;
 }
 
-/** Browser node discovery event. */
-export type NodeEvent =
-    /** Complete replacement for the browser's node list. */
-    | { kind: "nodeList"; value: { nodes: Node[] } }
-    /** A new node became available. */
-    | { kind: "nodeOnline"; value: { node: Node } }
-    /** An existing node changed its public capability set. */
-    | { kind: "nodeUpdated"; value: { node: Node } }
-    /** A node disconnected or stopped sending heartbeats. */
-    | { kind: "nodeOffline"; value: { node: string; reason: string } }
-    /** A node uploaded a newer preview image revision. */
-    | { kind: "snapshotUpdated"; value: { node: string; revision: number } };
+/** Console agent discovery event. */
+export type AgentEvent =
+    /** Complete replacement for the console's agent list. */
+    | { kind: "agentList"; value: { agents: Agent[] } }
+    /** A new agent became available. */
+    | { kind: "agentOnline"; value: { agent: Agent } }
+    /** An existing agent changed its public capability set. */
+    | { kind: "agentUpdated"; value: { agent: Agent } }
+    /** An agent disconnected or stopped sending heartbeats. */
+    | { kind: "agentOffline"; value: { agent: string; reason: string } }
+    /** An agent uploaded a newer preview image revision. */
+    | { kind: "snapshotUpdated"; value: { agent: string; revision: number } };
 
 /** One active bidirectional session channel. */
 export interface SessionConnection {
-    /** Server-created session metadata. */
+    /** Broker-created session metadata. */
     session: Session;
     /**
-     * Signals produced by the node for this session.
+     * Signals produced by the agent for this session.
      *
      * Cancelling this stream closes the session. The stream closes when the
-     * node closes its side.
+     * agent closes its side.
      */
     output: ReadableStream<Signal>;
 }
@@ -217,11 +217,11 @@ export class Channel<T> implements AsyncIterable<T> {
  * All callbacks must preserve byte order. Implementations are responsible for
  * queuing outbound bytes until the physical transport is ready to send.
  */
-export interface GatewayObserver {
+export interface ConsoleObserver {
     /**
      * Subscribes to one transport input.
      *
-     * `"message"` receives binary frames from the server. `"close"` indicates
+     * `"message"` receives binary frames from the broker. `"close"` indicates
      * that the physical transport has ended and makes the WASM side observe
      * EOF.
      */
@@ -229,8 +229,8 @@ export interface GatewayObserver {
 
     on(name: "close", handler: () => void): void;
 
-    /** Sends one parsed node event to the application event bus. */
-    emit(name: "event", event: NodeEvent): void;
+    /** Sends one parsed agent event to the application event bus. */
+    emit(name: "event", event: AgentEvent): void;
 
     /**
      * Sends one binary frame to the application-owned transport.
@@ -245,7 +245,7 @@ export interface GatewayObserver {
 let NATIVE_MODULE_INIT: Promise<void> | undefined;
 
 /**
- * Browser-side gateway service.
+ * Console-side gateway service.
  *
  * Instances own a WASM yamux session and must not outlive their external
  * transport. Create a new service after reconnecting the physical transport,
@@ -277,10 +277,10 @@ export class Gateway {
      * Connects the gateway to an externally managed transport.
      *
      * Listeners are registered before the WASM gateway starts `WatchEvents`,
-     * so neither the initial node list nor the first outbound yamux bytes can
+     * so neither the initial agent list nor the first outbound yamux bytes can
      * be lost.
      */
-    static async create(observer: GatewayObserver): Promise<Gateway> {
+    static async create(observer: ConsoleObserver): Promise<Gateway> {
         await Gateway.initRuntime();
 
         const events = new EventTarget();
@@ -309,9 +309,9 @@ export class Gateway {
         }
 
         {
-            // The WASM watch stream publishes parsed NodeEvents to the caller.
+            // The WASM watch stream publishes parsed AgentEvents to the caller.
             const publish = (event: Event) => {
-                observer.emit("event", (event as CustomEvent<NodeEvent>).detail);
+                observer.emit("event", (event as CustomEvent<AgentEvent>).detail);
             };
 
             events.addEventListener("event", publish);
@@ -336,21 +336,21 @@ export class Gateway {
     }
 
     /**
-     * Returns the latest preview image cached by the router.
+     * Returns the latest preview image cached by the broker.
      *
-     * `undefined` means the node is valid but has not uploaded a preview yet.
+     * `undefined` means the agent is valid but has not uploaded a preview yet.
      */
-    public async getSnapshot(nodeId: string): Promise<Uint8Array | undefined> {
-        return this.gateway.get_snapshot(nodeId);
+    public async getSnapshot(agentId: string): Promise<Uint8Array | undefined> {
+        return this.gateway.get_snapshot(agentId);
     }
 
-    /** Returns a point-in-time list of currently connected nodes. */
-    public async getNodes(): Promise<Node[]> {
-        return (await this.gateway.list_nodes()) as Node[];
+    /** Returns a point-in-time list of currently connected agents. */
+    public async getAgents(): Promise<Agent[]> {
+        return (await this.gateway.list_agents()) as Agent[];
     }
 
     /**
-     * Returns a point-in-time list of active sessions and their node bindings.
+     * Returns a point-in-time list of active sessions and their agent bindings.
      *
      * Session lifecycle is intentionally not event-based. Call this method
      * whenever fresh occupancy information is required.
@@ -382,11 +382,11 @@ export class Gateway {
         let inputActive = true;
 
         /**
-         * Idempotently closes the browser half of the RPC stream.
+         * Idempotently closes the console half of the RPC stream.
          *
          * Dispatching `close` is what tells the WASM bridge to terminate the
          * outgoing protorpc message stream. Cancelling the reader releases the
-         * caller-owned input stream even when the node closes first.
+         * caller-owned input stream even when the agent closes first.
          */
         const closeInput = () => {
             if (!inputActive) {
@@ -421,7 +421,7 @@ export class Gateway {
             start(controller) {
                 let finished = false;
 
-                // Only enqueue while the JS stream is still open. A node close
+                // Only enqueue while the JS stream is still open. A agent close
                 // can race with a signal event already queued by the DOM.
                 const onSignal = (event: globalThis.Event) => {
                     if (!finished) {

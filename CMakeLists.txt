@@ -49,8 +49,8 @@ report_missing_dependency("${LIBPLACEBO_DIR}/include/libplacebo/colorspace.h" "l
 # ===========================================================================
 
 file(GLOB_RECURSE STREAMER_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/streamer/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/streamer/*.h")
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/streamer/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/streamer/*.h")
 
 add_library(nictus_streamer_ide STATIC EXCLUDE_FROM_ALL ${STREAMER_SOURCES})
 
@@ -132,8 +132,8 @@ set_target_properties(nictus_streamer_ide PROPERTIES
 # ===========================================================================
 
 file(GLOB_RECURSE CONVERT_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/convert/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/convert/*.h")
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/convert/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/convert/*.h")
 
 add_library(nictus_convert_ide STATIC EXCLUDE_FROM_ALL ${CONVERT_SOURCES})
 

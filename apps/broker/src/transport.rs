@@ -1,4 +1,4 @@
-//! Router-owned WebSocket and yamux transport.
+//! Broker-owned WebSocket transport for gateway connections.
 
 use std::{
     future::Future,
@@ -9,56 +9,26 @@ use std::{
     },
 };
 
-use anyhow::{Context as AnyhowContext, Result};
+use anyhow::Result;
 use axum::{
     extract::WebSocketUpgrade,
     routing::{MethodRouter, get},
 };
 
 use futures_util::{StreamExt, stream::FuturesUnordered};
-use gateway::server::{NodeTransport, Service, serve_browser_control, serve_node_control};
-use protorpc::{
-    self,
-    result::IoResult,
-    routers::Routes,
-    transport::{IOStream, Transport},
+use gateway::{
+    GatewayConnection,
+    broker::{Service, serve_agent_control, serve_console_control},
 };
 
+use crate::socket::{self, WebSocketTransport};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tokio_yamux::{Config, Control, Session as YamuxSession};
 
-use crate::socket::{self, WebSocketIo};
-
-static NEXT_BROWSER_ID: AtomicU64 = AtomicU64::new(1);
-
-#[derive(Clone)]
-struct YamuxTransport {
-    control: Control,
-}
-
-impl YamuxTransport {
-    fn new(control: Control) -> Self {
-        Self { control }
-    }
-}
-
-#[protorpc::async_trait]
-impl Transport for YamuxTransport {
-    async fn create_stream(&self, _id: u128) -> IoResult<IOStream> {
-        let stream = self
-            .control
-            .clone()
-            .open_stream()
-            .await
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
-
-        Ok(stream.into())
-    }
-}
+static NEXT_CONSOLE_ID: AtomicU64 = AtomicU64::new(1);
 
 struct WebSocketConnections {
-    output: UnboundedSender<WebSocketIo>,
-    input: Option<UnboundedReceiver<WebSocketIo>>,
+    output: UnboundedSender<WebSocketTransport>,
+    input: Option<UnboundedReceiver<WebSocketTransport>>,
 }
 
 impl WebSocketConnections {
@@ -86,39 +56,39 @@ impl WebSocketConnections {
         })
     }
 
-    fn take(&mut self) -> UnboundedReceiver<WebSocketIo> {
+    fn take(&mut self) -> UnboundedReceiver<WebSocketTransport> {
         self.input
             .take()
             .expect("router transport may only be run once")
     }
 }
 
-/// Router-owned HTTP and WebSocket server.
-pub struct GatewayServer<S> {
+/// Broker-owned HTTP and WebSocket server.
+pub struct GatewayBroker<S> {
     router: axum::Router,
     service: Arc<S>,
-    client: WebSocketConnections,
-    nodes: WebSocketConnections,
+    console: WebSocketConnections,
+    agents: WebSocketConnections,
 }
 
-impl<S> GatewayServer<S>
+impl<S> GatewayBroker<S>
 where
     S: Service,
 {
     /// Creates the HTTP router around one gateway service.
     pub fn new(service: S) -> Self {
         let service = Arc::new(service);
-        let client = WebSocketConnections::new();
-        let nodes = WebSocketConnections::new();
+        let console = WebSocketConnections::new();
+        let agents = WebSocketConnections::new();
         let router = axum::Router::new()
-            .route("/client/stream", client.handler())
-            .route("/node/stream", nodes.handler());
+            .route("/console/stream", console.handler())
+            .route("/agent/stream", agents.handler());
 
         Self {
             router,
             service,
-            client,
-            nodes,
+            console,
+            agents,
         }
     }
 
@@ -144,8 +114,8 @@ where
 
         let connections = ConnectionManager {
             service: self.service,
-            node_connections: self.nodes.take(),
-            client_connections: self.client.take(),
+            agent_connections: self.agents.take(),
+            console_connections: self.console.take(),
             tasks: FuturesUnordered::new(),
         };
 
@@ -158,8 +128,8 @@ where
 
 struct ConnectionManager<S> {
     service: Arc<S>,
-    node_connections: UnboundedReceiver<WebSocketIo>,
-    client_connections: UnboundedReceiver<WebSocketIo>,
+    agent_connections: UnboundedReceiver<WebSocketTransport>,
+    console_connections: UnboundedReceiver<WebSocketTransport>,
     tasks: FuturesUnordered<Pin<Box<dyn Future<Output = ()>>>>,
 }
 
@@ -170,34 +140,34 @@ where
     async fn run(self) {
         let Self {
             service,
-            mut node_connections,
-            mut client_connections,
+            mut agent_connections,
+            mut console_connections,
             mut tasks,
         } = self;
 
         loop {
             tokio::select! {
-                io = node_connections.recv() => {
+                io = agent_connections.recv() => {
                     let Some(io) = io else {
                         return;
                     };
 
                     let service = service.clone();
                     tasks.push(Box::pin(async move {
-                        if let Err(error) = serve_node(io, service).await {
-                            tracing::debug!(%error, "node WebSocket connection stopped");
+                        if let Err(error) = serve_agent(io, service).await {
+                            tracing::debug!(%error, "agent WebSocket connection stopped");
                         }
                     }));
                 }
-                io = client_connections.recv() => {
+                io = console_connections.recv() => {
                     let Some(io) = io else {
                         return;
                     };
 
                     let service = service.clone();
                     tasks.push(Box::pin(async move {
-                        if let Err(error) = serve_browser(io, service).await {
-                            tracing::debug!(%error, "browser WebSocket connection stopped");
+                        if let Err(error) = serve_console(io, service).await {
+                            tracing::debug!(%error, "console WebSocket connection stopped");
                         }
                     }));
                 }
@@ -207,72 +177,54 @@ where
     }
 }
 
-async fn serve_node<S>(io: WebSocketIo, service: Arc<S>) -> Result<()>
+async fn serve_agent<S>(io: WebSocketTransport, service: Arc<S>) -> Result<()>
 where
     S: Service,
 {
-    let mut connection = YamuxSession::new_server(io, Config::default());
-    let routes = Arc::new(Routes::new());
-    let transport = NodeTransport::new(YamuxTransport::new(connection.control()));
+    let connection = Arc::new(GatewayConnection::server(io)?);
     let registered = Arc::new(Mutex::new(None::<String>));
-    let mut service_task = Box::pin(serve_node_control(
-        routes.clone(),
+    let mut service_task = Box::pin(serve_agent_control(
+        &connection,
         service.clone(),
-        transport,
         registered.clone(),
     ));
 
-    loop {
-        tokio::select! {
-            _ = &mut service_task => break,
-            stream = connection.next() => {
-                let Some(stream) = stream else {
-                    break;
-                };
-
-                routes.add_stream(stream.context("yamux stream failed")?.into()).await;
-            }
-        }
+    tokio::select! {
+        _ = &mut service_task => {}
+        _ = connection.closed() => {}
     }
 
-    let node = registered
+    connection.close();
+    let agent = registered
         .lock()
-        .expect("registered node lock poisoned")
+        .expect("registered agent lock poisoned")
         .take();
-    if let Some(node) = node {
-        service.detach_node(&node).await;
+    if let Some(agent) = agent {
+        service.detach_agent(&agent).await;
     }
 
     Ok(())
 }
 
-async fn serve_browser<S>(io: WebSocketIo, service: Arc<S>) -> Result<()>
+async fn serve_console<S>(io: WebSocketTransport, service: Arc<S>) -> Result<()>
 where
     S: Service,
 {
-    let mut connection = YamuxSession::new_server(io, Config::default());
-    let browser_id = NEXT_BROWSER_ID.fetch_add(1, Ordering::Relaxed);
-    let routes = Arc::new(Routes::new());
-    let mut service_task = Box::pin(serve_browser_control(
-        routes.clone(),
+    let connection = Arc::new(GatewayConnection::server(io)?);
+    let console_id = NEXT_CONSOLE_ID.fetch_add(1, Ordering::Relaxed);
+    let mut service_task = Box::pin(serve_console_control(
+        &connection,
         service.clone(),
-        browser_id,
+        console_id,
     ));
 
-    loop {
-        tokio::select! {
-            _ = &mut service_task => break,
-            stream = connection.next() => {
-                let Some(stream) = stream else {
-                    break;
-                };
-
-                routes.add_stream(stream.context("yamux stream failed")?.into()).await;
-            }
-        }
+    tokio::select! {
+        _ = &mut service_task => {}
+        _ = connection.closed() => {}
     }
 
-    service.detach_browser(browser_id).await;
+    connection.close();
+    service.detach_console(console_id).await;
 
     Ok(())
 }

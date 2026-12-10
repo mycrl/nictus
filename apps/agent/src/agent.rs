@@ -1,33 +1,30 @@
 use std::{sync::Arc, time::Duration};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use futures_util::{StreamExt, stream::BoxStream};
 use gateway::{
-    GatewayFault, Session as SessionConfig, SessionFuture, SessionHandler, Signal, SignalInput,
-    SignalOutput, VideoCapabilities, VideoCodec, VideoResolution,
-    node::{NodeClient, serve_host_sessions},
+    GatewayConnection, GatewayFault, Session as SessionConfig, SessionFuture, SessionHandler,
+    Signal, SignalInput, SignalOutput, VideoCapabilities, VideoCodec, VideoResolution,
+    agent::{AgentClient, serve_agent_sessions},
 };
 use nictus_core::Nictus;
-use protorpc::routers::Routes;
 
-use tokio_yamux::{Config as YamuxConfig, Session as YamuxSession};
+use crate::{config::Config, monitor, session::AgentMediaSession, transport};
 
-use crate::{config::Config, monitor, session::HostSession, transport};
+/// One registered agent and its heartbeat lifecycle.
+pub struct Agent;
 
-/// One registered node and its heartbeat lifecycle.
-pub struct Node;
-
-impl Node {
-    /// Registers and runs a node until the connection exits.
+impl Agent {
+    /// Registers and runs an agent until the connection exits.
     pub async fn run(config: Arc<Config>, nictus: Arc<Nictus>) -> Result<()> {
         config.streaming.validate(nictus.graphics())?;
 
         loop {
             if let Err(error) = Self::register(config.clone(), nictus.clone()).await {
-                tracing::warn!(%error, "server connection lost");
+                tracing::warn!(%error, "broker connection lost");
             }
 
-            tokio::time::sleep(Duration::from_secs(config.server.reconnect_seconds)).await;
+            tokio::time::sleep(Duration::from_secs(config.broker.reconnect_seconds)).await;
         }
     }
 
@@ -51,23 +48,20 @@ impl Node {
             }
         }
 
-        let websocket_url = config.server.websocket_url()?;
+        let websocket_url = config.broker.websocket_url()?;
         let io = transport::connect(&websocket_url).await?;
-        let connection = YamuxSession::new_client(io, YamuxConfig::default());
-        let control = connection.control();
-        let routes = Arc::new(Routes::new());
-        let mut connection_task = tokio::spawn(drive_connection(connection, routes.clone()));
-        let mut host_service = tokio::spawn(serve_host_sessions(
-            routes.clone(),
-            Arc::new(HostSessions {
+        let connection = Arc::new(GatewayConnection::client(io)?);
+        let mut agent_service = tokio::spawn(serve_agent_sessions(
+            connection.clone(),
+            Arc::new(AgentSessions {
                 config: config.clone(),
                 nictus,
             }),
         ));
 
-        let client = NodeClient::register(
-            transport::YamuxTransport::new(control),
-            config.server.name.clone(),
+        let client = AgentClient::register(
+            &connection,
+            config.broker.name.clone(),
             VideoCapabilities {
                 codecs: {
                     let mut codecs = Vec::with_capacity(3);
@@ -88,22 +82,21 @@ impl Node {
         let client = match client {
             Ok(client) => client,
             Err(error) => {
-                connection_task.abort();
-                host_service.abort();
+                agent_service.abort();
 
                 return Err(error);
             }
         };
 
         tracing::info!(
-            node_id = %client.node_id(),
-            server = %websocket_url,
-            "host registered"
+            agent_id = %client.agent_id(),
+            broker = %websocket_url,
+            "agent registered"
         );
 
         let mut heartbeat = {
             let client = client.clone();
-            let interval = Duration::from_secs(config.server.heartbeat_seconds.max(1));
+            let interval = Duration::from_secs(config.broker.heartbeat_seconds.max(1));
 
             tokio::spawn(async move {
                 loop {
@@ -120,9 +113,9 @@ impl Node {
             .then(|| tokio::spawn(monitor::Monitor::run(client.clone(), config.clone())));
 
         let result = tokio::select! {
-            result = &mut connection_task => result?,
+            _ = connection.closed() => Ok(()),
             result = &mut heartbeat => result?,
-            result = &mut host_service => {
+            result = &mut agent_service => {
                 result?;
 
                 Ok(())
@@ -134,32 +127,19 @@ impl Node {
         }
 
         heartbeat.abort();
-        connection_task.abort();
-        host_service.abort();
+        connection.close();
+        agent_service.abort();
 
         result
     }
 }
 
-async fn drive_connection(
-    mut connection: YamuxSession<transport::WebSocketIo>,
-    routes: Arc<Routes>,
-) -> Result<()> {
-    while let Some(stream) = connection.next().await {
-        routes
-            .add_stream(stream.context("yamux stream failed")?.into())
-            .await;
-    }
-
-    Ok(())
-}
-
-struct HostSessions {
+struct AgentSessions {
     config: Arc<Config>,
     nictus: Arc<Nictus>,
 }
 
-impl SessionHandler for HostSessions {
+impl SessionHandler for AgentSessions {
     fn on_session(&self, session: SessionConfig, input: SignalInput) -> SessionFuture {
         let config = self.config.clone();
         let nictus = self.nictus.clone();
@@ -167,7 +147,7 @@ impl SessionHandler for HostSessions {
         Box::pin(async move {
             let (output, receiver) = futures_channel::mpsc::channel(32);
 
-            HostSession::spawn(output, input, session, &config, nictus)
+            AgentMediaSession::spawn(output, input, session, &config, nictus)
                 .map_err(|error| GatewayFault::new(format!("{error:#}")))?;
 
             Ok(

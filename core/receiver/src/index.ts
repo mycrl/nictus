@@ -30,7 +30,7 @@ export type {
 export { MediaSession, MediaSessionConfig, MediaSessionMedia } from "./media/session";
 
 /**
- * Public browser SDK entry point.
+ * Public console SDK entry point.
  *
  * Discovery and application transport types are owned by the integrating
  * application. Streaming, input, and adaptive jitter-buffer APIs are exposed
@@ -41,7 +41,7 @@ import { MediaSession, MediaSessionConfig } from "./media/session";
 import type { MediaSessionProvider, MediaSessionSignaling, SessionParams } from "./session/index";
 
 /**
- * One browser SDK instance and its application-owned session provider.
+ * One console SDK instance and its application-owned session provider.
  *
  * The instance tracks sessions created through {@link createMediaSession}.
  * Discovery, authentication, previews, and provider disposal remain owned by
@@ -78,7 +78,7 @@ export class Nictus {
      *         },
      *     }),
      *     {
-     *         node: "node-id",
+     *         agent: "agent-id",
      *         settings: {
      *             codec: "h264",
      *             resolution: { width: 1920, height: 1080 },

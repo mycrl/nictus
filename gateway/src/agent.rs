@@ -2,39 +2,34 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 use futures_util::StreamExt;
-use protorpc::{
-    request::Request, response::Response, result::RpcError, routers::Routes, transport::Transport,
-};
+use protorpc::{request::Request, response::Response, result::RpcError};
 
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::{
-    HostSessionMessage, NodeTransport, SessionHandler, SignalInput, VideoCapabilities, proto,
+    AgentSessionMessage, AgentTransport, GatewayConnection, SessionHandler, SignalInput,
+    VideoCapabilities, proto,
 };
 
-/// Connected native node.
+/// Connected native agent.
 #[derive(Clone)]
-pub struct NodeClient {
-    inner: Arc<NodeInner>,
+pub struct AgentClient {
+    inner: Arc<AgentInner>,
 }
 
-struct NodeInner {
-    control: proto::client::NodeControlClient<NodeTransport>,
-    node_id: String,
+struct AgentInner {
+    control: proto::client::AgentControlClient<AgentTransport>,
+    agent_id: String,
 }
 
-impl NodeClient {
-    /// Registers over an externally managed protorpc transport.
-    pub async fn register<T>(
-        transport: T,
+impl AgentClient {
+    /// Registers over one gateway-owned connection.
+    pub async fn register(
+        connection: &GatewayConnection,
         name: String,
         capabilities: VideoCapabilities,
-    ) -> Result<Self>
-    where
-        T: Transport + 'static,
-    {
-        let client =
-            proto::client::NodeControlClient::with_transport(NodeTransport::new(transport));
+    ) -> Result<Self> {
+        let client = proto::client::AgentControlClient::with_transport(connection.transport());
         let response = client
             .register(Request::new(proto::RegisterRequest {
                 name,
@@ -45,24 +40,24 @@ impl NodeClient {
             .into_inner();
 
         Ok(Self {
-            inner: Arc::new(NodeInner {
+            inner: Arc::new(AgentInner {
                 control: client,
-                node_id: response.node_id,
+                agent_id: response.agent_id,
             }),
         })
     }
 
-    /// Returns the server-assigned node identifier.
-    pub fn node_id(&self) -> &str {
-        &self.inner.node_id
+    /// Returns the broker-assigned agent identifier.
+    pub fn agent_id(&self) -> &str {
+        &self.inner.agent_id
     }
 
     /// Sends one heartbeat.
     pub async fn send_heartbeat(&self) -> Result<()> {
         self.inner
             .control
-            .send_heartbeat(Request::new(proto::NodeRequest {
-                node: self.inner.node_id.clone(),
+            .send_heartbeat(Request::new(proto::AgentRequest {
+                agent: self.inner.agent_id.clone(),
             }))
             .await
             .map_err(|error| anyhow!("{error:?}"))?;
@@ -70,7 +65,7 @@ impl NodeClient {
         Ok(())
     }
 
-    /// Uploads one browser preview and returns the gateway revision.
+    /// Uploads one console preview and returns the gateway revision.
     pub async fn upload_snapshot(&self, jpeg: Vec<u8>) -> Result<u64> {
         let response = self
             .inner
@@ -84,32 +79,36 @@ impl NodeClient {
     }
 }
 
-/// Serves server-opened WebRTC sessions over an external protorpc router.
-pub async fn serve_host_sessions(routes: Arc<Routes>, handler: Arc<dyn SessionHandler>) {
-    routes
-        .start_service::<proto::server::HostSessionServer<_>>(HostSessionService { handler })
+/// Serves broker-opened WebRTC sessions over one gateway connection.
+pub async fn serve_agent_sessions(
+    connection: Arc<GatewayConnection>,
+    handler: Arc<dyn SessionHandler>,
+) {
+    connection
+        .routes()
+        .start_service::<proto::server::AgentSessionServer<_>>(AgentSessionService { handler })
         .await;
 }
 
-struct HostSessionService {
+struct AgentSessionService {
     handler: Arc<dyn SessionHandler>,
 }
 
 #[protorpc::async_trait]
-impl proto::server::HostSessionServerHandler for HostSessionService {
-    type OpenStream = protorpc::Stream<Result<proto::SessionServerMessage, RpcError>>;
+impl proto::server::AgentSessionServerHandler for AgentSessionService {
+    type OpenStream = protorpc::Stream<Result<proto::SessionBrokerMessage, RpcError>>;
 
     async fn open(
         &self,
-        request: Request<protorpc::Stream<Result<proto::HostSessionMessage, RpcError>>>,
+        request: Request<protorpc::Stream<Result<proto::AgentSessionMessage, RpcError>>>,
     ) -> Result<Response<Self::OpenStream>, RpcError> {
         let mut input = request.payload;
 
         let first = input.next().await.ok_or_else(RpcError::invalid_stream)?;
-        let first =
-            HostSessionMessage::try_from(first?).map_err(|error| RpcError::invalid_data(&error))?;
+        let first = AgentSessionMessage::try_from(first?)
+            .map_err(|error| RpcError::invalid_data(&error))?;
 
-        let HostSessionMessage::Open(session) = first else {
+        let AgentSessionMessage::Open(session) = first else {
             return Err(RpcError::invalid_data("session does not start with Open"));
         };
 
@@ -120,7 +119,8 @@ impl proto::server::HostSessionServerHandler for HostSessionService {
                     break;
                 };
 
-                let Ok(HostSessionMessage::Signal(signal)) = HostSessionMessage::try_from(message)
+                let Ok(AgentSessionMessage::Signal(signal)) =
+                    AgentSessionMessage::try_from(message)
                 else {
                     continue;
                 };
@@ -143,7 +143,7 @@ impl proto::server::HostSessionServerHandler for HostSessionService {
 
         let output = output.map(|signal| {
             signal
-                .map(proto::SessionServerMessage::from)
+                .map(proto::SessionBrokerMessage::from)
                 .map_err(|error| RpcError::internal(&error.to_string()))
         });
 

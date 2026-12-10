@@ -13,7 +13,7 @@ use tokio::net::TcpListener;
 use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::EnvFilter;
 
-use crate::{service::Service, transport::GatewayServer};
+use crate::{service::Service, transport::GatewayBroker};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -26,11 +26,11 @@ struct Args {
     #[arg(long, default_value = "127.0.0.1:8080")]
     bind: SocketAddr,
 
-    /// Directory containing the built browser client.
+    /// Directory containing the built console client.
     #[arg(long)]
-    browser_dir: PathBuf,
+    console_dir: PathBuf,
 
-    /// ICE servers as a JSON array shared by hosts and browsers.
+    /// ICE servers as a JSON array shared by agents and consoles.
     #[arg(long, default_value = "[]", value_name = "JSON")]
     ice_servers: String,
 
@@ -38,9 +38,9 @@ struct Args {
     #[arg(long, default_value = "broker=info")]
     log_filter: String,
 
-    /// Seconds before an inactive node leaves discovery.
+    /// Seconds before an inactive agent leaves discovery.
     #[arg(long, default_value_t = 35, value_parser = clap::value_parser!(u64).range(1..))]
-    node_timeout: u64,
+    agent_timeout: u64,
 }
 
 #[tokio::main]
@@ -57,17 +57,17 @@ async fn main() -> Result<()> {
         .with_env_filter(EnvFilter::new(args.log_filter))
         .init();
 
-    let gateway = GatewayServer::new(Service::new(
+    let gateway = GatewayBroker::new(Service::new(
         ice_servers,
-        Duration::from_secs(args.node_timeout),
+        Duration::from_secs(args.agent_timeout),
     ));
 
-    let index_service = ServeFile::new(args.browser_dir.join("index.html"));
+    let index_service = ServeFile::new(args.console_dir.join("index.html"));
     let app = Router::new()
         .nest("/api", gateway.create_router())
         .route("/", get_service(index_service.clone()))
         .route("/stream/{*session}", get_service(index_service))
-        .nest_service("/assets", ServeDir::new(args.browser_dir.join("assets")));
+        .nest_service("/assets", ServeDir::new(args.console_dir.join("assets")));
 
     let listener = TcpListener::bind(args.bind).await?;
 

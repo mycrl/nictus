@@ -1,67 +1,38 @@
-//! Browser WebAssembly gateway client over a JavaScript-owned WebSocket bridge.
+//! WebAssembly console gateway over a JavaScript-owned transport bridge.
 
-use std::{
-    pin::Pin,
-    task::{Context, Poll},
-};
+use std::io;
 
 use futures_util::StreamExt;
 use js_sys::{Object, Reflect, Uint8Array};
-use protorpc::{
-    request::Request,
-    result::{IoResult, RpcError},
-    transport::{IOStream, Transport},
-};
+use protorpc::{request::Request, result::RpcError};
 
-use tokio::{
-    io::{AsyncRead, AsyncWrite, ReadBuf},
-    sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+use tokio::sync::{
+    Mutex,
+    mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
 };
 
 use tokio_stream::wrappers::UnboundedReceiverStream;
-use tokio_yamux::{Config, Control, Session as YamuxSession};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::*};
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{CustomEvent, CustomEventInit, Event, EventTarget};
 
-use crate::{BrowserSessionMessage, SessionParams, SessionServerMessage, Signal, proto};
+use crate::{
+    AgentTransport, ConsoleSessionMessage, GatewayConnection, SessionBrokerMessage, SessionParams,
+    Signal, proto, transport::Transport,
+};
 
-/// Browser gateway client backed by yamux over a WebSocket byte bridge.
+/// Console gateway client backed by yamux over a WebSocket byte bridge.
 #[wasm_bindgen]
 pub struct Gateway {
-    client: proto::client::BrowserControlClient<YamuxTransport>,
+    client: proto::client::ConsoleControlClient<AgentTransport>,
     target: EventTarget,
+    _connection: GatewayConnection,
     _listener: Closure<dyn FnMut(Event)>,
-}
-
-#[derive(Clone)]
-struct YamuxTransport {
-    control: Control,
-}
-
-impl YamuxTransport {
-    fn new(control: Control) -> Self {
-        Self { control }
-    }
-}
-
-#[protorpc::async_trait(?Send)]
-impl Transport for YamuxTransport {
-    async fn create_stream(&self, _id: u128) -> IoResult<IOStream> {
-        let stream = self
-            .control
-            .clone()
-            .open_stream()
-            .await
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
-
-        Ok(stream.into())
-    }
 }
 
 #[wasm_bindgen]
 impl Gateway {
-    /// Connects the gateway transport and starts browser event discovery.
+    /// Connects the gateway transport and starts console event discovery.
     ///
     /// `target` must dispatch binary `message` events, listen for binary
     /// `send` events, and dispatch `close` when the external transport ends.
@@ -89,22 +60,12 @@ impl Gateway {
         target.add_event_listener_with_callback("message", listener.as_ref().unchecked_ref())?;
         target.add_event_listener_with_callback("close", listener.as_ref().unchecked_ref())?;
 
-        let connection = YamuxSession::new_client(
-            EventIo {
-                target: target.clone(),
-                input: input_receiver,
-                buffer: Vec::new(),
-                offset: 0,
-                closed: false,
-            },
-            Config::default(),
-        );
-
-        let control = connection.control();
-        spawn_local(drive_connection(connection));
-
-        let client =
-            proto::client::BrowserControlClient::with_transport(YamuxTransport::new(control));
+        let connection = GatewayConnection::client(ConsoleTransport {
+            target: target.clone(),
+            input: Mutex::new(input_receiver),
+        })
+        .map_err(js_error)?;
+        let client = proto::client::ConsoleControlClient::with_transport(connection.transport());
 
         spawn_local(read_events(
             client
@@ -118,6 +79,7 @@ impl Gateway {
         Ok(Self {
             client,
             target,
+            _connection: connection,
             _listener: listener,
         })
     }
@@ -125,7 +87,7 @@ impl Gateway {
     /// Opens one bidirectional session.
     ///
     /// `input` emits `signal` events containing JavaScript [`Signal`] values.
-    /// An `close` event closes the browser side of the session. The returned
+    /// An `close` event closes the console side of the session. The returned
     /// object contains `{ session, output }`; `output` emits `signal` and
     /// `close` events.
     pub async fn open_session(
@@ -137,8 +99,8 @@ impl Gateway {
 
         let (outgoing, outgoing_receiver) = unbounded_channel();
         outgoing
-            .send(Ok(proto::BrowserSessionMessage::from(
-                BrowserSessionMessage::Open(params),
+            .send(Ok(proto::ConsoleSessionMessage::from(
+                ConsoleSessionMessage::Open(params),
             )))
             .map_err(|_| JsValue::from_str("session request channel closed"))?;
 
@@ -147,7 +109,7 @@ impl Gateway {
             while let Some(message) = input_receiver.recv().await {
                 let message = match message {
                     SessionInput::Signal(signal) => {
-                        proto::BrowserSessionMessage::from(BrowserSessionMessage::Signal(signal))
+                        proto::ConsoleSessionMessage::from(ConsoleSessionMessage::Signal(signal))
                     }
                     SessionInput::Close => break,
                 };
@@ -173,8 +135,8 @@ impl Gateway {
             .ok_or_else(|| JsValue::from_str("session stream closed before opening"))?
             .map_err(js_error)?;
 
-        let SessionServerMessage::Opened(session) =
-            SessionServerMessage::try_from(first).map_err(js_error)?
+        let SessionBrokerMessage::Opened(session) =
+            SessionBrokerMessage::try_from(first).map_err(js_error)?
         else {
             return Err(JsValue::from_str("session did not begin with Opened"));
         };
@@ -218,11 +180,11 @@ impl Gateway {
         Ok(result.into())
     }
 
-    /// Returns the latest cached JPEG preview for one node.
-    pub async fn get_snapshot(&self, node: String) -> Result<Option<Uint8Array>, JsValue> {
+    /// Returns the latest cached JPEG preview for one agent.
+    pub async fn get_snapshot(&self, agent: String) -> Result<Option<Uint8Array>, JsValue> {
         let Some(snapshot) = self
             .client
-            .get_snapshot(Request::new(proto::NodeRequest { node }))
+            .get_snapshot(Request::new(proto::AgentRequest { agent }))
             .await
             .map_err(js_error)?
             .into_inner()
@@ -236,21 +198,21 @@ impl Gateway {
         Ok(Some(Uint8Array::from(snapshot.jpeg.as_slice())))
     }
 
-    /// Returns all currently connected nodes.
-    pub async fn list_nodes(&self) -> Result<JsValue, JsValue> {
-        let nodes = self
+    /// Returns all currently connected agents.
+    pub async fn list_agents(&self) -> Result<JsValue, JsValue> {
+        let agents = self
             .client
-            .list_nodes(Request::new(proto::Empty {}))
+            .list_agents(Request::new(proto::Empty {}))
             .await
             .map_err(js_error)?
             .into_inner()
-            .nodes
+            .agents
             .into_iter()
-            .map(crate::Node::try_from)
+            .map(crate::Agent::try_from)
             .collect::<Result<Vec<_>, _>>()
             .map_err(js_error)?;
 
-        serde_wasm_bindgen::to_value(&nodes).map_err(js_error)
+        serde_wasm_bindgen::to_value(&agents).map_err(js_error)
     }
 
     /// Returns all active sessions without subscribing to session events.
@@ -288,16 +250,8 @@ enum SessionInput {
     Close,
 }
 
-async fn drive_connection(mut connection: YamuxSession<EventIo>) {
-    while let Some(stream) = connection.next().await {
-        if stream.is_err() {
-            return;
-        }
-    }
-}
-
 async fn read_events(
-    mut events: protorpc::Stream<Result<proto::NodeEvent, RpcError>>,
+    mut events: protorpc::Stream<Result<proto::AgentEvent, RpcError>>,
     target: EventTarget,
 ) {
     while let Some(event) = events.next().await {
@@ -305,7 +259,7 @@ async fn read_events(
             return;
         };
 
-        let Ok(event) = crate::NodeEvent::try_from(event) else {
+        let Ok(event) = crate::AgentEvent::try_from(event) else {
             continue;
         };
 
@@ -322,7 +276,7 @@ async fn read_events(
 }
 
 async fn run_session(
-    mut source: protorpc::Stream<Result<proto::SessionServerMessage, RpcError>>,
+    mut source: protorpc::Stream<Result<proto::SessionBrokerMessage, RpcError>>,
     output: EventTarget,
     input_target: EventTarget,
     listener: Closure<dyn FnMut(Event)>,
@@ -333,7 +287,7 @@ async fn run_session(
             break;
         };
 
-        let Ok(SessionServerMessage::Signal(signal)) = SessionServerMessage::try_from(message)
+        let Ok(SessionBrokerMessage::Signal(signal)) = SessionBrokerMessage::try_from(message)
         else {
             continue;
         };
@@ -366,12 +320,9 @@ fn js_error(error: impl std::fmt::Debug) -> JsValue {
     JsValue::from_str(&format!("{error:?}"))
 }
 
-struct EventIo {
+struct ConsoleTransport {
     target: EventTarget,
-    input: UnboundedReceiver<TransportInput>,
-    buffer: Vec<u8>,
-    offset: usize,
-    closed: bool,
+    input: Mutex<UnboundedReceiver<TransportInput>>,
 }
 
 enum TransportInput {
@@ -379,48 +330,22 @@ enum TransportInput {
     Close,
 }
 
-impl AsyncRead for EventIo {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-        buffer: &mut ReadBuf<'_>,
-    ) -> Poll<std::io::Result<()>> {
-        if self.closed {
-            return Poll::Ready(Ok(()));
-        }
+#[protorpc::async_trait(?Send)]
+impl Transport for ConsoleTransport {
+    async fn receive(&self) -> io::Result<Option<Vec<u8>>> {
+        let mut input = self.input.lock().await;
 
-        if self.offset < self.buffer.len() {
-            let count = (self.buffer.len() - self.offset).min(buffer.remaining());
-            buffer.put_slice(&self.buffer[self.offset..self.offset + count]);
-            self.offset += count;
-
-            return Poll::Ready(Ok(()));
-        }
-
-        match self.input.poll_recv(context) {
-            Poll::Ready(Some(TransportInput::Data(bytes))) => {
-                self.buffer = bytes;
-                self.offset = 0;
-
-                self.poll_read(context, buffer)
+        loop {
+            match input.recv().await {
+                Some(TransportInput::Data(bytes)) if bytes.is_empty() => continue,
+                Some(TransportInput::Data(bytes)) => return Ok(Some(bytes)),
+                Some(TransportInput::Close) | None => return Ok(None),
             }
-            Poll::Ready(Some(TransportInput::Close)) | Poll::Ready(None) => {
-                self.closed = true;
-
-                Poll::Ready(Ok(()))
-            }
-            Poll::Pending => Poll::Pending,
         }
     }
-}
 
-impl AsyncWrite for EventIo {
-    fn poll_write(
-        self: Pin<&mut Self>,
-        _context: &mut Context<'_>,
-        buffer: &[u8],
-    ) -> Poll<std::io::Result<usize>> {
-        let bytes = Uint8Array::from(buffer);
+    async fn send(&self, data: Vec<u8>) -> io::Result<()> {
+        let bytes = Uint8Array::from(data.as_slice());
         let init = CustomEventInit::new();
 
         init.set_detail(&bytes);
@@ -432,17 +357,6 @@ impl AsyncWrite for EventIo {
             .dispatch_event(&event)
             .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
 
-        Poll::Ready(Ok(buffer.len()))
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn poll_shutdown(
-        self: Pin<&mut Self>,
-        _context: &mut Context<'_>,
-    ) -> Poll<std::io::Result<()>> {
-        Poll::Ready(Ok(()))
+        Ok(())
     }
 }

@@ -1,4 +1,4 @@
-//! Gateway protocol services over an externally managed protorpc router.
+//! Broker-side gateway protocol services over multiplexed connections.
 
 use std::{
     pin::Pin,
@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::Result;
 use futures_util::{Stream, StreamExt};
-use protorpc::{request::Request, response::Response, result::RpcError, routers::Routes};
+use protorpc::{request::Request, response::Response, result::RpcError};
 use tokio::sync::{
     mpsc::{UnboundedSender, unbounded_channel},
     oneshot,
@@ -16,42 +16,46 @@ use tokio::sync::{
 
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
-pub use crate::NodeTransport;
+pub use crate::AgentTransport;
 
 use crate::{
-    BrowserSessionMessage, GatewayFault, HostSessionMessage, Node, NodeEvent, Session, SessionInfo,
-    SessionParams, SessionServerMessage, Snapshot, VideoCapabilities, proto,
+    Agent, AgentEvent, AgentSessionMessage, ConsoleSessionMessage, GatewayConnection, GatewayFault,
+    Session, SessionBrokerMessage, SessionInfo, SessionParams, Snapshot, VideoCapabilities, proto,
 };
 
 const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
 
-/// Serves the node control RPCs over an external protorpc router.
-pub async fn serve_node_control<S>(
-    routes: Arc<Routes>,
+/// Serves the agent control RPCs over a gateway-owned connection.
+pub async fn serve_agent_control<S>(
+    connection: &GatewayConnection,
     service: Arc<S>,
-    transport: NodeTransport,
     registered: Arc<Mutex<Option<String>>>,
 ) where
     S: Service,
 {
-    routes
-        .start_service::<proto::server::NodeControlServer<_>>(NodeControlContext {
+    connection
+        .routes()
+        .start_service::<proto::server::AgentControlServer<_>>(AgentControlContext {
             service,
-            transport,
+            transport: connection.transport(),
             registered,
         })
         .await;
 }
 
-/// Serves the browser control RPCs over an external protorpc router.
-pub async fn serve_browser_control<S>(routes: Arc<Routes>, service: Arc<S>, browser_id: u64)
-where
+/// Serves the console control RPCs over a gateway-owned connection.
+pub async fn serve_console_control<S>(
+    connection: &GatewayConnection,
+    service: Arc<S>,
+    console_id: u64,
+) where
     S: Service,
 {
-    routes
-        .start_service::<proto::server::BrowserControlServer<_>>(BrowserControlContext {
+    connection
+        .routes()
+        .start_service::<proto::server::ConsoleControlServer<_>>(ConsoleControlContext {
             service,
-            browser_id,
+            console_id,
         })
         .await;
 }
@@ -62,50 +66,53 @@ where
 /// messages remain private to this crate.
 #[protorpc::async_trait]
 pub trait Service: Send + Sync + 'static {
-    /// Registers a node and returns its identifier.
+    /// Registers an agent and returns its identifier.
     async fn register(
         &self,
         name: String,
         capabilities: VideoCapabilities,
     ) -> Result<String, GatewayFault>;
 
-    /// Refreshes node liveness.
-    async fn send_heartbeat(&self, node: String) -> Result<(), GatewayFault>;
+    /// Refreshes agent liveness.
+    async fn send_heartbeat(&self, agent: String) -> Result<(), GatewayFault>;
 
-    /// Returns the latest cached preview for one node.
-    async fn get_snapshot(&self, node: &str) -> Option<Snapshot>;
+    /// Returns the latest cached preview for one agent.
+    async fn get_snapshot(&self, agent: &str) -> Option<Snapshot>;
 
     /// Stores one uploaded preview and returns its new revision.
-    async fn set_snapshot(&self, node: &str, jpeg: Vec<u8>) -> Option<u64>;
+    async fn set_snapshot(&self, agent: &str, jpeg: Vec<u8>) -> Option<u64>;
 
-    /// Returns the current public node list.
-    async fn list_nodes(&self) -> Result<Vec<Node>, GatewayFault>;
+    /// Returns the current public agent list.
+    async fn list_agents(&self) -> Result<Vec<Agent>, GatewayFault>;
 
     /// Returns the current active-session list.
     async fn list_sessions(&self) -> Result<Vec<SessionInfo>, GatewayFault>;
 
-    /// Attaches the transport for a newly registered node.
-    async fn attach_node(&self, node: String, transport: NodeTransport)
-    -> Result<(), GatewayFault>;
-
-    /// Removes a disconnected node.
-    async fn detach_node(&self, node: &str);
-
-    /// Registers one browser event receiver.
-    async fn attach_browser(
+    /// Attaches the transport for a newly registered agent.
+    async fn attach_agent(
         &self,
-        id: u64,
-        output: UnboundedSender<NodeEvent>,
+        agent: String,
+        transport: AgentTransport,
     ) -> Result<(), GatewayFault>;
 
-    /// Removes one browser event receiver.
-    async fn detach_browser(&self, id: u64);
+    /// Removes a disconnected agent.
+    async fn detach_agent(&self, agent: &str);
 
-    /// Validates a session and returns its node transport.
+    /// Registers one console event receiver.
+    async fn attach_console(
+        &self,
+        id: u64,
+        output: UnboundedSender<AgentEvent>,
+    ) -> Result<(), GatewayFault>;
+
+    /// Removes one console event receiver.
+    async fn detach_console(&self, id: u64);
+
+    /// Validates a session and returns its agent transport.
     async fn open_session(
         &self,
         params: SessionParams,
-    ) -> Result<(Session, NodeTransport), GatewayFault>;
+    ) -> Result<(Session, AgentTransport), GatewayFault>;
 
     /// Removes one session after either stream half closes.
     async fn session_finished(&self, session: &str);
@@ -114,14 +121,14 @@ pub trait Service: Send + Sync + 'static {
     fn maintain(&self);
 }
 
-struct NodeControlContext<S> {
+struct AgentControlContext<S> {
     service: Arc<S>,
-    transport: NodeTransport,
+    transport: AgentTransport,
     registered: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 #[protorpc::async_trait]
-impl<S> proto::server::NodeControlServerHandler for NodeControlContext<S>
+impl<S> proto::server::AgentControlServerHandler for AgentControlContext<S>
 where
     S: Service,
 {
@@ -132,35 +139,35 @@ where
         let capabilities = request
             .payload
             .capabilities
-            .ok_or_else(|| RpcError::invalid_data("node capabilities are missing"))?
+            .ok_or_else(|| RpcError::invalid_data("agent capabilities are missing"))?
             .try_into()
             .map_err(|error: String| RpcError::invalid_data(&error))?;
 
-        let node = self
+        let agent = self
             .service
             .register(request.payload.name, capabilities)
             .await
             .map_err(fault)?;
 
         self.service
-            .attach_node(node.clone(), self.transport.clone())
+            .attach_agent(agent.clone(), self.transport.clone())
             .await
             .map_err(fault)?;
 
         *self
             .registered
             .lock()
-            .expect("registered node lock poisoned") = Some(node.clone());
+            .expect("registered agent lock poisoned") = Some(agent.clone());
 
-        Ok(Response::new(proto::RegisterResponse { node_id: node }))
+        Ok(Response::new(proto::RegisterResponse { agent_id: agent }))
     }
 
     async fn send_heartbeat(
         &self,
-        request: Request<proto::NodeRequest>,
+        request: Request<proto::AgentRequest>,
     ) -> Result<Response<proto::Empty>, RpcError> {
         self.service
-            .send_heartbeat(request.payload.node)
+            .send_heartbeat(request.payload.agent)
             .await
             .map_err(fault)?;
 
@@ -171,12 +178,12 @@ where
         &self,
         request: Request<proto::SnapshotUpload>,
     ) -> Result<Response<proto::SnapshotAck>, RpcError> {
-        let node = self
+        let agent = self
             .registered
             .lock()
-            .expect("registered node lock poisoned")
+            .expect("registered agent lock poisoned")
             .clone()
-            .ok_or_else(|| RpcError::invalid_data("node is not registered"))?;
+            .ok_or_else(|| RpcError::invalid_data("agent is not registered"))?;
         let jpeg = request.payload.jpeg;
 
         if jpeg.is_empty() {
@@ -189,32 +196,32 @@ where
 
         let revision = self
             .service
-            .set_snapshot(&node, jpeg)
+            .set_snapshot(&agent, jpeg)
             .await
-            .ok_or_else(|| RpcError::invalid_data("node is not registered"))?;
+            .ok_or_else(|| RpcError::invalid_data("agent is not registered"))?;
 
         Ok(Response::new(proto::SnapshotAck { revision }))
     }
 }
 
-struct BrowserControlContext<S> {
+struct ConsoleControlContext<S> {
     service: Arc<S>,
-    browser_id: u64,
+    console_id: u64,
 }
 
 #[protorpc::async_trait]
-impl<S> proto::server::BrowserControlServerHandler for BrowserControlContext<S>
+impl<S> proto::server::ConsoleControlServerHandler for ConsoleControlContext<S>
 where
     S: Service,
 {
-    async fn list_nodes(
+    async fn list_agents(
         &self,
         _request: Request<proto::Empty>,
-    ) -> Result<Response<proto::NodeList>, RpcError> {
-        let nodes = self.service.list_nodes().await.map_err(fault)?;
+    ) -> Result<Response<proto::AgentList>, RpcError> {
+        let agents = self.service.list_agents().await.map_err(fault)?;
 
-        Ok(Response::new(proto::NodeList {
-            nodes: nodes.into_iter().map(Into::into).collect(),
+        Ok(Response::new(proto::AgentList {
+            agents: agents.into_iter().map(Into::into).collect(),
         }))
     }
 
@@ -231,16 +238,16 @@ where
 
     async fn get_snapshot(
         &self,
-        request: Request<proto::NodeRequest>,
+        request: Request<proto::AgentRequest>,
     ) -> Result<Response<proto::SnapshotResponse>, RpcError> {
-        let snapshot = self.service.get_snapshot(&request.payload.node).await;
+        let snapshot = self.service.get_snapshot(&request.payload.agent).await;
 
         Ok(Response::new(proto::SnapshotResponse {
             snapshot: snapshot.map(Into::into),
         }))
     }
 
-    type WatchEventsStream = protorpc::Stream<Result<proto::NodeEvent, RpcError>>;
+    type WatchEventsStream = protorpc::Stream<Result<proto::AgentEvent, RpcError>>;
 
     async fn watch_events(
         &self,
@@ -248,19 +255,21 @@ where
     ) -> Result<Response<Self::WatchEventsStream>, RpcError> {
         let (events_sender, mut events_receiver) = unbounded_channel();
         self.service
-            .attach_browser(self.browser_id, events_sender)
+            .attach_console(self.console_id, events_sender)
             .await
             .map_err(fault)?;
 
-        let nodes = self.service.list_nodes().await.map_err(fault)?;
+        let agents = self.service.list_agents().await.map_err(fault)?;
         let (output_sender, output_receiver) = unbounded_channel();
         output_sender
-            .send(Ok(proto::NodeEvent::from(NodeEvent::NodeList { nodes })))
+            .send(Ok(proto::AgentEvent::from(AgentEvent::AgentList {
+                agents,
+            })))
             .map_err(|_| RpcError::terminated())?;
 
         let (cancel_sender, mut cancel_receiver) = oneshot::channel();
         let service = self.service.clone();
-        let browser_id = self.browser_id;
+        let console_id = self.console_id;
         tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -277,7 +286,7 @@ where
                 }
             }
 
-            service.detach_browser(browser_id).await;
+            service.detach_console(console_id).await;
         });
 
         Ok(Response::new(protorpc::Stream::from(GuardedStream {
@@ -286,43 +295,43 @@ where
         })))
     }
 
-    type OpenSessionStream = protorpc::Stream<Result<proto::SessionServerMessage, RpcError>>;
+    type OpenSessionStream = protorpc::Stream<Result<proto::SessionBrokerMessage, RpcError>>;
 
     async fn open_session(
         &self,
-        request: Request<protorpc::Stream<Result<proto::BrowserSessionMessage, RpcError>>>,
+        request: Request<protorpc::Stream<Result<proto::ConsoleSessionMessage, RpcError>>>,
     ) -> Result<Response<Self::OpenSessionStream>, RpcError> {
-        let mut browser = request.payload;
+        let mut console = request.payload;
 
-        let first = browser
+        let first = console
             .next()
             .await
             .ok_or_else(RpcError::invalid_stream)?
             .map_err(|error| RpcError::internal(&error.to_string()))?;
-        let BrowserSessionMessage::Open(params) = BrowserSessionMessage::try_from(first)
+        let ConsoleSessionMessage::Open(params) = ConsoleSessionMessage::try_from(first)
             .map_err(|error| RpcError::invalid_data(&error))?
         else {
             return Err(RpcError::invalid_data("session does not start with Open"));
         };
 
         let (session, transport) = self.service.open_session(params).await.map_err(fault)?;
-        let host = proto::client::HostSessionClient::with_transport(transport);
+        let agent = proto::client::AgentSessionClient::with_transport(transport);
 
         let (input_sender, input_receiver) = unbounded_channel();
         input_sender
-            .send(Ok(HostSessionMessage::Open(session.clone()).into()))
+            .send(Ok(AgentSessionMessage::Open(session.clone()).into()))
             .map_err(|_| RpcError::terminated())?;
 
         let input_task = tokio::spawn(async move {
-            while let Some(message) = browser.next().await {
+            while let Some(message) = console.next().await {
                 let result = message.and_then(|message| {
-                    BrowserSessionMessage::try_from(message)
+                    ConsoleSessionMessage::try_from(message)
                         .map_err(|error| RpcError::invalid_data(&error))
                         .and_then(|message| match message {
-                            BrowserSessionMessage::Signal(signal) => {
-                                Ok(HostSessionMessage::Signal(signal).into())
+                            ConsoleSessionMessage::Signal(signal) => {
+                                Ok(AgentSessionMessage::Signal(signal).into())
                             }
-                            BrowserSessionMessage::Open(_) => {
+                            ConsoleSessionMessage::Open(_) => {
                                 Err(RpcError::invalid_data("session was already opened"))
                             }
                         })
@@ -334,7 +343,7 @@ where
             }
         });
 
-        let mut host_output = match host
+        let mut agent_output = match agent
             .open(Request::new(protorpc::Stream::from(
                 UnboundedReceiverStream::new(input_receiver),
             )))
@@ -351,7 +360,7 @@ where
 
         let (output_sender, output_receiver) = unbounded_channel();
         output_sender
-            .send(Ok(proto::SessionServerMessage::from(session.clone())))
+            .send(Ok(proto::SessionBrokerMessage::from(session.clone())))
             .map_err(|_| RpcError::terminated())?;
 
         let (cancel_sender, mut cancel_receiver) = oneshot::channel();
@@ -361,21 +370,21 @@ where
             loop {
                 tokio::select! {
                     _ = &mut cancel_receiver => break,
-                    message = host_output.next() => {
+                    message = agent_output.next() => {
                         let Some(message) = message else {
                             break;
                         };
 
                         let message = match message {
-                            Ok(message) => SessionServerMessage::try_from(message)
+                            Ok(message) => SessionBrokerMessage::try_from(message)
                                 .map_err(|error| RpcError::invalid_data(&error))
                                 .and_then(|message| match message {
-                                    SessionServerMessage::Signal(signal) => {
-                                        Ok(proto::SessionServerMessage::from(signal))
+                                    SessionBrokerMessage::Signal(signal) => {
+                                        Ok(proto::SessionBrokerMessage::from(signal))
                                     }
-                                    SessionServerMessage::Opened(_) => {
+                                    SessionBrokerMessage::Opened(_) => {
                                         Err(RpcError::invalid_data(
-                                            "node returned an unexpected opened session",
+                                            "agent returned an unexpected opened session",
                                         ))
                                     }
                                 }),

@@ -1,7 +1,7 @@
 # Nictus Development Guide
 
 Nictus is a low-latency Windows desktop capture and WebRTC streaming SDK.
-Applications can use the Rust native SDK and TypeScript browser SDK directly;
+Applications can use the Rust native SDK and TypeScript console SDK directly;
 `apps/agent`, `apps/broker`, and `apps/console` are reference integrations.
 
 ## Hard Limits
@@ -16,14 +16,14 @@ Applications can use the Rust native SDK and TypeScript browser SDK directly;
 
 ## Module Responsibilities
 
-- `apps/agent`: loads `agent.toml`, registers the host, maintains heartbeat and
+- `apps/agent`: loads `agent.toml`, registers the agent, maintains heartbeat and
   reconnect, validates advertised codecs against the shared graphics device,
   and runs each media session on its own thread. Media behavior is delegated to
   `core`.
-- `apps/broker`: owns the single HTTP server and the browser/node WebSocket
-  endpoints. It validates node capabilities, manages sessions, and caches
+- `apps/broker`: owns the single HTTP server and the console/agent WebSocket
+  endpoints. It validates agent capabilities, manages sessions, and caches
   preview snapshots.
-- `gateway`: owns transport-neutral protorpc services, node/session
+- `gateway`: owns transport-neutral protorpc services, agent/session
   signaling types, capability exchange, and public Rust/WASM conversions.
   Protobuf types stay private to the crate.
 - `core`: the single `nictus-core` crate. Its modules own the high-level
@@ -45,22 +45,22 @@ Applications can use the Rust native SDK and TypeScript browser SDK directly;
 - `core::streamer`: owns librtc, PeerConnection/track objects, WebRTC codec
   interfaces, RTP submission, transport configuration, and the C ABI. Concrete
   encoder factories are injected by the caller.
-- `core::input`: owns browser-to-host keyboard and mouse injection, including
+- `core::input`: owns console-to-agent keyboard and mouse injection, including
   the USB/IP virtual HID server used by usbip-win2.
 - `core::desktop`: attaches desktop capture, input, and system audio to the
   source-agnostic session. It must not depend on gateway or protorpc.
 - `crates/interop`: temporarily excluded from the Cargo workspace while it is
   migrated to the merged core crate.
-- `core/browser`: owns browser Gateway integration, WebRTC sessions, WebGPU and
+- `core/receiver`: owns console Gateway integration, WebRTC sessions, WebGPU and
   video media presentation, optional GPU frame processing, input transport,
   statistics, and adaptive jitter buffering.
-- `core/browser` uses directory namespaces with `index.ts` public boundaries.
+- `core/receiver` uses directory namespaces with `index.ts` public boundaries.
   Use semantic directory paths instead of hyphenated filenames.
   Do not introduce a directory when it contains only a single `index.ts`;
   place that module at the parent level instead.
 - `apps/console`: supplies session configuration and application-owned output
-  hosts, then implements UI around SDK-managed media. It must use node
-  capabilities and real stats, never mock node or media data.
+  elements, then implements UI around SDK-managed media. It must use agent
+  capabilities and real stats, never mock agent or media data.
 
 ## Main Flows
 
@@ -74,7 +74,7 @@ shared Graphics device/context
   -> WebRTC VideoAdapter frame drop
   -> injected Rust/FFmpeg encoder factory
   -> WebRTC/RTP
-  -> browser decode
+  -> console decode
   -> MediaStreamTrackProcessor
   -> copyExternalImageToTexture
   -> optional WebGPU frame processor
@@ -85,11 +85,11 @@ Control plane:
 
 ```text
 agent.toml
-  -> node registration and capabilities
-  -> broker node entry
-  -> browser session request
+  -> agent registration and capabilities
+  -> broker agent entry
+  -> console session request
   -> protorpc signaling
-  -> MediaSession using the node's shared Nictus graphics
+  -> MediaSession using the agent's shared Nictus graphics
 ```
 
 ## Critical Pitfalls
@@ -161,7 +161,7 @@ agent.toml
 
 ### Threading, Locks, and Backpressure
 
-- Each node session uses a dedicated thread and current-thread Tokio runtime.
+- Each agent session uses a dedicated thread and current-thread Tokio runtime.
 - Each capture uses a dedicated WGC thread with its own WinRT apartment and
   dispatcher queue. Session startup waits until capture has published its
   control handles or returned an error.
@@ -183,7 +183,7 @@ agent.toml
   held keys and buttons and detach the USB/IP port before shutdown.
 - Input absolute coordinates are constrained to the active capture monitor's
   desktop rectangle. Relative pointer deltas are clamped to the same monitor.
-  Browser wheel `deltaY` is inverted at the Windows injection boundary.
+  Console wheel `deltaY` is inverted at the Windows injection boundary.
 - Stop capture before releasing tracks, data channels, peer connections, and
   frames. Call `nictus_core::shutdown()` only after all librtc objects are gone.
 
@@ -204,9 +204,9 @@ agent.toml
   private.
 - A `core/cxx/streamer/rtc.h` layout or semantic change updates both ABI
   version constants. They are currently version 20.
-- Node codecs are advertised only after probing implementations on the shared
+- Agent codecs are advertised only after probing implementations on the shared
   `Graphics` device. Do not advertise a codec that has no usable encoder.
-- Resolutions and frame rates come from `agent.toml`. Browser bitrate is a
+- Resolutions and frame rates come from `agent.toml`. Console bitrate is a
   ceiling; WebRTC recommendations choose the active target.
 
 ## Code Style
@@ -257,7 +257,7 @@ for (auto& a : b) {
   visible canvas/video content unless the application supplies `contentArea`.
 - WebGPU frame processors receive the copied source `GPUTexture` and return
   their owned presentation `GPUTexture`.
-- Keep the node list compact with thin separators.
+- Keep the agent list compact with thin separators.
 - Keep connection-settings state in a dedicated component and restore its saved
   position.
 - Keep the local cursor visible in relative mouse mode; use Pointer Lock.

@@ -18,7 +18,7 @@ import { StreamStatsOverlay, type StatsMode } from "../components/StreamStats";
 import { gatewayClient } from "../services/gateway";
 
 interface StreamRequest {
-    node: string;
+    agent: string;
     settings: VideoSettings;
 }
 
@@ -27,7 +27,7 @@ export default function StreamPage() {
     const [searchParams] = useSearchParams();
     const requestKey = searchParams.toString();
     const root = useRef<HTMLElement | null>(null);
-    const outputHost = useRef<HTMLDivElement | null>(null);
+    const outputContainer = useRef<HTMLDivElement | null>(null);
     const connection = useRef<MediaSession | null>(null);
     const [settings, setSettings] = useState<VideoSettings>();
     const [error, setError] = useState<string>();
@@ -41,8 +41,8 @@ export default function StreamPage() {
 
     useEffect(() => {
         const request = parseStreamRequest(new URLSearchParams(requestKey));
-        const host = outputHost.current;
-        if (!request || !host) {
+        const output = outputContainer.current;
+        if (!request || !output) {
             setError("stream request is invalid or missing");
 
             return;
@@ -67,7 +67,7 @@ export default function StreamPage() {
                 const canvas = document.createElement("canvas");
                 canvas.className = "block h-full w-full bg-black";
                 canvas.id = "stream-output";
-                host.replaceChildren(canvas);
+                output.replaceChildren(canvas);
 
                 return canvas;
             }
@@ -78,7 +78,7 @@ export default function StreamPage() {
             video.autoplay = true;
             video.playsInline = true;
             video.muted = true;
-            host.replaceChildren(video);
+            output.replaceChildren(video);
 
             return video;
         };
@@ -86,11 +86,11 @@ export default function StreamPage() {
         void gatewayClient
             .openSession(
                 {
-                    node: request.node,
+                    agent: request.agent,
                     settings: request.settings,
                 },
                 provideOutput,
-                host,
+                output,
             )
             .then((opened) => {
                 if (!active) {
@@ -159,7 +159,7 @@ export default function StreamPage() {
             })
             .catch((reason: unknown) => {
                 if (active) {
-                    host.replaceChildren();
+                    output.replaceChildren();
                     setError(reason instanceof Error ? reason.message : String(reason));
                 }
             });
@@ -195,7 +195,7 @@ export default function StreamPage() {
                 void stream.close();
             }
 
-            host.replaceChildren();
+            output.replaceChildren();
             connection.current = null;
             setSettings(undefined);
             setStats(undefined);
@@ -288,7 +288,7 @@ export default function StreamPage() {
             id='stream-main'
             ref={root}
         >
-            <div className='absolute inset-0' ref={outputHost} />
+            <div className='absolute inset-0' ref={outputContainer} />
 
             {!settings && (
                 <div className='absolute inset-0 flex items-center justify-center bg-black text-[10px] tracking-[0.2em] text-zinc-600 uppercase'>
@@ -324,7 +324,7 @@ export default function StreamPage() {
 }
 
 function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined {
-    const node = params.get("node")?.trim();
+    const agent = params.get("agent")?.trim();
     const codec = parseCodec(params.get("codec"));
     const width = parsePositiveInteger(params.get("width"));
     const height = parsePositiveInteger(params.get("height"));
@@ -332,7 +332,7 @@ function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined 
     const bitrateKbps = parsePositiveInteger(params.get("bitrate"));
 
     if (
-        !node ||
+        !agent ||
         !codec ||
         width === undefined ||
         height === undefined ||
@@ -343,7 +343,7 @@ function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined 
     }
 
     return {
-        node,
+        agent,
         settings: {
             codec,
             resolution: {

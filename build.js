@@ -22,7 +22,7 @@ const debug = args.has("--debug");
 const profile = debug ? "Debug" : "Release";
 const cargoProfile = debug ? "debug" : "release";
 const skipInstall = args.has("--skip-install");
-const skipBrowser = args.has("--skip-browser");
+const skipConsole = args.has("--skip-console");
 const skipNative = args.has("--skip-native");
 const skipRust = args.has("--skip-rust");
 const clean = args.has("--clean");
@@ -101,9 +101,9 @@ async function build() {
         await phase("JavaScript dependencies", () => runYarn(["install", "--frozen-lockfile"]));
     }
 
-    if (!skipBrowser) {
+    if (!skipConsole) {
         await phase("WebAssembly Gateway", buildGatewayWasm);
-        await phase("Browser application", () => runYarn(["build:console"]));
+        await phase("Console application", () => runYarn(["build:console"]));
     }
 
     const buildHost = !skipNative && !skipRust;
@@ -628,7 +628,7 @@ async function stageDistribution(hasAgent) {
     }
 
     await cp(path.join(consoleDir, "dist"), consoleOutput, { recursive: true });
-    await cp(path.join(consoleDir, "dist"), path.join(brokerOutput, "browser"), {
+    await cp(path.join(consoleDir, "dist"), path.join(brokerOutput, "console"), {
         recursive: true,
     });
 

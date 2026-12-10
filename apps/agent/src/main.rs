@@ -1,7 +1,7 @@
+mod agent;
 mod bridge;
 mod config;
 mod monitor;
-mod node;
 mod session;
 mod transport;
 
@@ -12,7 +12,7 @@ use clap::Parser;
 use nictus_core::Nictus;
 use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
 
-use crate::{config::Config, node::Node};
+use crate::{agent::Agent, config::Config};
 
 /// Requests the high-performance NVIDIA GPU through the NVIDIA Optimus driver
 /// convention. The driver reads this exported data symbol from the executable.
@@ -33,7 +33,7 @@ pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 #[derive(Debug, Parser)]
 #[command(name = "agent", version, about = "Nictus headless streaming agent")]
 struct Args {
-    /// Host configuration file.
+    /// Agent configuration file.
     #[arg(short, long, default_value = "./agent.toml")]
     config: PathBuf,
 
@@ -68,7 +68,7 @@ async fn main() -> Result<()> {
 
     let nictus = Arc::new(Nictus::new()?);
     let result = tokio::select! {
-        result = Node::run(config, nictus.clone()) => result,
+        result = Agent::run(config, nictus.clone()) => result,
         _ = tokio::signal::ctrl_c() => Ok(()),
     };
 

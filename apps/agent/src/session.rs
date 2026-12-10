@@ -15,11 +15,11 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::{bridge, config::Config, monitor::Monitor};
 
-/// One host-side SDK media session running on a dedicated runtime thread.
-pub struct HostSession;
+/// One agent-side SDK media session running on a dedicated runtime thread.
+pub struct AgentMediaSession;
 
-impl HostSession {
-    /// Spawns a session driven by one browser signal stream.
+impl AgentMediaSession {
+    /// Spawns a session driven by one console signal stream.
     pub fn spawn(
         output: futures_channel::mpsc::Sender<GatewaySignal>,
         input: SignalInput,
@@ -53,7 +53,7 @@ impl HostSession {
 
                     runtime.block_on(async move {
                         let result = async {
-                            HostSessionRuntime::new(output, session, &config, nictus)
+                            AgentMediaSessionRuntime::new(output, session, &config, nictus)
                                 .await?
                                 .run(input)
                                 .await
@@ -131,12 +131,12 @@ impl HostSession {
     }
 }
 
-struct HostSessionRuntime {
+struct AgentMediaSessionRuntime {
     media: DesktopMediaSession,
     failures: UnboundedReceiver<String>,
 }
 
-impl HostSessionRuntime {
+impl AgentMediaSessionRuntime {
     async fn new(
         output: futures_channel::mpsc::Sender<GatewaySignal>,
         session: GatewaySession,
@@ -147,7 +147,7 @@ impl HostSessionRuntime {
         let core_session = bridge::session(&session);
         let (failure_tx, failures) = tokio::sync::mpsc::unbounded_channel();
         let (media_config, desktop_config) =
-            HostSession::media_config(config, session.settings.codec, nictus.graphics())?;
+            AgentMediaSession::media_config(config, session.settings.codec, nictus.graphics())?;
         let media = nictus
             .create_desktop_media_session(
                 media_config,

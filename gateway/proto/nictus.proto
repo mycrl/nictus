@@ -32,7 +32,7 @@ message IceServer {
     optional string credential = 3;
 }
 
-message Node {
+message Agent {
     string id = 1;
     string name = 2;
     VideoCapabilities capabilities = 3;
@@ -40,14 +40,14 @@ message Node {
 
 message Session {
     string id = 1;
-    string node = 2;
+    string agent = 2;
     VideoSettings settings = 3;
     repeated IceServer ice_servers = 4;
 }
 
 message SessionInfo {
     string id = 1;
-    string node = 2;
+    string agent = 2;
     VideoSettings settings = 3;
 }
 
@@ -56,7 +56,7 @@ message SessionList {
 }
 
 message SessionParams {
-    string node = 1;
+    string agent = 1;
     VideoSettings settings = 2;
 }
 
@@ -68,24 +68,24 @@ message RegisterRequest {
 }
 
 message RegisterResponse {
-    string node_id = 1;
+    string agent_id = 1;
 }
 
-message NodeRequest {
-    string node = 1;
+message AgentRequest {
+    string agent = 1;
 }
 
-message NodeList {
-    repeated Node nodes = 1;
+message AgentList {
+    repeated Agent agents = 1;
 }
 
-message NodeOffline {
-    string node = 1;
+message AgentOffline {
+    string agent = 1;
     string reason = 2;
 }
 
 message SnapshotUpdated {
-    string node = 1;
+    string agent = 1;
     uint64 revision = 2;
 }
 
@@ -106,12 +106,12 @@ message SnapshotResponse {
     Snapshot snapshot = 1;
 }
 
-message NodeEvent {
+message AgentEvent {
     oneof event {
-        NodeList node_list = 1;
-        Node node_online = 2;
-        Node node_updated = 3;
-        NodeOffline node_offline = 4;
+        AgentList agent_list = 1;
+        Agent agent_online = 2;
+        Agent agent_updated = 3;
+        AgentOffline agent_offline = 4;
         SnapshotUpdated snapshot_updated = 5;
     }
 }
@@ -135,41 +135,41 @@ message Signal {
     }
 }
 
-message BrowserSessionMessage {
+message ConsoleSessionMessage {
     oneof message {
         SessionParams open = 1;
         Signal signal = 2;
     }
 }
 
-message HostSessionMessage {
+message AgentSessionMessage {
     oneof message {
         Session open = 1;
         Signal signal = 2;
     }
 }
 
-message SessionServerMessage {
+message SessionBrokerMessage {
     oneof message {
         Session opened = 1;
         Signal signal = 2;
     }
 }
 
-service NodeControl {
+service AgentControl {
     rpc Register(RegisterRequest) returns (RegisterResponse);
-    rpc SendHeartbeat(NodeRequest) returns (Empty);
+    rpc SendHeartbeat(AgentRequest) returns (Empty);
     rpc UploadSnapshot(SnapshotUpload) returns (SnapshotAck);
 }
 
-service BrowserControl {
-    rpc ListNodes(Empty) returns (NodeList);
+service ConsoleControl {
+    rpc ListAgents(Empty) returns (AgentList);
     rpc ListSessions(Empty) returns (SessionList);
-    rpc WatchEvents(Empty) returns (stream NodeEvent);
-    rpc GetSnapshot(NodeRequest) returns (SnapshotResponse);
-    rpc OpenSession(stream BrowserSessionMessage) returns (stream SessionServerMessage);
+    rpc WatchEvents(Empty) returns (stream AgentEvent);
+    rpc GetSnapshot(AgentRequest) returns (SnapshotResponse);
+    rpc OpenSession(stream ConsoleSessionMessage) returns (stream SessionBrokerMessage);
 }
 
-service HostSession {
-    rpc Open(stream HostSessionMessage) returns (stream SessionServerMessage);
+service AgentSession {
+    rpc Open(stream AgentSessionMessage) returns (stream SessionBrokerMessage);
 }

@@ -14,33 +14,33 @@ use url::Url;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub struct Server {
-    /// Router base URL, for example `http://127.0.0.1:8080`.
+pub struct Broker {
+    /// Broker base URL, for example `http://127.0.0.1:8080`.
     pub address: String,
-    /// Name shown to browsers.
+    /// Name shown to consoles.
     pub name: String,
     /// Heartbeat interval in seconds.
-    #[serde(default = "Server::default_heartbeat")]
+    #[serde(default = "Broker::default_heartbeat")]
     pub heartbeat_seconds: u64,
     /// Reconnect delay after the gateway connection fails.
-    #[serde(default = "Server::default_reconnect")]
+    #[serde(default = "Broker::default_reconnect")]
     pub reconnect_seconds: u64,
 }
 
-impl Server {
-    /// Converts the router base URL into the node gateway WebSocket URL.
+impl Broker {
+    /// Converts the broker base URL into the agent gateway WebSocket URL.
     pub fn websocket_url(&self) -> Result<String> {
         let mut url = Url::parse(self.address.trim())
-            .context("server.address must be a valid HTTP or HTTPS URL")?;
+            .context("broker.address must be a valid HTTP or HTTPS URL")?;
         let scheme = match url.scheme() {
             "http" => "ws",
             "https" => "wss",
-            value => bail!("server.address must use http or https, not {value}"),
+            value => bail!("broker.address must use http or https, not {value}"),
         };
 
         url.set_scheme(scheme)
             .map_err(|_| anyhow::anyhow!("failed to derive WebSocket scheme"))?;
-        url.set_path("/api/node/stream");
+        url.set_path("/api/agent/stream");
         url.set_query(None);
         url.set_fragment(None);
 
@@ -70,10 +70,10 @@ pub struct Capture {
     /// Whether Windows Graphics Capture draws its capture border.
     #[serde(default = "Capture::default_draw_border")]
     pub draw_border: bool,
-    /// Output resolutions advertised to browsers.
+    /// Output resolutions advertised to consoles.
     #[serde(default)]
     pub resolutions: Vec<VideoResolution>,
-    /// Output frame rates advertised to browsers.
+    /// Output frame rates advertised to consoles.
     #[serde(default)]
     pub frame_rates: Vec<u32>,
 }
@@ -91,7 +91,7 @@ impl Capture {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Snapshot {
-    /// Whether the host uploads periodic browser previews.
+    /// Whether the agent uploads periodic console previews.
     #[serde(default = "Snapshot::default_enable")]
     pub enabled: bool,
     /// Delay between screenshot uploads.
@@ -140,7 +140,7 @@ impl Audio {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Input {
-    /// Whether the browser may inject mouse and keyboard events.
+    /// Whether the console may inject mouse and keyboard events.
     #[serde(default = "Input::default_enable")]
     pub enabled: bool,
 }
@@ -157,7 +157,7 @@ pub struct Streaming {
     /// Number of candidates gathered before the offer is sent.
     #[serde(default = "Streaming::default_ice_candidate_pool_size")]
     pub ice_candidate_pool_size: u8,
-    /// Video codecs advertised to browsers.
+    /// Video codecs advertised to consoles.
     #[serde(default = "Streaming::default_codecs")]
     pub codecs: Vec<VideoCodec>,
     /// Exact encoder implementation names selected per codec.
@@ -281,20 +281,20 @@ pub struct Encoders {
     pub av1: Option<String>,
 }
 
-/// Node runtime configuration.
+/// Agent runtime configuration.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Config {
-    /// Gateway router connection.
-    pub server: Server,
+    /// Gateway broker connection.
+    pub broker: Broker,
     /// Screen capture settings.
     pub capture: Capture,
-    /// Periodic browser snapshot settings.
+    /// Periodic console snapshot settings.
     #[serde(default)]
     pub snapshot: Snapshot,
     /// System-audio loopback settings.
     pub audio: Audio,
-    /// Browser mouse and keyboard injection.
+    /// Console mouse and keyboard injection.
     #[serde(default)]
     pub input: Input,
     /// WebRTC networking settings.
@@ -308,11 +308,11 @@ impl Config {
         let config: Self = toml::from_str(&fs::read_to_string(path.as_ref())?)?;
 
         {
-            if config.server.name.trim().is_empty() {
-                bail!("server.name must not be empty");
+            if config.broker.name.trim().is_empty() {
+                bail!("broker.name must not be empty");
             }
 
-            config.server.websocket_url()?;
+            config.broker.websocket_url()?;
 
             if config.snapshot.enabled && config.snapshot.interval == 0 {
                 bail!("snapshot.interval must be greater than zero");

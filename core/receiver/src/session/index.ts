@@ -8,7 +8,7 @@ export type { SessionDescription, SessionDescriptionType, Signal } from "./signa
 export type { StreamStats } from "./stats";
 
 /**
- * Video codec requested for one browser streaming session.
+ * Video codec requested for one console streaming session.
  */
 export type VideoCodec = "h264" | "hevc" | "av1";
 
@@ -31,7 +31,7 @@ export interface VideoResolution {
  */
 export interface VideoSettings {
     /**
-     * Codec used by the node encoder.
+     * Codec used by the agent encoder.
      */
     codec: VideoCodec;
     /**
@@ -53,9 +53,9 @@ export interface VideoSettings {
  */
 export interface SessionParams {
     /**
-     * Node that should host the session.
+     * Agent that should own the session.
      */
-    node: string;
+    agent: string;
     /**
      * Requested video settings.
      */
@@ -67,19 +67,19 @@ export interface SessionParams {
  */
 export interface SessionInfo {
     /**
-     * Stable server-assigned identifier.
+     * Stable broker-assigned identifier.
      */
     id: string;
     /**
-     * Identifier of the node bound to this session.
+     * Identifier of the agent bound to this session.
      */
-    node: string;
+    agent: string;
     /**
      * Settings selected when the session was created.
      */
     settings: VideoSettings;
     /**
-     * ICE servers shared by the browser and node peers.
+     * ICE servers shared by the console and agent peers.
      */
     iceServers: IceServer[];
 }
@@ -89,11 +89,11 @@ export interface SessionInfo {
  */
 export interface MediaSessionConnection {
     /**
-     * Server-created session metadata.
+     * Broker-created session metadata.
      */
     session: SessionInfo;
     /**
-     * Signals produced by the node for this session.
+     * Signals produced by the agent for this session.
      */
     output: ReadableStream<Signal>;
 }

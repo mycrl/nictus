@@ -1,19 +1,16 @@
-//! Axum WebSocket to async byte stream adapter.
+//! Axum WebSocket to gateway transport adapter.
 
-use std::{
-    io,
-    pin::Pin,
-    task::{Context, Poll},
-};
+use std::io;
 
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
-use tokio::{
-    io::{AsyncRead, AsyncWrite, ReadBuf},
-    sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+use gateway::Transport;
+use tokio::sync::{
+    Mutex,
+    mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
 };
 
-pub(crate) async fn accept(socket: WebSocket) -> WebSocketIo {
+pub(crate) async fn accept(socket: WebSocket) -> WebSocketTransport {
     let (mut sender, mut receiver) = socket.split();
     let (input, input_receiver) = unbounded_channel();
     let (output, mut output_receiver) = unbounded_channel::<Vec<u8>>();
@@ -28,10 +25,12 @@ pub(crate) async fn accept(socket: WebSocket) -> WebSocketIo {
                 continue;
             }
 
-            if input.send(bytes.to_vec()).is_err() {
+            if input.send(TransportInput::Data(bytes.to_vec())).is_err() {
                 return;
             }
         }
+
+        let _ = input.send(TransportInput::Close);
     });
     tokio::spawn(async move {
         while let Some(bytes) = output_receiver.recv().await {
@@ -41,66 +40,36 @@ pub(crate) async fn accept(socket: WebSocket) -> WebSocketIo {
         }
     });
 
-    WebSocketIo {
-        input: input_receiver,
+    WebSocketTransport {
+        input: Mutex::new(input_receiver),
         output,
-        buffer: Vec::new(),
-        offset: 0,
     }
 }
 
-pub(crate) struct WebSocketIo {
-    input: UnboundedReceiver<Vec<u8>>,
+pub(crate) struct WebSocketTransport {
+    input: Mutex<UnboundedReceiver<TransportInput>>,
     output: UnboundedSender<Vec<u8>>,
-    buffer: Vec<u8>,
-    offset: usize,
 }
 
-impl AsyncRead for WebSocketIo {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-        buffer: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        if self.offset < self.buffer.len() {
-            let count = (self.buffer.len() - self.offset).min(buffer.remaining());
-            buffer.put_slice(&self.buffer[self.offset..self.offset + count]);
-            self.offset += count;
+enum TransportInput {
+    Data(Vec<u8>),
+    Close,
+}
 
-            return Poll::Ready(Ok(()));
-        }
+#[gateway::async_trait]
+impl Transport for WebSocketTransport {
+    async fn receive(&self) -> io::Result<Option<Vec<u8>>> {
+        let mut input = self.input.lock().await;
 
-        match self.input.poll_recv(context) {
-            Poll::Ready(Some(bytes)) => {
-                self.buffer = bytes;
-                self.offset = 0;
-
-                self.poll_read(context, buffer)
-            }
-            Poll::Ready(None) => Poll::Ready(Ok(())),
-            Poll::Pending => Poll::Pending,
+        match input.recv().await {
+            Some(TransportInput::Data(data)) => Ok(Some(data)),
+            Some(TransportInput::Close) | None => Ok(None),
         }
     }
-}
 
-impl AsyncWrite for WebSocketIo {
-    fn poll_write(
-        self: Pin<&mut Self>,
-        _context: &mut Context<'_>,
-        buffer: &[u8],
-    ) -> Poll<io::Result<usize>> {
+    async fn send(&self, data: Vec<u8>) -> io::Result<()> {
         self.output
-            .send(buffer.to_vec())
-            .map_err(|_| io::Error::other("WebSocket writer closed"))?;
-
-        Poll::Ready(Ok(buffer.len()))
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
+            .send(data)
+            .map_err(|_| io::Error::other("WebSocket writer closed"))
     }
 }

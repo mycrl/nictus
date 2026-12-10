@@ -1,8 +1,8 @@
 import {
     Gateway,
-    type GatewayObserver,
-    type Node,
-    type NodeEvent,
+    type ConsoleObserver,
+    type Agent,
+    type AgentEvent,
     type SessionInfo,
 } from "@nictus/gateway";
 
@@ -15,18 +15,18 @@ import {
 } from "@nictus/core";
 
 /** Application-owned WebSocket transport for the gateway byte stream. */
-class WebSocketGatewayTransport implements GatewayObserver {
+class WebSocketGatewayTransport implements ConsoleObserver {
     private readonly socket: WebSocket;
     private readonly outbound: Uint8Array[] = [];
     private readonly messageHandlers = new Set<(message: Uint8Array) => void>();
     private readonly closeHandlers = new Set<() => void>();
-    private readonly eventHandler: (event: NodeEvent) => void;
+    private readonly eventHandler: (event: AgentEvent) => void;
     private readonly closedPromise: Promise<void>;
     private resolveClosed!: () => void;
     private stopped = false;
     private finished = false;
 
-    public constructor(url: string, eventHandler: (event: NodeEvent) => void) {
+    public constructor(url: string, eventHandler: (event: AgentEvent) => void) {
         this.eventHandler = eventHandler;
         this.closedPromise = new Promise((resolve) => {
             this.resolveClosed = resolve;
@@ -60,11 +60,11 @@ class WebSocketGatewayTransport implements GatewayObserver {
         }
     }
 
-    public emit(name: "event", event: NodeEvent): void;
+    public emit(name: "event", event: AgentEvent): void;
     public emit(name: "message", message: Uint8Array): void;
-    public emit(name: "event" | "message", payload: NodeEvent | Uint8Array): void {
+    public emit(name: "event" | "message", payload: AgentEvent | Uint8Array): void {
         if (name === "event") {
-            this.eventHandler(payload as NodeEvent);
+            this.eventHandler(payload as AgentEvent);
 
             return;
         }
@@ -144,10 +144,10 @@ class WebSocketGatewayTransport implements GatewayObserver {
 }
 
 interface GatewayClientApi {
-    onNodesEvent(handler: (event: NodeEvent) => void): () => void;
-    getNodes(): Promise<Node[]>;
+    onAgentsEvent(handler: (event: AgentEvent) => void): () => void;
+    getAgents(): Promise<Agent[]>;
     getSessions(): Promise<SessionInfo[]>;
-    getSnapshot(nodeId: string): Promise<Uint8Array | undefined>;
+    getSnapshot(agentId: string): Promise<Uint8Array | undefined>;
     openSession(
         params: SessionParams,
         output: VideoOutputProvider,
@@ -156,7 +156,7 @@ interface GatewayClientApi {
 }
 
 class GatewayRuntime implements GatewayClientApi {
-    private readonly nodeHandlers = new Set<(event: NodeEvent) => void>();
+    private readonly agentHandlers = new Set<(event: AgentEvent) => void>();
     private gateway?: Gateway;
     private service?: Nictus;
     private transport?: WebSocketGatewayTransport;
@@ -166,31 +166,31 @@ class GatewayRuntime implements GatewayClientApi {
     private generation = 0;
     private closed = false;
 
-    public onNodesEvent(handler: (event: NodeEvent) => void): () => void {
-        this.nodeHandlers.add(handler);
+    public onAgentsEvent(handler: (event: AgentEvent) => void): () => void {
+        this.agentHandlers.add(handler);
 
         if (this.gateway) {
             void this.gateway
-                .getNodes()
-                .then((nodes) => handler({ kind: "nodeList", value: { nodes } }))
+                .getAgents()
+                .then((agents) => handler({ kind: "agentList", value: { agents } }))
                 .catch(() => this.scheduleReconnect());
         } else {
             void this.ensureGateway().catch(() => this.scheduleReconnect());
         }
 
-        return () => this.nodeHandlers.delete(handler);
+        return () => this.agentHandlers.delete(handler);
     }
 
-    public async getNodes(): Promise<Node[]> {
-        return (await this.ensureGateway()).getNodes();
+    public async getAgents(): Promise<Agent[]> {
+        return (await this.ensureGateway()).getAgents();
     }
 
     public async getSessions(): Promise<SessionInfo[]> {
         return (await this.ensureGateway()).getSessions();
     }
 
-    public async getSnapshot(nodeId: string): Promise<Uint8Array | undefined> {
-        return (await this.ensureGateway()).getSnapshot(nodeId);
+    public async getSnapshot(agentId: string): Promise<Uint8Array | undefined> {
+        return (await this.ensureGateway()).getSnapshot(agentId);
     }
 
     public async openSession(
@@ -228,7 +228,7 @@ class GatewayRuntime implements GatewayClientApi {
         this.gateway?.dispose();
         this.service = undefined;
         this.gateway = undefined;
-        this.nodeHandlers.clear();
+        this.agentHandlers.clear();
     }
 
     private ensureGateway(): Promise<Gateway> {
@@ -239,9 +239,9 @@ class GatewayRuntime implements GatewayClientApi {
         this.connecting ??= (async () => {
             const generation = this.generation;
             const transport = new WebSocketGatewayTransport(
-                `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/client/stream`,
+                `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/console/stream`,
                 (event) => {
-                    for (const handler of this.nodeHandlers) {
+                    for (const handler of this.agentHandlers) {
                         handler(event);
                     }
                 },
@@ -291,7 +291,7 @@ class GatewayRuntime implements GatewayClientApi {
     }
 
     private scheduleReconnect(): void {
-        if (this.closed || this.reconnectTimer !== undefined || this.nodeHandlers.size === 0) {
+        if (this.closed || this.reconnectTimer !== undefined || this.agentHandlers.size === 0) {
             return;
         }
 
