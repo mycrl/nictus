@@ -24,8 +24,8 @@ use windows::{
         Foundation::HMODULE,
         Graphics::{
             Direct3D::{
-                D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_11_0,
-                D3D_FEATURE_LEVEL_11_1,
+                D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL,
+                D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
             },
             Direct3D11::{
                 D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ,
@@ -39,7 +39,7 @@ use windows::{
                     DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12,
                     DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
                 },
-                IDXGIDevice,
+                CreateDXGIFactory1, IDXGIAdapter, IDXGIAdapter1, IDXGIDevice, IDXGIFactory1,
             },
         },
     },
@@ -78,6 +78,29 @@ pub enum GraphicsError {
     /// Texture-slot dimensions, format, or count are invalid.
     #[error("invalid texture-slot configuration")]
     InvalidTextureSlotConfiguration,
+
+    /// No DXGI adapter with the requested LUID is available to the process.
+    #[error("the requested DXGI adapter was not found")]
+    AdapterNotFound,
+}
+
+/// A stable identifier for one physical or software DXGI adapter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdapterLuid {
+    /// Low 32 bits of the adapter LUID.
+    pub low_part: u32,
+    /// Signed high 32 bits of the adapter LUID.
+    pub high_part: i32,
+}
+
+impl AdapterLuid {
+    /// Creates an adapter identifier from the two LUID components.
+    pub const fn new(low_part: u32, high_part: i32) -> Self {
+        Self {
+            low_part,
+            high_part,
+        }
+    }
 }
 
 /// The single D3D11 device shared by capture, conversion, and encoding.
@@ -100,13 +123,53 @@ impl Graphics {
     /// # Ok::<(), nictus_core::hal::GraphicsError>(())
     /// ```
     pub fn new() -> Result<Self, GraphicsError> {
+        Self::create(None)
+    }
+
+    /// Creates a hardware D3D11 device on one specific DXGI adapter.
+    ///
+    /// Engine integrations use this constructor so shared engine textures and
+    /// Nictus conversion and encoding resources belong to the same GPU.
+    pub fn new_for_adapter(adapter_luid: AdapterLuid) -> Result<Self, GraphicsError> {
+        let factory = unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }?;
+        let mut index = 0;
+
+        loop {
+            let adapter = match unsafe { factory.EnumAdapters1(index) } {
+                Ok(adapter) => adapter,
+                Err(_) => {
+                    return Err(GraphicsError::AdapterNotFound);
+                }
+            };
+            
+            let description = unsafe { adapter.GetDesc1() }?;
+            if description.AdapterLuid.LowPart == adapter_luid.low_part
+                && description.AdapterLuid.HighPart == adapter_luid.high_part
+            {
+                return Self::create(Some(adapter));
+            }
+
+            index += 1;
+        }
+    }
+
+    fn create(adapter: Option<IDXGIAdapter1>) -> Result<Self, GraphicsError> {
         let (device, context) = unsafe {
             let (mut device, mut context, mut feature_level) =
                 (None, None, D3D_FEATURE_LEVEL::default());
+            let driver_type = if adapter.is_some() {
+                D3D_DRIVER_TYPE_UNKNOWN
+            } else {
+                D3D_DRIVER_TYPE_HARDWARE
+            };
 
             D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
+                adapter
+                    .as_ref()
+                    .map(IDXGIAdapter1::cast::<IDXGIAdapter>)
+                    .transpose()?
+                    .as_ref(),
+                driver_type,
                 HMODULE::default(),
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
                 Some(&[D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0]),

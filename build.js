@@ -31,7 +31,7 @@ const webRtcProfile = "Release";
 const distRoot = path.join(root, "dist");
 const appsDir = path.join(root, "apps");
 const consoleDir = path.join(appsDir, "console");
-const coreCxxDir = path.join(root, "core", "cxx");
+const coreCxxDir = path.join(root, "core", "sender", "cxx");
 const streamerCxxDir = path.join(coreCxxDir, "streamer");
 const streamerBuildDir = path.join(streamerCxxDir, "build");
 const thirdPartyDir = path.join(root, "third_party");
@@ -71,10 +71,13 @@ const FFMPEG_URL =
 if (
     command !== "setup" &&
     command !== "build" &&
+    command !== "core-packages" &&
     command !== "gateway" &&
     command !== "gateway-packages"
 ) {
-    fail(`unknown command "${command}"; expected setup, build, gateway, or gateway-packages`);
+    fail(
+        `unknown command "${command}"; expected setup, build, core-packages, gateway, or gateway-packages`,
+    );
 }
 
 if (clean) {
@@ -85,6 +88,8 @@ if (command === "setup") {
     await setup();
 } else if (command === "build") {
     await build();
+} else if (command === "core-packages") {
+    await phase("Native core packages", buildCorePackages);
 } else if (command === "gateway-packages") {
     await phase("Native gateway packages", buildGatewayPackages);
 } else {
@@ -118,8 +123,8 @@ async function build() {
     }
 
     if (!skipRust) {
-        await phase("Rust agent and broker", async () => {
-            const packages = ["-p", "nictus-gateway", "-p", "nictus-broker"];
+        await phase("Rust media and control services", async () => {
+            const packages = ["-p", "nictus-gateway", "-p", "nictus-broker", "-p", "nictus-core"];
             if (buildHost) {
                 packages.push("-p", "nictus-agent");
             }
@@ -131,6 +136,9 @@ async function build() {
     }
 
     await phase("Stage gateway engine packages", stageGatewayPackages);
+    if (!skipRust) {
+        await phase("Stage core engine packages", stageCorePackages);
+    }
 
     await phase("Stage distribution", () => stageDistribution(buildHost));
     console.log(`\nArtifacts: ${distRoot}`);
@@ -153,6 +161,16 @@ async function buildGatewayPackages() {
     );
     await stageGatewayPackages();
     await stageGatewayPlugins();
+}
+
+async function buildCorePackages() {
+    run(
+        cargoExecutable(),
+        ["build", "--profile", cargoProfile, "-p", "nictus-core"],
+        { env: rustEnvironment() },
+    );
+    await stageCorePackages();
+    await stageCorePlugins();
 }
 
 async function setupStreamerDependencies() {
@@ -589,6 +607,8 @@ async function stageDistribution(hasAgent) {
     const consoleOutput = path.join(distRoot, "console");
     const unrealOutput = path.join(distRoot, "plugins", "unreal", "NictusGateway");
     const unityOutput = path.join(distRoot, "plugins", "unity", "com.nictus.gateway");
+    const unrealCoreOutput = path.join(distRoot, "plugins", "unreal", "NictusCore");
+    const unityCoreOutput = path.join(distRoot, "plugins", "unity", "com.nictus.core");
     const libraryOutput = path.join(distRoot, "lib");
     const outputs = [brokerOutput, consoleOutput, libraryOutput];
     if (hasAgent) {
@@ -632,6 +652,7 @@ async function stageDistribution(hasAgent) {
         recursive: true,
     });
     await stageGatewayPlugins();
+    await stageCorePlugins();
 
     await copyFile(path.join(root, "LICENSE"), path.join(distRoot, "LICENSE"));
     const licenseOutput = await stageThirdPartyLicenses();
@@ -646,6 +667,8 @@ async function stageDistribution(hasAgent) {
         console: relativePath(consoleOutput),
         unreal: relativePath(unrealOutput),
         unity: relativePath(unityOutput),
+        unrealCore: relativePath(unrealCoreOutput),
+        unityCore: relativePath(unityCoreOutput),
         libraries: relativePath(libraryOutput),
         licenses: relativePath(licenseOutput),
         runtimes: Array.from(runtimeFiles.keys()).sort(),
@@ -670,6 +693,26 @@ async function stageGatewayPlugins() {
         recursive: true,
     });
     await cp(path.join(root, "gateway", "bindings", "unity"), unityOutput, {
+        recursive: true,
+    });
+}
+
+async function stageCorePlugins() {
+    const unrealOutput = path.join(distRoot, "plugins", "unreal", "NictusCore");
+    const unityOutput = path.join(distRoot, "plugins", "unity", "com.nictus.core");
+
+    await Promise.all([
+        rm(unrealOutput, { recursive: true, force: true }),
+        rm(unityOutput, { recursive: true, force: true }),
+    ]);
+    await Promise.all([
+        mkdir(unrealOutput, { recursive: true }),
+        mkdir(unityOutput, { recursive: true }),
+    ]);
+    await cp(path.join(root, "core", "sender", "bindings", "unreal"), unrealOutput, {
+        recursive: true,
+    });
+    await cp(path.join(root, "core", "sender", "bindings", "unity"), unityOutput, {
         recursive: true,
     });
 }
@@ -739,6 +782,174 @@ async function stageGatewayPackages() {
     await copyFile(runtime, path.join(unityRuntime, "nictus-gateway.dll"));
     await copyFile(path.join(root, "LICENSE"), path.join(bindingsRoot, "unreal", "LICENSE"));
     await copyFile(path.join(root, "LICENSE"), path.join(bindingsRoot, "unity", "LICENSE"));
+}
+
+async function stageCorePackages() {
+    const cargoOutput = path.join(root, "target", cargoProfile);
+    const bindingsRoot = path.join(root, "core", "sender", "bindings");
+    const header = path.join(bindingsRoot, "include", "nictus", "core.h");
+    const sharedRingHeader = path.join(
+        bindingsRoot,
+        "include",
+        "nictus",
+        "d3d12-shared-ring.h",
+    );
+    const runtime = path.join(cargoOutput, "nictus_core.dll");
+    const library = path.join(cargoOutput, "nictus-core.lib");
+    const definition = path.join(cargoOutput, "nictus-core.def");
+    const unrealThirdParty = path.join(
+        bindingsRoot,
+        "unreal",
+        "ThirdParty",
+        "Nictus",
+    );
+    const unrealInclude = path.join(unrealThirdParty, "Include", "nictus");
+    const unrealLibrary = path.join(unrealThirdParty, "Lib", "Win64");
+    const unrealRuntime = path.join(unrealThirdParty, "Bin", "Win64");
+    const unityRuntime = path.join(bindingsRoot, "unity", "Plugins", "x86_64");
+
+    await Promise.all([
+        mkdir(unrealInclude, { recursive: true }),
+        mkdir(unrealLibrary, { recursive: true }),
+        mkdir(unrealRuntime, { recursive: true }),
+        mkdir(unityRuntime, { recursive: true }),
+    ]);
+
+    const headerText = await readFile(header, "utf8");
+    const exports = Array.from(
+        new Set(
+            Array.from(
+                headerText.matchAll(/\bnictus_core_[a-z0-9_]+(?=\s*\()/g),
+                (match) => match[0],
+            ),
+        ),
+    );
+    if (exports.length === 0) {
+        throw new Error("core header contains no exported functions");
+    }
+
+    await writeFile(
+        definition,
+        [`LIBRARY nictus-core.dll`, "EXPORTS", ...exports.map((name) => `    ${name}`), ""].join(
+            "\n",
+        ),
+    );
+    const dlltool = await findExecutable("llvm-dlltool.exe", ["--help"]);
+    if (!dlltool) {
+        throw new Error("llvm-dlltool.exe is required to create nictus-core.lib");
+    }
+    run(dlltool, [
+        "-m",
+        "i386:x86-64",
+        "-D",
+        "nictus-core.dll",
+        "-d",
+        definition,
+        "-l",
+        library,
+    ]);
+
+    await Promise.all([
+        copyFile(header, path.join(unrealInclude, "core.h")),
+        copyFile(sharedRingHeader, path.join(unrealInclude, "d3d12-shared-ring.h")),
+        copyFile(library, path.join(unrealLibrary, "nictus-core.lib")),
+        copyFile(runtime, path.join(unrealRuntime, "nictus-core.dll")),
+        copyFile(runtime, path.join(unityRuntime, "nictus-core.dll")),
+    ]);
+
+    const runtimeFiles = await collectRuntimeFiles([path.join(ffmpegDir, "bin")]);
+    for (const [name, source] of runtimeFiles) {
+        await Promise.all([
+            rm(path.join(unrealRuntime, name), { force: true }),
+            rm(path.join(unityRuntime, name), { force: true }),
+        ]);
+        await copyFile(source, path.join(unrealRuntime, name));
+        await copyFile(source, path.join(unityRuntime, name));
+    }
+
+    await buildUnityCoreShim(path.join(unityRuntime, "nictus-core-unity.dll"));
+    await copyFile(path.join(root, "LICENSE"), path.join(bindingsRoot, "unreal", "LICENSE"));
+    await copyFile(path.join(root, "LICENSE"), path.join(bindingsRoot, "unity", "LICENSE"));
+}
+
+async function buildUnityCoreShim(output) {
+    if (process.platform !== "win32") {
+        throw new Error("the Unity D3D12 core shim can only be built on Windows");
+    }
+
+    const clangCl =
+        findFirstExisting([
+            process.env.CLANG_CL,
+            path.join(
+                process.env.ProgramFiles ?? "C:\\Program Files",
+                "LLVM",
+                "bin",
+                "clang-cl.exe",
+            ),
+            "D:\\Program Files\\LLVM\\bin\\clang-cl.exe",
+        ]) ?? findExecutablePath("clang-cl.exe");
+    if (!clangCl) {
+        throw new Error("clang-cl.exe is required to build nictus-core-unity.dll");
+    }
+
+    const devCommand = await findVisualStudioDevCommand();
+    if (!devCommand) {
+        throw new Error("Visual Studio Developer Command Prompt was not found");
+    }
+
+    const pluginSource = path.join(
+        root,
+        "core",
+        "sender",
+        "bindings",
+        "unity",
+        "Native",
+        "Plugin.cpp",
+    );
+    const include = path.join(root, "core", "sender", "bindings", "include");
+    const script = path.join(root, "target", cargoProfile, "build-unity-core.cmd");
+    await writeFile(
+        script,
+        [
+            "@echo off",
+            `call "${devCommand}" -arch=x64 -host_arch=x64 >nul || exit /b 1`,
+            `"${clangCl}" /nologo /std:c++20 /EHsc /O2 /LD /DNDEBUG /I"${include}" "${pluginSource}" d3d12.lib /Fe:"${output}"`,
+            "",
+        ].join("\r\n"),
+    );
+
+    run("cmd.exe", ["/d", "/c", script]);
+}
+
+async function findVisualStudioDevCommand() {
+    const roots = [
+        path.join(
+            process.env.ProgramFiles ?? "C:\\Program Files",
+            "Microsoft Visual Studio",
+        ),
+        path.join(
+            process.env.ProgramFilesX86 ?? "C:\\Program Files (x86)",
+            "Microsoft Visual Studio",
+        ),
+    ];
+    const script = roots
+        .filter((directory) => existsSyncNative(directory))
+        .map(
+            (directory) =>
+                `Get-ChildItem -LiteralPath '${directory.replaceAll("'", "''")}' -Recurse -Filter VsDevCmd.bat -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName`,
+        )
+        .join("\n");
+    if (!script) {
+        return undefined;
+    }
+
+    const result = spawnSync(
+        powershellExecutable(),
+        ["-NoProfile", "-NonInteractive", "-Command", script],
+        { encoding: "utf8" },
+    );
+
+    return result.status === 0 ? result.stdout.trim().split(/\r?\n/).find(Boolean) : undefined;
 }
 
 async function collectRuntimeFiles(directories) {

@@ -419,7 +419,7 @@ impl VideoCodecCatalog {
     /// ```no_run
     /// use std::sync::Arc;
     ///
-    /// use nictus_core::{codec::catalog::VideoCodecCatalog, hal::Graphics};
+    /// use nictus_core::{adapter::VideoCodecCatalog, hal::Graphics};
     ///
     /// fn list_available(graphics: &Arc<Graphics>) {
     ///     for codec in VideoCodecCatalog::available(graphics) {
@@ -454,7 +454,8 @@ impl VideoCodecCatalog {
     /// use std::sync::Arc;
     ///
     /// use nictus_core::{
-    ///     codec::{catalog::VideoCodecCatalog, VideoCodecId},
+    ///     adapter::VideoCodecCatalog,
+    ///     codec::VideoCodecId,
     ///     hal::Graphics,
     /// };
     ///
@@ -474,7 +475,7 @@ impl VideoCodecCatalog {
     /// install a concrete decoder implementation yet.
     ///
     /// ```no_run
-    /// use nictus_core::codec::{catalog::VideoCodecCatalog, VideoCodecId};
+    /// use nictus_core::{adapter::VideoCodecCatalog, codec::VideoCodecId};
     ///
     /// let decoders = VideoCodecCatalog::decoder_implementations(VideoCodecId::AV1);
     /// assert!(decoders.is_empty());
@@ -488,7 +489,7 @@ impl VideoCodecCatalog {
     /// ```no_run
     /// use std::sync::Arc;
     ///
-    /// use nictus_core::{codec::catalog::VideoCodecCatalog, hal::Graphics};
+    /// use nictus_core::{adapter::VideoCodecCatalog, hal::Graphics};
     ///
     /// fn preferred_codec(graphics: &Arc<Graphics>) {
     ///     println!("{:?}", VideoCodecCatalog::default_encoder(graphics));
@@ -506,7 +507,7 @@ impl VideoCodecCatalog {
     /// Returns the first codec with a decoder available.
     ///
     /// ```no_run
-    /// use nictus_core::codec::catalog::VideoCodecCatalog;
+    /// use nictus_core::adapter::VideoCodecCatalog;
     ///
     /// assert!(VideoCodecCatalog::default_decoder().is_none());
     /// ```

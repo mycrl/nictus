@@ -160,6 +160,7 @@ impl AgentObserver {
             .as_ref()
             .map(|message| message.replace('\0', "\\0"))
             .and_then(|message| CString::new(message).ok());
+
         let event = NictusGatewayEvent {
             kind: event.kind,
             status: event.status,
@@ -724,6 +725,7 @@ async fn complete_request(
 
     let mut event =
         QueuedEvent::request(NictusGatewayEventKind::RequestCompleted, status, request.id);
+
     event.data = data;
     event.message = message;
 
@@ -791,6 +793,7 @@ impl NictusGatewayAgent {
             Ok(runtime) => runtime,
             Err(_) => return NictusGatewayStatus::InternalError,
         };
+
         let (commands, command_receiver) = unbounded_channel();
         let (input, input_receiver) = channel(TRANSPORT_QUEUE_CAPACITY);
         let context = AgentRuntimeContext {
@@ -803,6 +806,7 @@ impl NictusGatewayAgent {
             serve_active: self.serve_active.clone(),
             serve_request: self.serve_request.clone(),
         };
+
         let callback_thread = {
             let queue = self.shared.queue.clone();
             let observer = self.observer.clone();
@@ -819,10 +823,12 @@ impl NictusGatewayAgent {
                     }
                 })
         };
+
         let callback_thread = match callback_thread {
             Ok(callback_thread) => callback_thread,
             Err(_) => return NictusGatewayStatus::InternalError,
         };
+
         let observer = self.observer.clone();
         let worker = thread::Builder::new()
             .name("nictus-gateway-agent".to_owned())
@@ -835,6 +841,7 @@ impl NictusGatewayAgent {
                     observer,
                 );
             });
+
         let worker = match worker {
             Ok(worker) => worker,
             Err(_) => {
@@ -983,6 +990,7 @@ fn close_agent_sessions(handle: &NictusGatewayAgent, status: NictusGatewayStatus
             status,
             session.request_id,
         );
+
         event.session_id = session_id;
         handle.shared.queue.push_app_force(event);
     }
@@ -1007,6 +1015,7 @@ fn run_agent_worker(
                 return;
             }
         };
+
         context.connection = Some(connection.clone());
         let agent_sessions = Arc::new(AgentSessions {
             shared: context.shared.clone(),
@@ -1014,6 +1023,7 @@ fn run_agent_worker(
             serve_active: context.serve_active.clone(),
             serve_request: context.serve_request.clone(),
         });
+
         let mut agent_task = tokio::spawn(serve_agent_sessions(connection.clone(), agent_sessions));
         let closed = connection.closed();
         tokio::pin!(closed);
@@ -1097,6 +1107,7 @@ fn spawn_agent_register(
 
             return;
         };
+
         let result = tokio::select! {
             _ = &mut request.cancel => {
                 context.register_in_flight.store(false, Ordering::Release);
@@ -1156,6 +1167,7 @@ fn spawn_agent_heartbeat(context: AgentRuntimeContext, mut request: RequestTask)
 
             return;
         };
+
         let result = tokio::select! {
             _ = &mut request.cancel => {
                 complete_request(
@@ -1209,6 +1221,7 @@ fn spawn_agent_snapshot(context: AgentRuntimeContext, mut request: RequestTask, 
 
             return;
         };
+
         let result = tokio::select! {
             _ = &mut request.cancel => {
                 complete_request(
@@ -1271,6 +1284,7 @@ fn spawn_agent_serve(context: AgentRuntimeContext, mut request: RequestTask) {
             let mut sessions = context.sessions.lock();
             sessions.drain().collect::<Vec<_>>()
         };
+
         for (session_id, session) in sessions {
             if let Some(close) = session.close.lock().take() {
                 let _ = close.send(());
@@ -1338,6 +1352,7 @@ impl SessionHandler for AgentSessions {
                 NictusGatewayStatus::Ok,
                 request_id,
             );
+
             opened.session_id = session_id;
             opened = opened.with_json(&session);
             shared.queue.push_app(opened).await;
@@ -1381,6 +1396,7 @@ async fn run_agent_session(
                             NictusGatewayStatus::Ok,
                             request_id,
                         );
+
                         event.session_id = session_id;
                         event = event.with_json(&signal);
                         shared.queue.push_app(event).await;
@@ -1396,6 +1412,7 @@ async fn run_agent_session(
     if terminal.finish() {
         let mut event =
             QueuedEvent::request(NictusGatewayEventKind::SessionClosed, status, request_id);
+
         event.session_id = session_id;
         shared.queue.push_app(event).await;
     }
@@ -1411,14 +1428,17 @@ pub unsafe extern "C" fn nictus_gateway_agent_create(
     let Some(out_agent) = (unsafe { out_agent.as_mut() }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     *out_agent = ptr::null_mut();
 
     let Ok((capacity, _)) = (unsafe { read_options(options) }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     let Ok(observer) = (unsafe { read_observer(observer) }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     let agent = Box::new(NictusGatewayAgent {
         shared: Arc::new(Shared::new(capacity)),
         sessions: Arc::new(Mutex::new(HashMap::new())),
@@ -1431,6 +1451,7 @@ pub unsafe extern "C" fn nictus_gateway_agent_create(
         serve_active: Arc::new(AtomicBool::new(false)),
         serve_request: Arc::new(AtomicU64::new(0)),
     });
+
     *out_agent = Box::into_raw(agent);
 
     NictusGatewayStatus::Ok
@@ -1469,6 +1490,7 @@ pub unsafe extern "C" fn nictus_gateway_agent_receive(
     let Some(agent) = (unsafe { agent.as_ref() }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     let Ok(data) = (unsafe { read_required_bytes(data, data_size, true) }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
@@ -1523,6 +1545,7 @@ pub unsafe extern "C" fn nictus_gateway_agent_cancel_request(
     let Some(agent) = (unsafe { agent.as_ref() }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     let Some(request) = agent.shared.requests.lock().get(&request_id).cloned() else {
         return NictusGatewayStatus::InvalidState;
     };
@@ -1545,6 +1568,7 @@ pub unsafe extern "C" fn nictus_gateway_agent_register(
     let Some(out_request_id) = (unsafe { out_request_id.as_mut() }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     *out_request_id = 0;
     let Some(agent) = (unsafe { agent.as_ref() }) else {
         return NictusGatewayStatus::InvalidArgument;
@@ -1571,6 +1595,7 @@ pub unsafe extern "C" fn nictus_gateway_agent_register(
 
         Ok::<_, NictusGatewayStatus>((name, capabilities))
     })();
+
     let (name, capabilities) = match result {
         Ok(result) => result,
         Err(status) => {
@@ -1578,6 +1603,7 @@ pub unsafe extern "C" fn nictus_gateway_agent_register(
             return status;
         }
     };
+
     let request = match agent.shared.request(RequestKind::OneShot) {
         Ok(request) => request,
         Err(status) => {
@@ -1585,6 +1611,7 @@ pub unsafe extern "C" fn nictus_gateway_agent_register(
             return status;
         }
     };
+
     let request_id = request.id;
     let status = agent_send(
         agent,
@@ -1648,8 +1675,8 @@ pub unsafe extern "C" fn nictus_gateway_agent_upload_snapshot(
     let Ok(jpeg) = (unsafe { read_required_bytes(jpeg, jpeg_size, false) }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
-    let jpeg = jpeg.to_vec();
 
+    let jpeg = jpeg.to_vec();
     submit_agent(agent, out_request_id, RequestKind::OneShot, |request| {
         AgentCommand {
             operation: AgentOperation::UploadSnapshot { request, jpeg },
@@ -1666,6 +1693,7 @@ pub unsafe extern "C" fn nictus_gateway_agent_serve_sessions(
     let Some(out_request_id) = (unsafe { out_request_id.as_mut() }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     *out_request_id = 0;
     let Some(agent_ref) = (unsafe { agent.as_ref() }) else {
         return NictusGatewayStatus::InvalidArgument;
@@ -1679,6 +1707,7 @@ pub unsafe extern "C" fn nictus_gateway_agent_serve_sessions(
         Ok(request) => request,
         Err(status) => return status,
     };
+
     let request_id = request.id;
     agent_ref.serve_request.store(request_id, Ordering::Release);
 
@@ -1724,14 +1753,17 @@ where
     let Some(out_request_id) = (unsafe { out_request_id.as_mut() }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     *out_request_id = 0;
     let Some(agent) = (unsafe { agent.as_ref() }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     let request = match agent.shared.request(kind) {
         Ok(request) => request,
         Err(status) => return status,
     };
+
     let request_id = request.id;
     let status = agent_send(agent, command(request));
 
@@ -1756,12 +1788,15 @@ pub unsafe extern "C" fn nictus_gateway_agent_session_send(
     let Some(agent) = (unsafe { agent.as_ref() }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     let Ok(signal) = (unsafe { read_required_bytes(signal_json, signal_json_size, false) }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     let Ok(signal) = parse_json::<Signal>(signal) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     let output = {
         let sessions = agent.sessions.lock();
         let Some(session) = sessions.get(&session_id) else {
@@ -1786,12 +1821,13 @@ pub unsafe extern "C" fn nictus_gateway_agent_session_close(
     let Some(agent) = (unsafe { agent.as_ref() }) else {
         return NictusGatewayStatus::InvalidArgument;
     };
+
     let sessions = agent.sessions.lock();
     let Some(session) = sessions.get(&session_id) else {
         return NictusGatewayStatus::InvalidState;
     };
-    let close = session.close.lock().take();
 
+    let close = session.close.lock().take();
     match close {
         Some(close) => {
             let _ = close.send(());

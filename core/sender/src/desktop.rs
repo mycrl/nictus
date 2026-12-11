@@ -40,10 +40,8 @@ use crate::{
         MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionMedia,
         MediaSessionSignaling, SessionInfo, Signal, VideoSettings,
     },
-    streamer::channel::{RTCDataChannel, Sink, SinkListener},
 };
 
-const INPUT_CHANNEL: &str = "input";
 const INPUT_QUEUE: usize = 256;
 
 /// Failure from desktop capture, input, or the underlying media session.
@@ -217,15 +215,9 @@ impl DesktopMediaSession {
             .map(|input| Arc::new(Mutex::new(input)));
 
         if let Some(input) = &input {
-            let input = input.clone();
+            let input = input.lock().dispatcher();
 
-            media.set_data_channel_handler(move |channel: RTCDataChannel| {
-                if channel.label() != INPUT_CHANNEL {
-                    return;
-                }
-
-                input.lock().register(channel);
-            });
+            media.set_input_handler(move |message| input.send(message));
         }
 
         let capture = DesktopCaptureController::new(DesktopCaptureStartup {
@@ -368,15 +360,14 @@ impl Drop for DesktopCaptureController {
 }
 
 struct DesktopInputChannels {
-    sender: SyncSender<Vec<u8>>,
+    sender: SyncSender<InputMessage>,
     stop: Arc<AtomicBool>,
-    active: Vec<(RTCDataChannel, SinkListener)>,
 }
 
 impl DesktopInputChannels {
     fn new(monitor: &MonitorInfo) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
-        let (sender, receiver) = sync_channel::<Vec<u8>>(INPUT_QUEUE);
+        let (sender, receiver) = sync_channel::<InputMessage>(INPUT_QUEUE);
         let worker_stop = stop.clone();
         let bounds = InputBounds::new(monitor.left, monitor.top, monitor.width, monitor.height);
         let mut input = Input::new(bounds)?;
@@ -385,47 +376,29 @@ impl DesktopInputChannels {
             .name("nictus-input".to_owned())
             .spawn(move || {
                 while !worker_stop.load(Ordering::Acquire) {
-                    let Ok(bytes) = receiver.recv_timeout(Duration::from_millis(100)) else {
+                    let Ok(message) = receiver.recv_timeout(Duration::from_millis(100)) else {
                         continue;
                     };
 
-                    match InputMessage::from_msgpack(&bytes) {
-                        Ok(message) => {
-                            if let Err(error) = input.send(&message) {
-                                tracing::warn!(%error, "failed to inject browser input");
-
-                                continue;
-                            }
-                        }
-                        Err(error) => {
-                            tracing::warn!(%error, "invalid browser input message");
-
-                            continue;
-                        }
+                    if let Err(error) = input.send(&message) {
+                        tracing::warn!(%error, "failed to inject browser input");
                     }
                 }
             })
             .map_err(DesktopMediaSessionError::InputWorker)?;
 
-        Ok(Self {
-            sender,
-            stop,
-            active: Vec::new(),
-        })
+        Ok(Self { sender, stop })
     }
 
-    fn register(&mut self, channel: RTCDataChannel) {
-        let listener = channel.register_sink(DesktopInputSink {
+    fn dispatcher(&self) -> DesktopInputDispatcher {
+        DesktopInputDispatcher {
             sender: self.sender.clone(),
             stop: self.stop.clone(),
-        });
-
-        self.active.push((channel, listener));
+        }
     }
 
     fn stop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        self.active.clear();
     }
 }
 
@@ -435,25 +408,22 @@ impl Drop for DesktopInputChannels {
     }
 }
 
-struct DesktopInputSink {
-    sender: SyncSender<Vec<u8>>,
+struct DesktopInputDispatcher {
+    sender: SyncSender<InputMessage>,
     stop: Arc<AtomicBool>,
 }
 
-impl Sink for DesktopInputSink {
-    fn sink(&self, bytes: &[u8]) -> bool {
-        match self.sender.try_send(bytes.to_vec()) {
-            Ok(()) => true,
-            Err(TrySendError::Full(_)) => false,
+impl DesktopInputDispatcher {
+    fn send(&self, message: InputMessage) {
+        match self.sender.try_send(message) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                tracing::warn!(target: "input", "dropping remote input because the queue is full");
+            }
             Err(TrySendError::Disconnected(_)) => {
                 self.stop.store(true, Ordering::Release);
-                false
             }
         }
-    }
-
-    fn close(&self) {
-        self.stop.store(true, Ordering::Release);
     }
 }
 

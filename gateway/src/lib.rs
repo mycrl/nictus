@@ -8,7 +8,7 @@
 //! Protocol buffer types are private implementation details. Public APIs use the
 //! Rust types in this module.
 
-mod exports;
+mod ffi;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent;
@@ -36,7 +36,7 @@ mod proto {
 pub use protorpc::async_trait;
 
 #[cfg(target_arch = "wasm32")]
-pub use exports::console::Gateway;
+pub use ffi::console::Gateway;
 
 #[cfg(not(target_arch = "wasm32"))]
 use futures_util::Stream;

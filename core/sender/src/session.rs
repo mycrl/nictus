@@ -22,9 +22,10 @@ use crate::{
     },
     cxx::streamer::PeerConnectionState,
     hal::{Graphics, GraphicsError},
+    input::InputMessage,
     streamer::{
         VideoResolution as StreamerVideoResolution, VideoSettings as StreamerVideoSettings,
-        channel::RTCDataChannel,
+        channel::{RTCDataChannel, Sink, SinkListener},
         codec::{IVideoEncoderFactory, RTCVideoCodecFactories},
         connection::{
             RTCBitrateSettings, RTCConfigurationBuilder, RTCError, RTCFieldTrial, RTCFieldTrials,
@@ -526,7 +527,32 @@ impl MediaSessionSignaling for NoopMediaSessionSignaling {
     fn on_signal(&self, _signal: Signal) {}
 }
 
-type DataChannelHandler = dyn Fn(RTCDataChannel) + Send + Sync;
+type InputHandler = dyn Fn(InputMessage) + Send + Sync;
+
+struct SessionInputSink {
+    handler: Arc<InputHandler>,
+}
+
+impl Sink for SessionInputSink {
+    fn sink(&self, bytes: &[u8]) -> bool {
+        let Ok(message) = InputMessage::from_msgpack(bytes) else {
+            tracing::warn!(target: "input", "discarding invalid remote input message");
+
+            return false;
+        };
+
+        (self.handler)(message);
+
+        true
+    }
+
+    fn close(&self) {}
+}
+
+struct SessionInputChannel {
+    _channel: RTCDataChannel,
+    _listener: SinkListener,
+}
 
 /// Cloneable handle for submitting media frames to one session.
 ///
@@ -621,7 +647,8 @@ pub struct MediaSession {
     session: SessionInfo,
     signaling: Arc<dyn MediaSessionSignaling>,
     media: MediaSessionMedia,
-    data_channel_handler: Arc<Mutex<Option<Arc<DataChannelHandler>>>>,
+    input_handler: Arc<Mutex<Option<Arc<InputHandler>>>>,
+    graphics: Arc<Graphics>,
     peer: RTCPeerConnection,
     remote_description: bool,
     pending_candidates: Vec<IceCandidate>,
@@ -659,6 +686,19 @@ impl MediaSession {
         self.media.clone()
     }
 
+    /// Returns the graphics device used by this session's encoders.
+    ///
+    /// ```no_run
+    /// use nictus_core::session::MediaSession;
+    ///
+    /// fn inspect(session: &MediaSession) {
+    ///     let _device = session.graphics().device();
+    /// }
+    /// ```
+    pub fn graphics(&self) -> &Arc<Graphics> {
+        &self.graphics
+    }
+
     /// Submits one video frame directly through this session.
     ///
     /// ```no_run
@@ -689,11 +729,25 @@ impl MediaSession {
         self.signaling.clone()
     }
 
-    pub(crate) fn set_data_channel_handler<F>(&self, handler: F)
+    /// Installs the handler that receives remote keyboard and mouse input.
+    ///
+    /// The handler runs on a WebRTC worker thread and must return quickly.
+    ///
+    /// ```no_run
+    /// use nictus_core::{input::InputMessage, session::MediaSession};
+    ///
+    /// fn install(session: &MediaSession) {
+    ///     session.set_input_handler(|message: InputMessage| {
+    ///         // Copy or enqueue the event for the application's input system.
+    ///         drop(message);
+    ///     });
+    /// }
+    /// ```
+    pub fn set_input_handler<F>(&self, handler: F)
     where
-        F: Fn(RTCDataChannel) + Send + Sync + 'static,
+        F: Fn(InputMessage) + Send + Sync + 'static,
     {
-        *self.data_channel_handler.lock() = Some(Arc::new(handler));
+        *self.input_handler.lock() = Some(Arc::new(handler));
     }
 
     /// Starts negotiation when this SDK instance is the offerer.
@@ -808,7 +862,8 @@ impl Drop for MediaSession {
 struct MediaSessionObserver {
     signaling: Arc<dyn MediaSessionSignaling>,
     media_active: Arc<AtomicBool>,
-    data_channel_handler: Arc<Mutex<Option<Arc<DataChannelHandler>>>>,
+    input_handler: Arc<Mutex<Option<Arc<InputHandler>>>>,
+    input_channels: Arc<Mutex<Vec<SessionInputChannel>>>,
 }
 
 impl RTCPeerConnectionObserver for MediaSessionObserver {
@@ -826,9 +881,17 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
     }
 
     fn on_data_channel(&self, channel: RTCDataChannel) {
-        let handler = self.data_channel_handler.lock().clone();
+        if channel.label() != "input" {
+            return;
+        }
+
+        let handler = self.input_handler.lock().clone();
         if let Some(handler) = handler {
-            handler(channel);
+            let listener = channel.register_sink(SessionInputSink { handler });
+            self.input_channels.lock().push(SessionInputChannel {
+                _channel: channel,
+                _listener: listener,
+            });
         }
     }
 }
@@ -914,12 +977,14 @@ where
         media_active.clone(),
     );
 
-    let data_channel_handler = Arc::new(Mutex::new(None));
+    let input_handler = Arc::new(Mutex::new(None));
+    let input_channels = Arc::new(Mutex::new(Vec::new()));
 
     let observer = MediaSessionObserver {
         signaling: signaling.clone(),
         media_active,
-        data_channel_handler: data_channel_handler.clone(),
+        input_handler: input_handler.clone(),
+        input_channels: input_channels.clone(),
     };
 
     let mut rtc_configuration = RTCConfigurationBuilder::default()
@@ -991,7 +1056,8 @@ where
         session,
         signaling,
         media,
-        data_channel_handler,
+        input_handler,
+        graphics,
         peer,
         remote_description: false,
         pending_candidates: Vec::new(),

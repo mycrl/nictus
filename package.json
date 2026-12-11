@@ -5,6 +5,7 @@
     "scripts": {
         "setup": "node build.js setup",
         "build": "node build.js build",
+        "build:core-packages": "node build.js core-packages",
         "build:gateway": "node build.js gateway",
         "build:gateway-packages": "node build.js gateway-packages",
         "build:console": "yarn workspace @nictus/console build"

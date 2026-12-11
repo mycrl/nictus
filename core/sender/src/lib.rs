@@ -3,6 +3,9 @@
 //! The crate provides Windows capture, WebRTC media sessions, browser input,
 //! and the associated codec stack.
 
+#[doc(hidden)]
+pub mod ffi;
+
 pub mod adapter;
 pub mod capture;
 pub mod codec;
@@ -25,7 +28,7 @@ use crate::{
         DesktopMediaSession, DesktopMediaSessionConfig, Result as DesktopResult,
         select_hardware_encoder,
     },
-    hal::Graphics,
+    hal::{AdapterLuid, Graphics},
     session::{
         MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionSignaling,
         Result as MediaSessionResult, SessionInfo, create_media_session,
@@ -170,6 +173,27 @@ impl Nictus {
 
         Ok(Self {
             graphics: Arc::new(Graphics::new()?),
+        })
+    }
+
+    /// Creates the SDK on a specific DXGI adapter.
+    ///
+    /// Use this constructor when an engine owns the render device. Shared
+    /// textures can only be opened when the Nictus D3D11 device is created on
+    /// the same adapter as the engine resource.
+    ///
+    /// ```no_run
+    /// use nictus_core::{Nictus, hal::AdapterLuid};
+    ///
+    /// let adapter = AdapterLuid::new(0x1234_5678, 0x09ab_cdef);
+    /// let nictus = Nictus::new_for_adapter(adapter)?;
+    /// # Ok::<(), nictus_core::session::MediaSessionError>(())
+    /// ```
+    pub fn new_for_adapter(adapter_luid: AdapterLuid) -> MediaSessionResult<Self> {
+        check_initialized()?;
+
+        Ok(Self {
+            graphics: Arc::new(Graphics::new_for_adapter(adapter_luid)?),
         })
     }
 

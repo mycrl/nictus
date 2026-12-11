@@ -55,7 +55,7 @@ file(GLOB_RECURSE STREAMER_SOURCES CONFIGURE_DEPENDS
 add_library(nictus_streamer_ide STATIC EXCLUDE_FROM_ALL ${STREAMER_SOURCES})
 
 target_include_directories(nictus_streamer_ide PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/streamer"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/streamer"
     "${WEBRTC_SRC}"
     "${WEBRTC_SRC}/out/Release/gen"
     "${WEBRTC_SRC}/third_party/abseil-cpp"
@@ -138,7 +138,7 @@ file(GLOB_RECURSE CONVERT_SOURCES CONFIGURE_DEPENDS
 add_library(nictus_convert_ide STATIC EXCLUDE_FROM_ALL ${CONVERT_SOURCES})
 
 target_include_directories(nictus_convert_ide PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/cxx/convert"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/convert"
     "${FFMPEG_DIR}/include"
     "${LIBPLACEBO_DIR}/include")
 

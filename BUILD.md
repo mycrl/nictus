@@ -187,13 +187,29 @@ dist/
   plugins/
     unreal/NictusGateway/
     unity/com.nictus.gateway/
+    unreal/NictusCore/
+    unity/com.nictus.core/
   lib/
   manifest.json
 ```
 
 The Unreal and Unity packages are self-contained: native headers, import
-libraries, and Win64 runtime DLLs are staged into each package before the final
-distribution is assembled.
+libraries, Win64 runtime DLLs, and the Unity D3D12 shim are staged into each
+package before the final distribution is assembled.
+
+Build or refresh only the engine media packages:
+
+```powershell
+yarn build:core-packages
+node build.js core-packages
+```
+
+Build or refresh only the gateway engine packages:
+
+```powershell
+yarn build:gateway-packages
+node build.js gateway-packages
+```
 
 ## Common build options
 
