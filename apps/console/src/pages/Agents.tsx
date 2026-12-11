@@ -332,7 +332,8 @@ function AgentRow({ agent, snapshot, session, onConnect }: AgentRowProps) {
                         </span>
                         <span>
                             {t("agents.resolution")}:{" "}
-                            {agent.capabilities.resolutions.map(formatResolution).join(" / ") || "—"}
+                            {agent.capabilities.resolutions.map(formatResolution).join(" / ") ||
+                                "—"}
                         </span>
                         <span>
                             {t("agents.frameRate")}:{" "}
