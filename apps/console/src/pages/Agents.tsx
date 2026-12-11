@@ -10,6 +10,7 @@ import {
     type VideoResolution,
     type VideoSettings,
 } from "@nictus/gateway";
+import type { RenderBackend } from "@nictus/core";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { gatewayClient } from "../services/gateway";
 
@@ -141,10 +142,11 @@ export default function AgentsPage() {
         };
     }, []);
 
-    const connect = (agent: Agent, settings: VideoSettings) => {
+    const connect = (agent: Agent, settings: VideoSettings, renderBackend: RenderBackend) => {
         const request = new URLSearchParams({
             agent: agent.id,
             codec: settings.codec,
+            renderer: renderBackend,
             width: settings.resolution.width.toString(),
             height: settings.resolution.height.toString(),
             fps: settings.fps.toString(),
@@ -247,7 +249,7 @@ interface AgentRowProps {
     agent: Agent;
     snapshot?: string;
     session?: SessionInfo;
-    onConnect: (agent: Agent, settings: VideoSettings) => void;
+    onConnect: (agent: Agent, settings: VideoSettings, renderBackend: RenderBackend) => void;
 }
 
 function AgentRow({ agent, snapshot, session, onConnect }: AgentRowProps) {
@@ -256,6 +258,7 @@ function AgentRow({ agent, snapshot, session, onConnect }: AgentRowProps) {
     const [resolutionIndex, setResolutionIndex] = useState(0);
     const [fps, setFps] = useState(agent.capabilities.frameRates[0] ?? 0);
     const [bitrateKbps, setBitrateKbps] = useState(12000);
+    const [renderBackend, setRenderBackend] = useState<RenderBackend>("auto");
     const selectedCodec = agent.capabilities.codecs.includes(codec)
         ? codec
         : agent.capabilities.codecs[0];
@@ -280,12 +283,16 @@ function AgentRow({ agent, snapshot, session, onConnect }: AgentRowProps) {
             return;
         }
 
-        onConnect(agent, {
-            codec: selectedCodec,
-            resolution: selectedResolution,
-            fps: selectedFps,
-            bitrateKbps,
-        });
+        onConnect(
+            agent,
+            {
+                codec: selectedCodec,
+                resolution: selectedResolution,
+                fps: selectedFps,
+                bitrateKbps,
+            },
+            renderBackend,
+        );
     };
 
     return (
@@ -363,6 +370,18 @@ function AgentRow({ agent, snapshot, session, onConnect }: AgentRowProps) {
                                 {codecName(value)}
                             </option>
                         ))}
+                    </select>
+
+                    <select
+                        aria-label={t("agents.renderer")}
+                        className={`${fieldClass} w-32`}
+                        value={renderBackend}
+                        disabled={Boolean(session)}
+                        onChange={(event) => setRenderBackend(event.target.value as RenderBackend)}
+                    >
+                        <option value='auto'>{t("agents.renderer.auto")}</option>
+                        <option value='webgpu'>{t("agents.renderer.webgpu")}</option>
+                        <option value='video'>{t("agents.renderer.video")}</option>
                     </select>
 
                     <select

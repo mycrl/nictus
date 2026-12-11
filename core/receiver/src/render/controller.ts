@@ -1,4 +1,9 @@
-import type { MediaSessionOutput, VideoOutputProvider, FrameTextureProcessor } from "./provider";
+import type {
+    FrameTextureProcessor,
+    MediaSessionOutput,
+    RenderBackend,
+    VideoOutputProvider,
+} from "./provider";
 import { VideoOutputRenderer } from "./video";
 import { WebGpuUnavailableError, WebGpuVideoRenderer } from "./direct/renderer";
 
@@ -7,9 +12,11 @@ type PresentationRenderer = WebGpuVideoRenderer | VideoOutputRenderer;
 /**
  * Selects and owns the video presentation backend for one session.
  *
- * WebGPU is attempted first. Only capability and frame-processor
- * initialization failures select the native video fallback. Invalid elements
- * or other application contract errors fail session creation directly.
+ * The requested backend is resolved once during session creation. `auto`
+ * attempts WebGPU first and uses native video when the WebGPU stack is
+ * unavailable. Explicit `webgpu` and `video` selections never fall through to
+ * the other backend. Invalid elements or other application contract errors
+ * fail session creation directly.
  */
 export class MediaOutputController extends EventTarget {
     private readonly renderer: PresentationRenderer;
@@ -23,12 +30,31 @@ export class MediaOutputController extends EventTarget {
     }
 
     /**
-     * Creates the best available output for the current browser environment.
+     * Creates the requested output for the current browser environment.
      */
     public static async create(
         provideOutput: VideoOutputProvider,
+        renderBackend: RenderBackend = "auto",
         frameProcessor?: FrameTextureProcessor,
     ): Promise<MediaOutputController> {
+        if (renderBackend === "video") {
+            if (frameProcessor) {
+                throw new TypeError("frame processors require the WebGPU render backend");
+            }
+
+            return new MediaOutputController(
+                new VideoOutputRenderer(
+                    await MediaOutputController.createVideoElement(provideOutput),
+                ),
+            );
+        }
+
+        if (renderBackend === "webgpu") {
+            return new MediaOutputController(
+                await WebGpuVideoRenderer.create(provideOutput, frameProcessor),
+            );
+        }
+
         try {
             return new MediaOutputController(
                 await WebGpuVideoRenderer.create(provideOutput, frameProcessor),
@@ -39,12 +65,9 @@ export class MediaOutputController extends EventTarget {
             }
         }
 
-        const element = await provideOutput("video");
-        if (!(element instanceof HTMLVideoElement)) {
-            throw new TypeError("the video output provider must return a video element");
-        }
-
-        return new MediaOutputController(new VideoOutputRenderer(element));
+        return new MediaOutputController(
+            new VideoOutputRenderer(await MediaOutputController.createVideoElement(provideOutput)),
+        );
     }
 
     /**
@@ -112,4 +135,15 @@ export class MediaOutputController extends EventTarget {
         const { detail } = event as CustomEvent<boolean>;
         this.dispatchEvent(new CustomEvent<boolean>("audiostatechange", { detail }));
     };
+
+    private static async createVideoElement(
+        provideOutput: VideoOutputProvider,
+    ): Promise<HTMLVideoElement> {
+        const element = await provideOutput("video");
+        if (!(element instanceof HTMLVideoElement)) {
+            throw new TypeError("the video output provider must return a video element");
+        }
+
+        return element;
+    }
 }

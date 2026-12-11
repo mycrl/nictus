@@ -22,6 +22,7 @@ export type { StreamingInputOptions } from "./connection/input";
 export type { MediaSessionConfigOptions } from "./media/session";
 export type {
     MediaSessionOutput,
+    RenderBackend,
     VideoOutputElement,
     VideoOutputKind,
     VideoOutputProvider,
@@ -59,14 +60,15 @@ export class Nictus {
     /**
      * Creates one media session without starting WebRTC negotiation.
      *
-     * The configuration owns an asynchronous output provider. The SDK probes
-     * WebGPU first, asks the provider for a canvas when available, and falls
-     * back to a native video element when the WebGPU stack cannot initialize.
+     * The configuration owns an asynchronous output provider and selects the
+     * render backend before negotiation. `auto` probes WebGPU and falls back
+     * to native video; `webgpu` and `video` force the corresponding output.
      *
      * ```ts
      * const nictus = new Nictus(provider);
      * const session = await nictus.createMediaSession(
      *     new MediaSessionConfig({
+     *         renderBackend: "webgpu",
      *         output: (kind) => {
      *             const element =
      *                 kind === "webgpu"

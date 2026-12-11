@@ -8,6 +8,7 @@ import {
 
 import {
     type MediaSession,
+    type RenderBackend,
     type SessionParams,
     type VideoOutputProvider,
     MediaSessionConfig,
@@ -151,8 +152,13 @@ interface GatewayClientApi {
     openSession(
         params: SessionParams,
         output: VideoOutputProvider,
-        inputElement?: HTMLElement,
+        options?: SessionOpenOptions,
     ): Promise<MediaSession>;
+}
+
+interface SessionOpenOptions {
+    inputElement?: HTMLElement;
+    renderBackend?: RenderBackend;
 }
 
 class GatewayRuntime implements GatewayClientApi {
@@ -196,7 +202,7 @@ class GatewayRuntime implements GatewayClientApi {
     public async openSession(
         params: SessionParams,
         output: VideoOutputProvider,
-        inputElement?: HTMLElement,
+        options: SessionOpenOptions = {},
     ): Promise<MediaSession> {
         await this.ensureGateway();
 
@@ -204,7 +210,8 @@ class GatewayRuntime implements GatewayClientApi {
             new MediaSessionConfig({
                 audioEnabled: true,
                 output,
-                inputElement,
+                inputElement: options.inputElement,
+                renderBackend: options.renderBackend,
             }),
             params,
             {},

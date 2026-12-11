@@ -32,6 +32,7 @@ pub(crate) async fn accept(socket: WebSocket) -> WebSocketTransport {
 
         let _ = input.send(TransportInput::Close);
     });
+
     tokio::spawn(async move {
         while let Some(bytes) = output_receiver.recv().await {
             if sender.send(Message::Binary(bytes.into())).await.is_err() {

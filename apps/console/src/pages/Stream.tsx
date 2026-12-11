@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
     type MediaSession,
     type MediaSessionState,
+    type RenderBackend,
     type StreamStats,
     type VideoCodec,
     type VideoOutputKind,
@@ -19,6 +20,7 @@ import { gatewayClient } from "../services/gateway";
 
 interface StreamRequest {
     agent: string;
+    renderBackend: RenderBackend;
     settings: VideoSettings;
 }
 
@@ -90,7 +92,10 @@ export default function StreamPage() {
                     settings: request.settings,
                 },
                 provideOutput,
-                output,
+                {
+                    inputElement: output,
+                    renderBackend: request.renderBackend,
+                },
             )
             .then((opened) => {
                 if (!active) {
@@ -330,10 +335,12 @@ function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined 
     const height = parsePositiveInteger(params.get("height"));
     const fps = parsePositiveInteger(params.get("fps"));
     const bitrateKbps = parsePositiveInteger(params.get("bitrate"));
+    const renderBackend = parseRenderBackend(params.get("renderer"));
 
     if (
         !agent ||
         !codec ||
+        !renderBackend ||
         width === undefined ||
         height === undefined ||
         fps === undefined ||
@@ -344,6 +351,7 @@ function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined 
 
     return {
         agent,
+        renderBackend,
         settings: {
             codec,
             resolution: {
@@ -354,6 +362,14 @@ function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined 
             bitrateKbps,
         },
     };
+}
+
+function parseRenderBackend(value: string | null): RenderBackend | undefined {
+    if (value === null) {
+        return "auto";
+    }
+
+    return value === "auto" || value === "webgpu" || value === "video" ? value : undefined;
 }
 
 function parseCodec(value: string | null): VideoCodec | undefined {

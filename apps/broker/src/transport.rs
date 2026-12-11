@@ -195,10 +195,12 @@ where
     }
 
     connection.close();
+
     let agent = registered
         .lock()
         .expect("registered agent lock poisoned")
         .take();
+
     if let Some(agent) = agent {
         service.detach_agent(&agent).await;
     }

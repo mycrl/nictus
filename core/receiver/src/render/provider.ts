@@ -4,6 +4,15 @@
 export type VideoOutputKind = "webgpu" | "video";
 
 /**
+ * Presentation strategy requested when a media session is created.
+ *
+ * `auto` probes WebGPU first and falls back to native video playback when the
+ * WebGPU stack is unavailable. `webgpu` and `video` force one presentation
+ * path so applications can make the choice explicit before connecting.
+ */
+export type RenderBackend = "auto" | VideoOutputKind;
+
+/**
  * Element returned for the backend requested by the SDK.
  */
 export type VideoOutputElement = HTMLCanvasElement | HTMLVideoElement;
@@ -11,7 +20,9 @@ export type VideoOutputElement = HTMLCanvasElement | HTMLVideoElement;
 /**
  * Supplies the DOM element required by the selected video backend.
  *
- * The SDK calls this provider only after deciding whether WebGPU is available.
+ * The SDK calls this provider only for the backend requested by the session
+ * configuration. With `auto`, it probes WebGPU before requesting a canvas and
+ * requests a video element only when that probe cannot initialize.
  * The application owns the returned element, including mounting and removing
  * it from the document. A WebGPU request must return a canvas that has not
  * already been claimed by another rendering context. A video request must

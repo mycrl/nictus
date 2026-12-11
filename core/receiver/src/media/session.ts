@@ -3,8 +3,9 @@ import type { MouseMode } from "../input/index";
 import {
     MediaOutputController,
     type MediaSessionOutput,
-    type VideoOutputProvider,
     type FrameTextureProcessor,
+    type RenderBackend,
+    type VideoOutputProvider,
 } from "../render/index";
 import { MediaSessionBackend } from "../session/backend";
 import {
@@ -26,14 +27,29 @@ export interface MediaSessionConfigOptions {
     /**
      * Supplies the canvas or video element requested by the selected backend.
      *
-     * The SDK selects WebGPU when all required browser APIs, GPU resources, and
-     * an optional frame processor initialize successfully. Otherwise it asks
-     * this provider for a native video element.
+     * The provider receives only the element type selected by
+     * {@link renderBackend}. The SDK does not request a fallback element when
+     * the application forces a specific backend.
      */
     output: VideoOutputProvider;
     /**
+     * Presentation backend selected before session negotiation.
+     *
+     * `auto` preserves the capability-based WebGPU probe and native video
+     * fallback. `webgpu` requires canvas presentation, while `video` uses the
+     * browser's native video playback path without creating a WebGPU device.
+     *
+     * Defaults to `auto`.
+     */
+    renderBackend?: RenderBackend;
+    /**
      * Optional application WebGPU work inserted between decoding and final
      * presentation.
+     *
+     * Frame processors are supported only by the WebGPU backend. Selecting
+     * `video` while supplying a processor rejects session creation, while
+     * `auto` silently uses the native video fallback when WebGPU cannot
+     * initialize.
      */
     frameProcessor?: FrameTextureProcessor;
     /**
@@ -72,6 +88,7 @@ export interface MediaSessionConfigOptions {
  *
  * ```ts
  * const config = new MediaSessionConfig({
+ *     renderBackend: "webgpu",
  *     output: async (kind) => {
  *         if (kind === "webgpu") {
  *             const canvas = document.createElement("canvas");
@@ -95,8 +112,12 @@ export class MediaSessionConfig implements MediaSessionBackendConfig {
      */
     public readonly output: VideoOutputProvider;
     /**
+     * Presentation backend selected before signaling starts.
+     */
+    public readonly renderBackend: RenderBackend;
+    /**
      * Optional application WebGPU processing inserted before final
-     * presentation.
+     * presentation. Used only by the WebGPU render backend.
      */
     public readonly frameProcessor?: FrameTextureProcessor;
     /**
@@ -129,6 +150,7 @@ export class MediaSessionConfig implements MediaSessionBackendConfig {
      */
     public constructor(options: MediaSessionConfigOptions) {
         this.output = options.output;
+        this.renderBackend = options.renderBackend ?? "auto";
         this.frameProcessor = options.frameProcessor;
         this.audioEnabled = options.audioEnabled ?? false;
         this.iceCandidatePoolSize = options.iceCandidatePoolSize ?? 4;
@@ -358,6 +380,7 @@ export class MediaSession extends EventTarget {
     ): Promise<MediaSession> {
         const outputController = await MediaOutputController.create(
             config.output,
+            config.renderBackend,
             config.frameProcessor,
         );
 
