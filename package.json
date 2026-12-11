@@ -12,7 +12,7 @@
     },
     "workspaces": [
         "./apps/console",
-        "./gateway/bindings/typescript",
+        "./gateway",
         "./core/receiver"
     ]
 }
