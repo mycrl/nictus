@@ -3,9 +3,6 @@
 //! The crate provides Windows capture, WebRTC media sessions, browser input,
 //! and the associated codec stack.
 
-#[doc(hidden)]
-pub mod ffi;
-
 pub mod adapter;
 pub mod capture;
 pub mod codec;

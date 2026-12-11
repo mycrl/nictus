@@ -8,15 +8,13 @@ reconnect-seconds = 3
 # auto probes hardware adapters and prefers available video encoders.
 # Use "default" for the Windows default D3D11 device, or an adapter-name
 # substring such as "NVIDIA" or "Intel" to override automatic selection.
-adapter = "auto"
+adapter = "NVIDIA"
 
 [capture]
 # monitor = "\\\\.\\DISPLAY5"
 cursor = true
 draw-border = false
-resolutions = [
-    { width = 1920, height = 1200 },
-]
+resolutions = [{ width = 1920, height = 1200 }]
 frame-rates = [30, 60]
 
 [snapshot]
@@ -38,6 +36,6 @@ codecs = ["h264", "hevc", "av1"]
 [streaming.encoders]
 # Optional exact FFmpeg encoder overrides. Leave unset for automatic selection.
 # Valid values are limited to encoders detected on this machine.
-# h264 = "h264_nvenc" # h264_nvenc, h264_qsv, libx264
-# hevc = "hevc_nvenc" # hevc_nvenc, hevc_qsv, libx265
-# av1 = "av1_nvenc"   # av1_nvenc, av1_qsv, librav1e
+h264 = "h264_nvenc" # h264_nvenc, h264_qsv, libx264
+hevc = "hevc_nvenc" # hevc_nvenc, hevc_qsv, libx265
+av1 = "av1_nvenc"   # av1_nvenc, av1_qsv, librav1e
