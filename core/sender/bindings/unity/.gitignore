@@ -1,5 +1,0 @@
-/Plugins/x86_64/*.dll
-/Plugins/x86_64/*.lib
-/Plugins/x86_64/*.pdb
-!/Plugins/x86_64/*.meta
-/LICENSE
