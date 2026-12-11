@@ -11,8 +11,6 @@ import {
     type VideoOutputKind,
     type VideoSettings,
 } from "@nictus/core";
-import type { MouseMode } from "@nictus/core/input";
-
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { StreamControls } from "../components/StreamControls";
 import { StreamStatsOverlay, type StatsMode } from "../components/StreamStats";
@@ -37,7 +35,8 @@ export default function StreamPage() {
     const [connectionState, setConnectionState] = useState<MediaSessionState>("new");
     const [statsMode, setStatsMode] = useState<StatsMode>("compact");
     const [controlEnabled, setControlEnabled] = useState(false);
-    const [mouseMode, setMouseMode] = useState<MouseMode>("absolute");
+    const [hostCursorVisible, setHostCursorVisible] = useState(true);
+    const [pointerLockActive, setPointerLockActive] = useState(false);
     const [audioEnabled, setAudioEnabled] = useState(false);
     const [fullscreen, setFullscreen] = useState(false);
 
@@ -54,7 +53,8 @@ export default function StreamPage() {
         let stream: MediaSession | undefined;
         let unsubscribeStats: (() => void) | undefined;
         let handleState: ((event: Event) => void) | undefined;
-        let handleMouseMode: ((event: Event) => void) | undefined;
+        let handleHostCursor: ((event: Event) => void) | undefined;
+        let handlePointerCapture: ((event: Event) => void) | undefined;
         let handleControl: ((event: Event) => void) | undefined;
         let handleAudioState: ((event: Event) => void) | undefined;
         let handleError: ((event: Event) => void) | undefined;
@@ -110,7 +110,8 @@ export default function StreamPage() {
                 setConnectionState(opened.state);
                 setAudioEnabled(opened.media.audioEnabled);
                 opened.media.setControlEnabled(false);
-                opened.media.setMouseMode("absolute");
+                setHostCursorVisible(opened.media.hostCursorVisible);
+                setPointerLockActive(opened.media.pointerLockActive);
 
                 handleState = (event: Event) => {
                     if (active) {
@@ -118,9 +119,15 @@ export default function StreamPage() {
                     }
                 };
 
-                handleMouseMode = (event: Event) => {
+                handleHostCursor = (event: Event) => {
                     if (active) {
-                        setMouseMode((event as CustomEvent<MouseMode>).detail);
+                        setHostCursorVisible((event as CustomEvent<boolean>).detail);
+                    }
+                };
+
+                handlePointerCapture = (event: Event) => {
+                    if (active) {
+                        setPointerLockActive((event as CustomEvent<boolean>).detail);
                     }
                 };
 
@@ -150,7 +157,8 @@ export default function StreamPage() {
                 };
 
                 opened.addEventListener("statechange", handleState);
-                opened.media.addEventListener("mousemodechange", handleMouseMode);
+                opened.media.addEventListener("hostcursorchange", handleHostCursor);
+                opened.media.addEventListener("pointercapturechange", handlePointerCapture);
                 opened.media.addEventListener("controlchange", handleControl);
                 opened.media.addEventListener("audiostatechange", handleAudioState);
                 opened.addEventListener("error", handleError);
@@ -176,8 +184,12 @@ export default function StreamPage() {
                     stream.removeEventListener("statechange", handleState);
                 }
 
-                if (handleMouseMode) {
-                    stream.media.removeEventListener("mousemodechange", handleMouseMode);
+                if (handleHostCursor) {
+                    stream.media.removeEventListener("hostcursorchange", handleHostCursor);
+                }
+
+                if (handlePointerCapture) {
+                    stream.media.removeEventListener("pointercapturechange", handlePointerCapture);
                 }
 
                 if (handleControl) {
@@ -236,15 +248,6 @@ export default function StreamPage() {
         setAudioEnabled(stream.media.audioEnabled);
     };
 
-    const toggleMouseMode = () => {
-        const next = mouseMode === "absolute" ? "relative" : "absolute";
-        if (next === "relative" && !controlEnabled) {
-            connection.current?.media.setControlEnabled(true);
-        }
-
-        connection.current?.media.setMouseMode(next);
-    };
-
     const cycleStatsMode = () => {
         setStatsMode((current) =>
             current === "off" ? "compact" : current === "compact" ? "full" : "off",
@@ -290,6 +293,8 @@ export default function StreamPage() {
         <main
             className='relative h-screen w-screen overflow-hidden bg-black font-mono text-zinc-100'
             data-connection-state={connectionState}
+            data-host-cursor-visible={hostCursorVisible}
+            data-pointer-lock-active={pointerLockActive}
             id='stream-main'
             ref={root}
         >
@@ -315,12 +320,12 @@ export default function StreamPage() {
                     audioEnabled={audioEnabled}
                     controlEnabled={controlEnabled}
                     fullscreen={fullscreen}
-                    mouseMode={mouseMode}
+                    hostCursorVisible={hostCursorVisible}
                     onCycleStats={cycleStatsMode}
                     onToggleAudio={() => void toggleAudio()}
                     onToggleControl={toggleControl}
                     onToggleFullscreen={() => void toggleFullscreen()}
-                    onToggleMouseMode={toggleMouseMode}
+                    pointerLockActive={pointerLockActive}
                     statsMode={statsMode}
                 />
             )}

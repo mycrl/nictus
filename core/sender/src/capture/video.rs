@@ -200,7 +200,7 @@ impl Default for VideoCaptureOptions {
     fn default() -> Self {
         Self {
             output_fps: 60.0,
-            cursor: true,
+            cursor: false,
             draw_border: false,
         }
     }

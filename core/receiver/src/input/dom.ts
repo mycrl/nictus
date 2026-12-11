@@ -3,7 +3,6 @@ import type { MouseButton } from "./index";
 const WHEEL_DELTA = 120;
 const PIXELS_PER_WHEEL_NOTCH = 100;
 const PAGE_WHEEL_NOTCHES = 3;
-const U16_MAX = 0xffff;
 const I32_MIN = -0x80000000;
 const I32_MAX = 0x7fffffff;
 
@@ -39,13 +38,6 @@ export function normalizedWheelDelta(delta: number, mode: number): number {
         default:
             return delta * (WHEEL_DELTA / PIXELS_PER_WHEEL_NOTCH);
     }
-}
-
-/**
- * Converts a local pixel coordinate into the host's 0..65535 range.
- */
-export function normalizeCoordinate(value: number, extent: number): number {
-    return Math.round((value / extent) * U16_MAX);
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { MediaSessionOutput, VideoOutputProvider, FrameTextureProcessor } from "../provider";
+import type { InputGeometry } from "../../input/index";
 import { WebGpuPipelines } from "./pipeline";
 import { fitViewport } from "./viewport";
 import { ScreenWakeLockController } from "./wake-lock";
@@ -263,9 +264,9 @@ export class WebGpuVideoRenderer extends EventTarget {
     }
 
     /**
-     * Returns the client-space rectangle occupied by the aspect-fitted video.
+     * Returns visible video geometry used to scale relative pointer input.
      */
-    public contentArea(element: HTMLElement): DOMRect {
+    public inputGeometry(element: HTMLElement): InputGeometry {
         const bounds = this.canvas.getBoundingClientRect();
         if (
             this.sourceWidth <= 0 ||
@@ -273,19 +274,29 @@ export class WebGpuVideoRenderer extends EventTarget {
             bounds.width <= 0 ||
             bounds.height <= 0
         ) {
-            return element.getBoundingClientRect();
+            return {
+                area: element.getBoundingClientRect(),
+                scaleX: 1,
+                scaleY: 1,
+            };
         }
 
         const scale = Math.min(bounds.width / this.sourceWidth, bounds.height / this.sourceHeight);
         const width = this.sourceWidth * scale;
         const height = this.sourceHeight * scale;
 
-        return new DOMRect(
+        const area = new DOMRect(
             bounds.left + (bounds.width - width) / 2,
             bounds.top + (bounds.height - height) / 2,
             width,
             height,
         );
+
+        return {
+            area,
+            scaleX: area.width > 0 ? this.sourceWidth / area.width : 1,
+            scaleY: area.height > 0 ? this.sourceHeight / area.height : 1,
+        };
     }
 
     /**

@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 
 import { setLanguage } from "../i18n";
 import type { StatsMode } from "./StreamStats";
-import type { MouseMode } from "@nictus/core/input";
 
 const POSITION_KEY = "nictus.stream.settings.position";
 const BUTTON_SIZE = 44;
@@ -28,25 +27,31 @@ export function StreamControls({
     controlEnabled,
     audioEnabled,
     fullscreen,
-    mouseMode,
+    hostCursorVisible,
+    pointerLockActive,
     onCycleStats,
     onToggleControl,
     onToggleAudio,
-    onToggleMouseMode,
     onToggleFullscreen,
 }: {
     statsMode: StatsMode;
     controlEnabled: boolean;
     audioEnabled: boolean;
     fullscreen: boolean;
-    mouseMode: MouseMode;
+    hostCursorVisible: boolean;
+    pointerLockActive: boolean;
     onCycleStats: () => void;
     onToggleControl: () => void;
     onToggleAudio: () => void;
-    onToggleMouseMode: () => void;
     onToggleFullscreen: () => void;
 }) {
     const { i18n, t } = useTranslation();
+    const mouseStatus =
+        !controlEnabled || hostCursorVisible
+            ? "stream.mouseMode.visible"
+            : pointerLockActive
+              ? "stream.mouseMode.captured"
+              : "stream.mouseMode.clickCapture";
     const drag = useRef<DragState | null>(null);
     const suppressClick = useRef(false);
     const [open, setOpen] = useState(false);
@@ -106,14 +111,11 @@ export function StreamControls({
                         value={t(controlEnabled ? "stream.on" : "stream.off")}
                     />
                     <ToolButton
-                        active={mouseMode === "relative"}
+                        active={pointerLockActive}
                         label={t("stream.mouseMode")}
-                        onClick={onToggleMouseMode}
-                        value={t(
-                            mouseMode === "relative"
-                                ? "stream.mouseMode.relative"
-                                : "stream.mouseMode.absolute",
-                        )}
+                        onClick={() => {}}
+                        readOnly
+                        value={t(mouseStatus)}
                     />
                     <ToolButton
                         active={audioEnabled}
@@ -224,11 +226,15 @@ function ToolButton({
     label,
     value,
     active = false,
+    disabled = false,
+    readOnly = false,
     onClick,
 }: {
     label: string;
     value: string;
     active?: boolean;
+    disabled?: boolean;
+    readOnly?: boolean;
     onClick: () => void;
 }) {
     return (
@@ -238,7 +244,8 @@ function ToolButton({
                 active
                     ? "border-emerald-400/40 bg-emerald-400/10"
                     : "border-white/5 bg-white/[0.03] hover:bg-white/10"
-            }`}
+            } disabled:cursor-not-allowed disabled:opacity-45 ${readOnly ? "cursor-default" : ""}`}
+            disabled={disabled}
             onClick={onClick}
             type='button'
         >

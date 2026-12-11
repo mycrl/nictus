@@ -16,17 +16,33 @@
 //! let mut input = Input::new(InputBounds::new(0, 0, 1920, 1080))?;
 //! input.send(&InputMessage::Keyboard(
 //!     Key::Virtual(VirtualKey::new(0x57)).event(KeyState::Down),
-//! ))?;
+//! ), true, true)?;
 //! input.send(&InputMessage::Keyboard(
 //!     Key::Virtual(VirtualKey::new(0x57)).event(KeyState::Up),
-//! ))?;
+//! ), true, true)?;
 //! # Ok(())
 //! # }
 //! ```
 
+mod cursor;
 mod service;
 
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{RecvTimeoutError, SyncSender, TrySendError, sync_channel},
+    },
+    thread::Builder,
+    time::Duration,
+};
+
 use serde::{Deserialize, Serialize};
+
+pub(crate) use cursor::CursorStateMonitor;
+
+const INPUT_QUEUE: usize = 256;
+const INPUT_WORKER_STOP_INTERVAL: Duration = Duration::from_millis(100);
 
 /// A Windows virtual-key code.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
@@ -152,21 +168,19 @@ pub enum ButtonState {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MouseEvent {
+    /// Repositions the host pointer to normalized capture coordinates.
+    SyncPosition {
+        /// Normalized horizontal coordinate.
+        x: u16,
+        /// Normalized vertical coordinate.
+        y: u16,
+    },
     /// Moves relative to the current pointer position.
     MoveRelative {
         /// Horizontal movement in mouse units.
         dx: i32,
         /// Vertical movement in mouse units.
         dy: i32,
-    },
-    /// Moves to normalized coordinates inside the capture bounds.
-    ///
-    /// Coordinates span `0..=65535`, matching the browser input protocol.
-    MoveAbsolute {
-        /// Normalized horizontal coordinate.
-        x: u16,
-        /// Normalized vertical coordinate.
-        y: u16,
     },
     /// Presses or releases a button.
     Button {
@@ -235,10 +249,64 @@ impl InputMessage {
     }
 }
 
-/// Injects messages received from the renderer.
+/// Host-side pointer visibility reported to the browser.
 ///
-/// Normalized pointer coordinates are mapped into this desktop rectangle.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The browser displays its native cursor when the host pointer is visible and
+/// requests Pointer Lock when the host application hides it.
+///
+/// ```
+/// use nictus_core::input::{HostCursorState, HostCursorStateMessage};
+///
+/// let message = HostCursorStateMessage::new(HostCursorState::new(false));
+/// let encoded = rmp_serde::to_vec_named(&message).unwrap();
+///
+/// assert_eq!(
+///     rmp_serde::from_slice::<HostCursorStateMessage>(&encoded).unwrap(),
+///     message,
+/// );
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostCursorState {
+    visible: bool,
+}
+
+impl HostCursorState {
+    /// Creates a host cursor state from its visibility flag.
+    pub const fn new(visible: bool) -> Self {
+        Self { visible }
+    }
+
+    /// Returns whether Windows currently reports the pointer as visible.
+    pub const fn is_visible(self) -> bool {
+        self.visible
+    }
+}
+
+/// One host-state message sent from the native side over the input channel.
+///
+/// The named MessagePack representation is `{"cursor":{"visible":true}}`,
+/// matching the browser SDK protocol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostCursorStateMessage {
+    cursor: HostCursorState,
+}
+
+impl HostCursorStateMessage {
+    /// Creates one host cursor state message.
+    pub const fn new(cursor: HostCursorState) -> Self {
+        Self { cursor }
+    }
+
+    /// Returns the contained cursor state.
+    pub const fn cursor(self) -> HostCursorState {
+        self.cursor
+    }
+}
+
+/// Desktop rectangle used to constrain visible relative pointer movement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InputBounds {
     /// Left edge in Windows virtual-desktop coordinates.
     pub left: i32,
@@ -251,7 +319,7 @@ pub struct InputBounds {
 }
 
 impl InputBounds {
-    /// Creates pointer bounds for one monitor or window region.
+    /// Creates relative movement bounds for one monitor or window region.
     pub const fn new(left: i32, top: i32, width: u32, height: u32) -> Self {
         Self {
             left,
@@ -260,12 +328,140 @@ impl InputBounds {
             height,
         }
     }
+
+    /// Clips a relative pointer delta against this desktop rectangle.
+    ///
+    /// A pointer inside the rectangle cannot cross an edge. When the pointer is
+    /// already outside, only deltas directed back toward the rectangle are
+    /// retained.
+    ///
+    /// ```
+    /// use nictus_core::input::InputBounds;
+    ///
+    /// let bounds = InputBounds::new(0, 0, 1920, 1080);
+    ///
+    /// assert_eq!(bounds.constrain_delta(1900, 500, 100, 0), (19, 0));
+    /// assert_eq!(bounds.constrain_delta(1919, 500, 100, 0), (0, 0));
+    /// assert_eq!(bounds.constrain_delta(-20, 500, 10, 0), (10, 0));
+    /// assert_eq!(bounds.constrain_delta(-20, 500, -10, 0), (0, 0));
+    /// ```
+    pub fn constrain_delta(self, current_x: i32, current_y: i32, dx: i32, dy: i32) -> (i32, i32) {
+        if self.width == 0 || self.height == 0 {
+            return (0, 0);
+        }
+
+        let right = self.left.saturating_add_unsigned(self.width - 1);
+        let bottom = self.top.saturating_add_unsigned(self.height - 1);
+
+        (
+            constrain_axis(current_x, dx, self.left, right),
+            constrain_axis(current_y, dy, self.top, bottom),
+        )
+    }
+}
+
+fn constrain_axis(current: i32, delta: i32, minimum: i32, maximum: i32) -> i32 {
+    if current < minimum {
+        return delta.max(0);
+    }
+    if current > maximum {
+        return delta.min(0);
+    }
+
+    delta.clamp(
+        minimum.saturating_sub(current),
+        maximum.saturating_sub(current),
+    )
+}
+
+/// Cloneable dispatcher for one bounded input worker queue.
+#[derive(Clone)]
+pub(crate) struct InputDispatcher {
+    sender: SyncSender<InputMessage>,
+    stopped: Arc<AtomicBool>,
+}
+
+impl InputDispatcher {
+    /// Queues one input event without blocking the WebRTC callback.
+    pub(crate) fn send(&self, message: InputMessage) {
+        match self.sender.try_send(message) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                tracing::warn!(target: "input", "dropping remote input because the queue is full");
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                self.stopped.store(true, Ordering::Release);
+            }
+        }
+    }
+}
+
+/// Owns keyboard/mouse injection and host cursor visibility monitoring.
+pub(crate) struct InputWorker {
+    dispatcher: InputDispatcher,
+    _cursor: CursorStateMonitor,
+}
+
+impl InputWorker {
+    /// Starts injection and cursor monitoring for one desktop rectangle.
+    pub(crate) fn start<F>(
+        bounds: InputBounds,
+        confine_cursor: bool,
+        sync_cursor_position: bool,
+        publish_cursor: F,
+    ) -> Result<Self>
+    where
+        F: Fn(HostCursorState) -> bool + Send + Sync + 'static,
+    {
+        let cursor = CursorStateMonitor::start(publish_cursor)?;
+        let cursor_visible = cursor.shared_visibility();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let worker_stopped = stopped.clone();
+        let (sender, receiver) = sync_channel::<InputMessage>(INPUT_QUEUE);
+        let mut input = Input::new(bounds)?;
+
+        Builder::new()
+            .name("nictus-input".to_owned())
+            .spawn(move || {
+                while !worker_stopped.load(Ordering::Acquire) {
+                    let message = match receiver.recv_timeout(INPUT_WORKER_STOP_INTERVAL) {
+                        Ok(message) => message,
+                        Err(RecvTimeoutError::Timeout) => continue,
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    };
+
+                    if let Err(error) = input.send(
+                        &message,
+                        confine_cursor && cursor_visible.load(Ordering::Acquire),
+                        sync_cursor_position && cursor_visible.load(Ordering::Acquire),
+                    ) {
+                        tracing::warn!(%error, "failed to inject browser input");
+                    }
+                }
+            })
+            .map_err(InputError::Io)?;
+
+        Ok(Self {
+            dispatcher: InputDispatcher { sender, stopped },
+            _cursor: cursor,
+        })
+    }
+
+    /// Returns a cloneable handle for queuing browser input.
+    pub(crate) fn dispatcher(&self) -> InputDispatcher {
+        self.dispatcher.clone()
+    }
+
+    /// Stops accepting and injecting browser input.
+    pub(crate) fn stop(&mut self) {
+        self.dispatcher.stopped.store(true, Ordering::Release);
+    }
 }
 
 /// The USB/IP-backed input injector.
 #[derive(Debug)]
 pub struct Input {
-    bounds: Option<InputBounds>,
+    bounds: InputBounds,
     usbip: service::UsbIp,
 }
 
@@ -273,14 +469,28 @@ impl Input {
     /// Starts the loopback USB/IP server and attaches its HID device.
     pub fn new(bounds: InputBounds) -> Result<Self> {
         Ok(Self {
-            bounds: Some(bounds),
+            bounds,
             usbip: service::UsbIp::start()?,
         })
     }
 
     /// Injects one message already deserialized by serde at the RTC boundary.
-    pub fn send(&mut self, message: &InputMessage) -> Result<()> {
-        self.usbip.send(message, self.bounds)
+    ///
+    /// When `confine_to_bounds` is true, relative movement is clipped so a
+    /// visible pointer cannot leave the configured desktop rectangle.
+    /// `allow_position_sync` controls whether explicit position sync events may
+    /// call `SetCursorPos`.
+    pub fn send(
+        &mut self,
+        message: &InputMessage,
+        confine_to_bounds: bool,
+        allow_position_sync: bool,
+    ) -> Result<()> {
+        self.usbip.send(
+            message,
+            confine_to_bounds.then_some(self.bounds),
+            allow_position_sync,
+        )
     }
 }
 
@@ -295,7 +505,7 @@ pub enum InputError {
     #[error("invalid input message: {0}")]
     InvalidMessage(#[from] rmp_serde::decode::Error),
 
-    /// A Windows cursor API failed while positioning the pointer.
+    /// A Windows cursor API failed while reading pointer state.
     #[error("Windows cursor operation failed: {0}")]
     Windows(#[from] windows::core::Error),
 

@@ -15,7 +15,7 @@ adapter = "NVIDIA"
 
 [capture]
 # monitor = "\\\\.\\DISPLAY5"
-cursor = true
+cursor = false
 draw-border = false
 resolutions = [{ width = 1920, height = 1200 }]
 frame-rates = [30, 60]
@@ -30,6 +30,10 @@ enabled = true
 
 [input]
 enabled = true
+# Keep visible relative mouse movement inside the captured display.
+confine-cursor = true
+# Allow visible cursor position to be corrected by the console.
+sync-cursor-position = true
 
 [streaming]
 ice-candidate-pool-size = 4

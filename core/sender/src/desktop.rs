@@ -10,10 +10,10 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel},
+        mpsc::{Receiver, Sender, channel},
     },
     thread::{Builder, JoinHandle},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use parking_lot::Mutex;
@@ -37,14 +37,12 @@ use crate::{
         Graphics, GraphicsError, TextureFormat,
         texture_slots::{DEFAULT_VIDEO_SLOT_COUNT, TextureSlots},
     },
-    input::{Input, InputBounds, InputError, InputMessage},
+    input::{InputBounds, InputError, InputWorker},
     session::{
         MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionMedia,
         MediaSessionSignaling, SessionInfo, Signal, VideoSettings,
     },
 };
-
-const INPUT_QUEUE: usize = 256;
 
 /// Failure from desktop capture, input, or the underlying media session.
 #[derive(Debug, thiserror::Error)]
@@ -65,10 +63,6 @@ pub enum DesktopMediaSessionError {
     /// System-audio capture could not be created or started.
     #[error("system-audio capture failed: {0}")]
     AudioCapture(#[from] AudioCaptureError),
-
-    /// The input worker thread could not be started.
-    #[error("input worker failed: {0}")]
-    InputWorker(IoError),
 
     /// The configured input backend could not be initialized or used.
     #[error("input backend failed: {0}")]
@@ -99,6 +93,11 @@ pub struct DesktopMediaSessionConfig {
     pub draw_border: bool,
     /// Whether to accept browser input on the `input` data channel.
     pub input_enabled: bool,
+    /// Whether visible relative pointer movement is confined to the captured
+    /// display.
+    pub confine_cursor: bool,
+    /// Whether visible pointer position may be corrected by the renderer.
+    pub sync_cursor_position: bool,
 }
 
 impl DesktopMediaSessionConfig {
@@ -109,9 +108,11 @@ impl DesktopMediaSessionConfig {
     ///
     /// fn configure(monitor: MonitorInfo) -> DesktopMediaSessionConfig {
     ///     let mut config = DesktopMediaSessionConfig::new(monitor);
-    ///     config.cursor = true;
+    ///     config.cursor = false;
     ///     config.draw_border = false;
     ///     config.input_enabled = true;
+    ///     config.confine_cursor = true;
+    ///     config.sync_cursor_position = true;
     ///     config
     /// }
     /// ```
@@ -119,9 +120,11 @@ impl DesktopMediaSessionConfig {
         Self {
             monitor,
             audio: None,
-            cursor: true,
+            cursor: false,
             draw_border: false,
             input_enabled: false,
+            confine_cursor: true,
+            sync_cursor_position: true,
         }
     }
 }
@@ -131,7 +134,7 @@ impl DesktopMediaSessionConfig {
 /// Fields are ordered so input stops first, capture releases its devices before
 /// the peer connection, and the core media session is dropped last.
 pub struct DesktopMediaSession {
-    input: Option<Arc<Mutex<DesktopInputChannels>>>,
+    input: Option<InputWorker>,
     _capture: DesktopCaptureController,
     media: MediaSession,
 }
@@ -221,14 +224,29 @@ impl DesktopMediaSession {
         let output_fps = media.session().settings.fps;
         let audio_enabled = desktop.audio.is_some();
         let input_enabled = desktop.input_enabled;
+        let confine_cursor = desktop.confine_cursor;
+        let sync_cursor_position = desktop.sync_cursor_position;
+
         let input = desktop
             .input_enabled
-            .then(|| DesktopInputChannels::new(&desktop.monitor))
-            .transpose()?
-            .map(|input| Arc::new(Mutex::new(input)));
+            .then(|| {
+                let input_state = media.input();
+                InputWorker::start(
+                    InputBounds::new(
+                        desktop.monitor.left,
+                        desktop.monitor.top,
+                        desktop.monitor.width,
+                        desktop.monitor.height,
+                    ),
+                    confine_cursor,
+                    sync_cursor_position,
+                    move |cursor| input_state.publish_cursor_state(cursor),
+                )
+            })
+            .transpose()?;
 
         if let Some(input) = &input {
-            let input = input.lock().dispatcher();
+            let input = input.dispatcher();
 
             media.set_input_handler(move |message| input.send(message));
         }
@@ -274,8 +292,8 @@ impl Drop for DesktopMediaSession {
             "dropping desktop media session; stopping input before capture and WebRTC teardown"
         );
 
-        if let Some(input) = &self.input {
-            input.lock().stop();
+        if let Some(input) = &mut self.input {
+            input.stop();
         }
     }
 }
@@ -385,74 +403,6 @@ impl Drop for DesktopCaptureController {
             target: "capture",
             "capture session worker stopped; audio and screen capture resources released"
         );
-    }
-}
-
-struct DesktopInputChannels {
-    sender: SyncSender<InputMessage>,
-    stop: Arc<AtomicBool>,
-}
-
-impl DesktopInputChannels {
-    fn new(monitor: &MonitorInfo) -> Result<Self> {
-        let stop = Arc::new(AtomicBool::new(false));
-        let (sender, receiver) = sync_channel::<InputMessage>(INPUT_QUEUE);
-        let worker_stop = stop.clone();
-        let bounds = InputBounds::new(monitor.left, monitor.top, monitor.width, monitor.height);
-        let mut input = Input::new(bounds)?;
-
-        Builder::new()
-            .name("nictus-input".to_owned())
-            .spawn(move || {
-                while !worker_stop.load(Ordering::Acquire) {
-                    let Ok(message) = receiver.recv_timeout(Duration::from_millis(100)) else {
-                        continue;
-                    };
-
-                    if let Err(error) = input.send(&message) {
-                        tracing::warn!(%error, "failed to inject browser input");
-                    }
-                }
-            })
-            .map_err(DesktopMediaSessionError::InputWorker)?;
-
-        Ok(Self { sender, stop })
-    }
-
-    fn dispatcher(&self) -> DesktopInputDispatcher {
-        DesktopInputDispatcher {
-            sender: self.sender.clone(),
-            stop: self.stop.clone(),
-        }
-    }
-
-    fn stop(&mut self) {
-        self.stop.store(true, Ordering::Release);
-    }
-}
-
-impl Drop for DesktopInputChannels {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-struct DesktopInputDispatcher {
-    sender: SyncSender<InputMessage>,
-    stop: Arc<AtomicBool>,
-}
-
-impl DesktopInputDispatcher {
-    fn send(&self, message: InputMessage) {
-        match self.sender.try_send(message) {
-            Ok(()) => {}
-            Err(TrySendError::Full(_)) => {
-                tracing::warn!(target: "input", "dropping remote input because the queue is full");
-            }
-            Err(TrySendError::Disconnected(_)) => {
-                self.stop.store(true, Ordering::Release);
-            }
-        }
     }
 }
 

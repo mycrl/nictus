@@ -1,4 +1,5 @@
 import { contentArea } from "../input/dom";
+import type { InputGeometry } from "../input/index";
 import type { MediaSessionOutput } from "./provider";
 
 /**
@@ -85,10 +86,22 @@ export class VideoOutputRenderer extends EventTarget {
     }
 
     /**
-     * Returns the visible video rectangle in client coordinates.
+     * Returns visible video geometry used to scale relative pointer input.
      */
-    public contentArea(_element: HTMLElement): DOMRect {
-        return contentArea(this.video);
+    public inputGeometry(_element: HTMLElement): InputGeometry {
+        const area = contentArea(this.video);
+
+        return {
+            area,
+            scaleX:
+                area.width > 0 && this.video.videoWidth > 0
+                    ? this.video.videoWidth / area.width
+                    : 1,
+            scaleY:
+                area.height > 0 && this.video.videoHeight > 0
+                    ? this.video.videoHeight / area.height
+                    : 1,
+        };
     }
 
     /**

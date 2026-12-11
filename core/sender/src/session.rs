@@ -10,7 +10,7 @@ use std::{
     mem,
     result::Result as StdResult,
     sync::{
-        Arc,
+        Arc, Weak,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -20,9 +20,9 @@ use crate::{
     codec::{
         AudioFrame, VideoCodec as EncoderImplementation, VideoCodecId, VideoCodecType, VideoFrame,
     },
-    cxx::streamer::PeerConnectionState,
+    cxx::streamer::{DataState, PeerConnectionState},
     hal::{Graphics, GraphicsError},
-    input::InputMessage,
+    input::{HostCursorState, HostCursorStateMessage, InputMessage},
     streamer::{
         VideoResolution as StreamerVideoResolution, VideoSettings as StreamerVideoSettings,
         channel::{RTCDataChannel, Sink, SinkListener},
@@ -550,8 +550,83 @@ impl Sink for SessionInputSink {
 }
 
 struct SessionInputChannel {
-    _channel: RTCDataChannel,
+    channel: RTCDataChannel,
     _listener: SinkListener,
+}
+
+#[derive(Default)]
+struct InputChannelStore {
+    channels: Mutex<Vec<Arc<SessionInputChannel>>>,
+}
+
+type InputChannels = Arc<InputChannelStore>;
+
+/// Cloneable handle for publishing host input state to the browser.
+///
+/// Native desktop or engine integrations use this handle to report state that
+/// affects browser pointer behavior without accessing the underlying WebRTC
+/// data channel.
+#[derive(Clone)]
+pub struct MediaSessionInput {
+    channels: Weak<InputChannelStore>,
+}
+
+impl MediaSessionInput {
+    fn new(channels: &InputChannels) -> Self {
+        Self {
+            channels: Arc::downgrade(channels),
+        }
+    }
+
+    /// Publishes the current host cursor visibility.
+    ///
+    /// Returns `true` when at least one open input channel accepted the
+    /// MessagePack message. Periodic callers may ignore the result because a
+    /// later update will synchronize a newly attached or temporarily interrupted
+    /// channel. The callback does not block on the network.
+    ///
+    /// ```no_run
+    /// use nictus_core::{
+    ///     input::HostCursorState,
+    ///     session::MediaSessionInput,
+    /// };
+    ///
+    /// fn report_hidden(input: &MediaSessionInput) {
+    ///     input.publish_cursor_state(HostCursorState::new(false));
+    /// }
+    /// ```
+    pub fn publish_cursor_state(&self, state: HostCursorState) -> bool {
+        let Some(store) = self.channels.upgrade() else {
+            return false;
+        };
+
+        let message = HostCursorStateMessage::new(state);
+        let payload = match rmp_serde::to_vec_named(&message) {
+            Ok(payload) => payload,
+            Err(error) => {
+                tracing::error!(
+                    target: "input",
+                    %error,
+                    "failed to encode host cursor state"
+                );
+
+                return false;
+            }
+        };
+
+        // Clone only the lightweight handles under the lock. Native sends and
+        // future channel teardown must not hold the channel-list mutex.
+        let channels = store.channels.lock().clone();
+        let mut published = false;
+        for channel in channels {
+            if channel.channel.get_state() == DataState::DataStateOpen {
+                channel.channel.send(&payload);
+                published = true;
+            }
+        }
+
+        published
+    }
 }
 
 /// Cloneable handle for submitting media frames to one session.
@@ -647,6 +722,7 @@ pub struct MediaSession {
     session: SessionInfo,
     signaling: Arc<dyn MediaSessionSignaling>,
     media: MediaSessionMedia,
+    input: MediaSessionInput,
     input_handler: Arc<Mutex<Option<Arc<InputHandler>>>>,
     graphics: Arc<Graphics>,
     peer: RTCPeerConnection,
@@ -684,6 +760,21 @@ impl MediaSession {
     /// ```
     pub fn media(&self) -> MediaSessionMedia {
         self.media.clone()
+    }
+
+    /// Returns a cloneable handle for publishing host input state.
+    ///
+    /// ```no_run
+    /// use nictus_core::{input::HostCursorState, session::MediaSession};
+    ///
+    /// fn report(session: &MediaSession) {
+    ///     session
+    ///         .input()
+    ///         .publish_cursor_state(HostCursorState::new(false));
+    /// }
+    /// ```
+    pub fn input(&self) -> MediaSessionInput {
+        self.input.clone()
     }
 
     /// Returns the graphics device used by this session's encoders.
@@ -882,7 +973,7 @@ struct MediaSessionObserver {
     signaling: Arc<dyn MediaSessionSignaling>,
     media_active: Arc<AtomicBool>,
     input_handler: Arc<Mutex<Option<Arc<InputHandler>>>>,
-    input_channels: Arc<Mutex<Vec<SessionInputChannel>>>,
+    input_channels: InputChannels,
 }
 
 impl RTCPeerConnectionObserver for MediaSessionObserver {
@@ -914,10 +1005,13 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
         let handler = self.input_handler.lock().clone();
         if let Some(handler) = handler {
             let listener = channel.register_sink(SessionInputSink { handler });
-            self.input_channels.lock().push(SessionInputChannel {
-                _channel: channel,
-                _listener: listener,
-            });
+            self.input_channels
+                .channels
+                .lock()
+                .push(Arc::new(SessionInputChannel {
+                    channel,
+                    _listener: listener,
+                }));
 
             tracing::info!(
                 target: "input",
@@ -1010,7 +1104,8 @@ where
     );
 
     let input_handler = Arc::new(Mutex::new(None));
-    let input_channels = Arc::new(Mutex::new(Vec::new()));
+    let input_channels = Arc::new(InputChannelStore::default());
+    let input = MediaSessionInput::new(&input_channels);
 
     let observer = MediaSessionObserver {
         session_id: Arc::from(session.id.as_str()),
@@ -1089,6 +1184,7 @@ where
         session,
         signaling,
         media,
+        input,
         input_handler,
         graphics,
         peer,

@@ -1,4 +1,4 @@
-import { InputController, type InputControllerOptions, type MouseMode } from "../input/index";
+import { InputController, type HostCursorState, type InputControllerOptions } from "../input/index";
 
 /**
  * Browser input behavior applied when an input element is attached.
@@ -10,21 +10,25 @@ export type StreamingInputOptions = Omit<InputControllerOptions, "element" | "se
 interface StreamingInputTransport {
     sendInput(message: Uint8Array): boolean;
     subscribeInputChannelState(listener: (state: RTCDataChannelState) => void): () => void;
+    subscribeHostCursorState(listener: (state: HostCursorState) => void): () => void;
 }
 
 /**
- * Coordinates browser input with the lifecycle of the WebRTC input channel.
+ * Coordinates browser input with host pointer visibility and channel lifecycle.
  *
- * Input capture starts only when all three conditions are true:
- * control is enabled, an element is attached, and the data channel is open.
+ * Input capture starts only when control is enabled, an element is attached,
+ * and the data channel is open. Pointer Lock follows the latest host cursor
+ * visibility; relative mouse events are sent regardless of lock state.
  */
 export class ConnectionInputController extends EventTarget {
     private input?: InputController;
     private inputElement?: HTMLElement;
     private inputOptions: StreamingInputOptions;
     private inputCleanup?: () => void;
+    private hostCursorCleanup?: () => void;
     private controlEnabled = false;
-    private mouseMode: MouseMode = "absolute";
+    private hostCursorVisibleValue = true;
+    private pointerCaptured = false;
     private closed = false;
 
     public constructor(
@@ -33,9 +37,10 @@ export class ConnectionInputController extends EventTarget {
     ) {
         super();
         this.inputOptions = options;
+        this.hostCursorCleanup = transport.subscribeHostCursorState((state) => {
+            this.setHostCursorVisible(state.visible);
+        });
 
-        // Pointer-lock loss is global browser state, not a media event. Keeping
-        // the listener here prevents MediaSession from owning input details.
         document.addEventListener("pointerlockchange", this.handlePointerLockChange);
     }
 
@@ -43,15 +48,24 @@ export class ConnectionInputController extends EventTarget {
         return this.controlEnabled;
     }
 
-    public get requestedMouseMode(): MouseMode {
-        return this.mouseMode;
+    /**
+     * Returns whether Windows currently reports its native cursor as visible.
+     */
+    public get hostCursorVisible(): boolean {
+        return this.hostCursorVisibleValue;
+    }
+
+    /**
+     * Returns whether this session currently owns Pointer Lock.
+     */
+    public get pointerLockActive(): boolean {
+        return this.pointerCaptured;
     }
 
     public attachInput(
         element: HTMLElement,
         options: StreamingInputOptions = this.inputOptions,
     ): void {
-        // Replacing an element always tears down the previous capture session.
         this.detachInput();
         this.inputElement = element;
         this.inputOptions = options;
@@ -82,27 +96,6 @@ export class ConnectionInputController extends EventTarget {
         }
     }
 
-    public setMouseMode(mode: MouseMode): void {
-        if (this.closed || this.mouseMode === mode) {
-            return;
-        }
-
-        this.mouseMode = mode;
-        this.dispatchEvent(
-            new CustomEvent<MouseMode>("mousemodechange", {
-                detail: mode,
-            }),
-        );
-
-        if (mode === "relative") {
-            if (this.controlEnabled) {
-                void this.input?.requestPointerLock();
-            }
-        } else if (document.pointerLockElement === this.inputElement) {
-            document.exitPointerLock();
-        }
-    }
-
     public close(): void {
         if (this.closed) {
             return;
@@ -110,7 +103,25 @@ export class ConnectionInputController extends EventTarget {
 
         this.closed = true;
         document.removeEventListener("pointerlockchange", this.handlePointerLockChange);
+        this.hostCursorCleanup?.();
+        this.hostCursorCleanup = undefined;
         this.detachInput();
+    }
+
+    private setHostCursorVisible(visible: boolean): void {
+        if (this.closed || this.hostCursorVisibleValue === visible) {
+            return;
+        }
+
+        this.hostCursorVisibleValue = visible;
+        this.input?.setHostCursorVisible(visible);
+        this.dispatchEvent(
+            new CustomEvent<boolean>("hostcursorchange", {
+                detail: visible,
+            }),
+        );
+
+        this.applyHostCursorVisibility();
     }
 
     private syncInput(): void {
@@ -124,8 +135,6 @@ export class ConnectionInputController extends EventTarget {
             return;
         }
 
-        // Subscribe instead of polling `readyState`; the transport can emit the
-        // current state immediately and future transitions from one method.
         this.inputCleanup = this.transport.subscribeInputChannelState((state) => {
             if (state === "open") {
                 this.startInput();
@@ -150,10 +159,9 @@ export class ConnectionInputController extends EventTarget {
             },
         });
 
-        // Keyboard Lock captures keys such as Escape and Tab that the browser
-        // otherwise intercepts before the remote session can use them.
         input.start();
         this.input = input;
+        input.setHostCursorVisible(this.hostCursorVisibleValue);
         void input.lockKeyboard([
             "Escape",
             "Tab",
@@ -164,14 +172,34 @@ export class ConnectionInputController extends EventTarget {
             "ArrowRight",
         ]);
 
-        if (this.mouseMode === "relative") {
-            void input.requestPointerLock();
+        this.applyHostCursorVisibility();
+    }
+
+    private applyHostCursorVisibility(): void {
+        if (!this.controlEnabled || !this.input) {
+            return;
         }
+
+        if (this.hostCursorVisibleValue) {
+            this.input.setPointerLockOnClick(false);
+            if (document.pointerLockElement === this.inputElement) {
+                document.exitPointerLock();
+            }
+
+            return;
+        }
+
+        this.input.setPointerLockOnClick(this.inputOptions.pointerLockOnClick ?? true);
+        if (document.pointerLockElement === this.inputElement) {
+            return;
+        }
+
+        void this.input.requestPointerLock().catch(() => {
+            this.setPointerCaptured(false);
+        });
     }
 
     private stopInput(): void {
-        // Cancel the state subscription first so the close callback cannot
-        // recursively stop the same input controller.
         this.inputCleanup?.();
         this.inputCleanup = undefined;
         this.input?.stop();
@@ -180,11 +208,11 @@ export class ConnectionInputController extends EventTarget {
         if (document.pointerLockElement === this.inputElement) {
             document.exitPointerLock();
         }
+
+        this.setPointerCaptured(false);
     }
 
     private disableControl(): void {
-        // A closed input channel means remote control is no longer possible.
-        // Reflect that through the same public event used by explicit disabling.
         if (!this.controlEnabled) {
             return;
         }
@@ -197,11 +225,25 @@ export class ConnectionInputController extends EventTarget {
         );
     }
 
-    private readonly handlePointerLockChange = (): void => {
-        if (document.pointerLockElement === this.inputElement || this.mouseMode !== "relative") {
+    private setPointerCaptured(captured: boolean): void {
+        if (this.pointerCaptured === captured) {
             return;
         }
 
-        this.setMouseMode("absolute");
+        this.pointerCaptured = captured;
+        this.dispatchEvent(
+            new CustomEvent<boolean>("pointercapturechange", {
+                detail: captured,
+            }),
+        );
+    }
+
+    private readonly handlePointerLockChange = (): void => {
+        const captured = document.pointerLockElement === this.inputElement;
+        this.setPointerCaptured(captured);
+
+        if (captured && this.hostCursorVisibleValue) {
+            document.exitPointerLock();
+        }
     };
 }

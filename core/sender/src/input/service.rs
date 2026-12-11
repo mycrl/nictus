@@ -21,9 +21,12 @@ use usbip::{
     UsbInterfaceHandler, UsbIpServer, hid::HidDescriptorType,
 };
 
-use windows::Win32::UI::{
-    Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC_EX, MapVirtualKeyW},
-    WindowsAndMessaging::SetCursorPos,
+use windows::Win32::{
+    Foundation::POINT,
+    UI::{
+        Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC_EX, MapVirtualKeyW},
+        WindowsAndMessaging::{GetCursorPos, SetCursorPos},
+    },
 };
 
 use crate::input::{
@@ -175,6 +178,7 @@ impl UsbIp {
         &mut self,
         message: &InputMessage,
         bounds: Option<InputBounds>,
+        allow_position_sync: bool,
     ) -> Result<()> {
         self.handler
             .lock()
@@ -182,7 +186,7 @@ impl UsbIp {
             .as_any()
             .downcast_mut::<NictusHidHandler>()
             .ok_or(InputError::UsbIpUnavailable)?
-            .send(message, bounds)
+            .send(message, bounds, allow_position_sync)
     }
 
     fn attach(&mut self) -> Result<()> {
@@ -319,10 +323,15 @@ impl NictusHidHandler {
         }
     }
 
-    fn send(&mut self, message: &InputMessage, bounds: Option<InputBounds>) -> Result<()> {
+    fn send(
+        &mut self,
+        message: &InputMessage,
+        bounds: Option<InputBounds>,
+        allow_position_sync: bool,
+    ) -> Result<()> {
         match message {
             InputMessage::Keyboard(event) => self.send_keyboard(*event),
-            InputMessage::Mouse(event) => self.send_mouse(*event, bounds),
+            InputMessage::Mouse(event) => self.send_mouse(*event, bounds, allow_position_sync),
         }
     }
 
@@ -355,29 +364,24 @@ impl NictusHidHandler {
         Ok(())
     }
 
-    fn send_mouse(&mut self, event: MouseEvent, bounds: Option<InputBounds>) -> Result<()> {
+    fn send_mouse(
+        &mut self,
+        event: MouseEvent,
+        bounds: Option<InputBounds>,
+        allow_position_sync: bool,
+    ) -> Result<()> {
         match event {
-            MouseEvent::MoveRelative { dx, dy } => self.send_mouse_motion(dx, dy),
-            MouseEvent::MoveAbsolute { x, y } => {
-                let bounds = bounds.ok_or(InputError::UnsupportedEvent)?;
-                if bounds.width == 0 || bounds.height == 0 {
-                    return Err(InputError::UnsupportedEvent);
-                }
-
-                let target_x = i64::from(bounds.left)
-                    + i64::from(x) * i64::from(bounds.width.saturating_sub(1)) / 65_535;
-
-                let target_y = i64::from(bounds.top)
-                    + i64::from(y) * i64::from(bounds.height.saturating_sub(1)) / 65_535;
-
-                let target_x = i32::try_from(target_x).map_err(|_| InputError::UnsupportedEvent)?;
-                let target_y = i32::try_from(target_y).map_err(|_| InputError::UnsupportedEvent)?;
-
-                unsafe {
-                    SetCursorPos(target_x, target_y)?;
+            MouseEvent::SyncPosition { x, y } => {
+                if allow_position_sync {
+                    sync_cursor_position(x, y, bounds)?;
                 }
 
                 Ok(())
+            }
+            MouseEvent::MoveRelative { dx, dy } => {
+                let (dx, dy) = constrain_mouse_motion(dx, dy, bounds)?;
+
+                self.send_mouse_motion(dx, dy)
             }
             MouseEvent::Button { button, state } => {
                 let mask = button_mask(button);
@@ -610,6 +614,47 @@ fn button_mask(button: MouseButton) -> u8 {
         MouseButton::X1 => 1 << 3,
         MouseButton::X2 => 1 << 4,
     }
+}
+
+fn sync_cursor_position(x: u16, y: u16, bounds: Option<InputBounds>) -> Result<()> {
+    let Some(bounds) = bounds else {
+        return Ok(());
+    };
+    if bounds.width == 0 || bounds.height == 0 {
+        return Ok(());
+    }
+
+    let target_x =
+        i64::from(bounds.left) + i64::from(x) * i64::from(bounds.width.saturating_sub(1)) / 65_535;
+    let target_y =
+        i64::from(bounds.top) + i64::from(y) * i64::from(bounds.height.saturating_sub(1)) / 65_535;
+    let Ok(target_x) = i32::try_from(target_x) else {
+        return Ok(());
+    };
+    let Ok(target_y) = i32::try_from(target_y) else {
+        return Ok(());
+    };
+
+    if let Err(error) = unsafe { SetCursorPos(target_x, target_y) } {
+        tracing::debug!(%error, target_x, target_y, "best-effort cursor position sync failed");
+    }
+
+    Ok(())
+}
+
+fn constrain_mouse_motion(dx: i32, dy: i32, bounds: Option<InputBounds>) -> Result<(i32, i32)> {
+    let Some(bounds) = bounds else {
+        return Ok((dx, dy));
+    };
+
+    let mut position = POINT::default();
+    if let Err(error) = unsafe { GetCursorPos(&mut position) } {
+        tracing::debug!(%error, "failed to read cursor position; forwarding relative motion");
+
+        return Ok((dx, dy));
+    }
+
+    Ok(bounds.constrain_delta(position.x, position.y, dx, dy))
 }
 
 const SCAN_USAGE: [u8; 0x64] = build_scan_usage();

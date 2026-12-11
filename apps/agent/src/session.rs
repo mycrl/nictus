@@ -126,6 +126,8 @@ impl AgentMediaSession {
         desktop.cursor = config.capture.cursor;
         desktop.draw_border = config.capture.draw_border;
         desktop.input_enabled = config.input.enabled;
+        desktop.confine_cursor = config.input.confine_cursor;
+        desktop.sync_cursor_position = config.input.sync_cursor_position;
 
         Ok((media, desktop))
     }
@@ -148,6 +150,7 @@ impl AgentMediaSessionRuntime {
         let (failure_tx, failures) = tokio::sync::mpsc::unbounded_channel();
         let (media_config, desktop_config) =
             AgentMediaSession::media_config(config, session.settings.codec, nictus.graphics())?;
+
         let media = nictus
             .create_desktop_media_session(
                 media_config,

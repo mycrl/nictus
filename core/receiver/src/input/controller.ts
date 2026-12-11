@@ -20,7 +20,7 @@ export class InputController {
     public constructor({
         element,
         send,
-        contentArea,
+        inputGeometry,
         preventDefault = true,
         pointerLockOnClick = true,
     }: InputControllerOptions) {
@@ -32,7 +32,7 @@ export class InputController {
             element,
             (message) => this.emit(message),
             preventDefault,
-            contentArea,
+            inputGeometry,
         );
     }
 
@@ -120,6 +120,20 @@ export class InputController {
     }
 
     /**
+     * Enables pointer lock when the attached element is clicked.
+     */
+    public setPointerLockOnClick(enabled: boolean): void {
+        this.pointerLock.setPointerLockOnClick(enabled);
+    }
+
+    /**
+     * Enables or disables host cursor position correction.
+     */
+    public setHostCursorVisible(visible: boolean): void {
+        this.mouse.setHostCursorVisible(visible);
+    }
+
+    /**
      * Requests Keyboard Lock for browser-reserved key combinations.
      */
     public lockKeyboard(codes: string[]): Promise<void> {
@@ -204,7 +218,7 @@ export class InputController {
 
     private readonly handlePointerLockChange = (): void => {
         // Leaving pointer lock ends relative movement. Release held state before
-        // the application switches back to absolute mouse mode.
+        // the application resumes native cursor interaction.
         if (document.pointerLockElement !== this.element) {
             this.releaseAll();
         }

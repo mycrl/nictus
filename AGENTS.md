@@ -179,11 +179,13 @@ agent.toml
   device, and invokes `usbip.exe` to attach it. Report `1` is keyboard input and
   report `2` is relative mouse input. Relative reports are sent unchanged so
   Windows pointer acceleration does not desynchronize an internal position.
-  Absolute mouse events use `SetCursorPos` inside the capture bounds. Release
-  held keys and buttons and detach the USB/IP port before shutdown.
-- Input absolute coordinates are constrained to the active capture monitor's
-  desktop rectangle. Relative pointer deltas are clamped to the same monitor.
-  Console wheel `deltaY` is inverted at the Windows injection boundary.
+  Release held keys and buttons and detach the USB/IP port before shutdown.
+- Mouse motion uses relative events only. When the host cursor is visible,
+  relative deltas are clipped at the active capture monitor boundary; hidden
+  pointers bypass this clipping so games can keep raw pointer capture. Sparse
+  position-sync controls may correct a visible cursor at most once per second
+  and before button presses. Console wheel `deltaY` is inverted at the Windows
+  injection boundary.
 - Stop capture before releasing tracks, data channels, peer connections, and
   frames. Call `nictus_core::shutdown()` only after all librtc objects are gone.
 
@@ -249,18 +251,19 @@ for (auto& a : b) {
 - WebGPU canvas playback holds a Screen Wake Lock while presenting frames and
   reacquires it when the document becomes visible again. Native video fallback
   relies on the browser's built-in media playback power management.
-- The SDK owns media binding, audio playback, input content-area mapping, and
+- The SDK owns media binding, audio playback, input geometry scaling, and
   renderer shutdown. Applications own mounting and removing the supplied
   canvas or video element.
 - `MediaSessionConfig.inputElement` is independent of the render output. It may
-  be a wrapper or another layout node; pointer coordinates remain mapped to the
-  visible canvas/video content unless the application supplies `contentArea`.
+  be a wrapper or another layout node. Relative input scaling uses the visible
+  canvas/video content and decoded source dimensions.
 - WebGPU frame processors receive the copied source `GPUTexture` and return
   their owned presentation `GPUTexture`.
 - Keep the agent list compact with thin separators.
 - Keep connection-settings state in a dedicated component and restore its saved
   position.
-- Keep the local cursor visible in relative mouse mode; use Pointer Lock.
+- Pointer Lock follows host cursor visibility. Visible host cursors use native
+  browser cursor interaction; hidden host cursors use Pointer Lock.
 - Populate latency, RTT, FPS, bitrate, jitter, and loss from real WebRTC stats.
 
 ## Verification

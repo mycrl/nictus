@@ -129,7 +129,7 @@ pub struct Capture {
 
 impl Capture {
     fn default_cursor() -> bool {
-        true
+        false
     }
 
     fn default_draw_border() -> bool {
@@ -186,17 +186,43 @@ impl Audio {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Input {
     /// Whether the console may inject mouse and keyboard events.
     #[serde(default = "Input::default_enable")]
     pub enabled: bool,
+    /// Whether visible relative pointer movement is confined to the captured
+    /// display.
+    #[serde(default = "Input::default_confine_cursor")]
+    pub confine_cursor: bool,
+    /// Whether the browser may periodically correct the visible host cursor
+    /// position.
+    #[serde(default = "Input::default_sync_cursor_position")]
+    pub sync_cursor_position: bool,
 }
 
 impl Input {
     fn default_enable() -> bool {
         true
+    }
+
+    fn default_confine_cursor() -> bool {
+        true
+    }
+
+    fn default_sync_cursor_position() -> bool {
+        true
+    }
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Self {
+            enabled: Self::default_enable(),
+            confine_cursor: Self::default_confine_cursor(),
+            sync_cursor_position: Self::default_sync_cursor_position(),
+        }
     }
 }
 
@@ -233,8 +259,8 @@ impl Streaming {
         let Some(name) = self.encoder_name(codec) else {
             return Ok(None);
         };
-        let codec_id = Self::codec_id(codec);
 
+        let codec_id = Self::codec_id(codec);
         VideoCodecCatalog::encoder_implementations(codec_id, graphics)
             .into_iter()
             .find(|implementation| {

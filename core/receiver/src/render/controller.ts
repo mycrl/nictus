@@ -1,3 +1,4 @@
+import type { InputGeometry } from "../input/index";
 import type {
     FrameTextureProcessor,
     MediaSessionOutput,
@@ -106,10 +107,10 @@ export class MediaOutputController extends EventTarget {
     }
 
     /**
-     * Returns the visible video rectangle used for pointer coordinates.
+     * Returns visible video geometry used to scale relative pointer input.
      */
-    public contentArea(element: HTMLElement): DOMRect {
-        return this.renderer.contentArea(element);
+    public inputGeometry(element: HTMLElement): InputGeometry {
+        return this.renderer.inputGeometry(element);
     }
 
     /**

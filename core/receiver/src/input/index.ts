@@ -8,9 +8,14 @@
 export { InputController } from "./controller";
 
 /**
- * Browser pointer mode used by the application UI.
+ * Pointer visibility reported by the host.
  */
-export type MouseMode = "absolute" | "relative";
+export interface HostCursorState {
+    /**
+     * Whether Windows currently reports the cursor as visible.
+     */
+    visible: boolean;
+}
 
 /**
  * Direction of a keyboard or mouse-button transition.
@@ -62,8 +67,8 @@ export type MouseButton = "left" | "right" | "middle" | "x1" | "x2";
  * Pointer movement, button, or wheel transition.
  */
 export type MouseInputEvent =
+    | { syncPosition: { x: number; y: number } }
     | { moveRelative: { dx: number; dy: number } }
-    | { moveAbsolute: { x: number; y: number } }
     | { button: { button: MouseButton; state: KeyState } }
     | { wheel: { delta: number } }
     | { horizontalWheel: { delta: number } };
@@ -79,6 +84,24 @@ export type InputMessage = { keyboard: KeyboardInputEvent } | { mouse: MouseInpu
 export type InputMessageSink = (message: Uint8Array) => void;
 
 /**
+ * Visible video geometry and scale from CSS pixels to decoded video pixels.
+ */
+export interface InputGeometry {
+    /**
+     * Visible video rectangle in client coordinates, excluding letterboxing.
+     */
+    area: DOMRect;
+    /**
+     * Horizontal decoded-pixels-per-CSS-pixel ratio.
+     */
+    scaleX: number;
+    /**
+     * Vertical decoded-pixels-per-CSS-pixel ratio.
+     */
+    scaleY: number;
+}
+
+/**
  * DOM element and behavior used by {@link InputController}.
  */
 export interface InputControllerOptions {
@@ -87,13 +110,9 @@ export interface InputControllerOptions {
      */
     element: HTMLElement;
     /**
-     * Resolves the visible video rectangle inside the attached element.
-     *
-     * WebGPU presentation can letterbox a canvas independently of its CSS
-     * bounds. Supplying this callback keeps absolute pointer coordinates
-     * aligned with the rendered video.
+     * Resolves visible video geometry for relative movement scaling.
      */
-    contentArea?: (element: HTMLElement) => DOMRect;
+    inputGeometry?: (element: HTMLElement) => InputGeometry;
     /**
      * Sends one encoded message to the active input transport.
      */

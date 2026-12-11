@@ -1,4 +1,5 @@
 import { AdaptiveJitterBufferController } from "../jitter/index";
+import type { HostCursorState } from "../input/index";
 import { PeerConnectionController } from "./peer";
 import { SignalChannel, type Signal } from "./signaling";
 import { StreamStatsReader, type StreamStats } from "./stats";
@@ -172,6 +173,13 @@ export class MediaSessionBackend extends EventTarget {
      */
     public subscribeInputChannelState(listener: (state: RTCDataChannelState) => void): () => void {
         return this.peer.subscribeInputChannelState(listener);
+    }
+
+    /**
+     * Subscribes to host cursor visibility without exposing the data channel.
+     */
+    public subscribeHostCursorState(listener: (state: HostCursorState) => void): () => void {
+        return this.peer.subscribeHostCursorState(listener);
     }
 
     /**

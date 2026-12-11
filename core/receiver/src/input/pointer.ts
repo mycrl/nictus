@@ -15,12 +15,22 @@ interface PointerLockOptions {
  */
 export class PointerLockController {
     private readonly keyboardLock?: KeyboardLock;
+    private pointerLockOnClick: boolean;
 
     public constructor(
         private readonly element: HTMLElement,
-        private readonly pointerLockOnClick: boolean,
+        pointerLockOnClick: boolean,
     ) {
         this.keyboardLock = (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
+        this.pointerLockOnClick = pointerLockOnClick;
+    }
+
+    /**
+     * Enables or disables pointer lock requests triggered by clicking the
+     * attached element.
+     */
+    public setPointerLockOnClick(enabled: boolean): void {
+        this.pointerLockOnClick = enabled;
     }
 
     /**

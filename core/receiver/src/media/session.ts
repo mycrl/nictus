@@ -1,5 +1,4 @@
 import { ConnectionInputController, type StreamingInputOptions } from "../connection/input";
-import type { MouseMode } from "../input/index";
 import {
     MediaOutputController,
     type MediaSessionOutput,
@@ -169,7 +168,8 @@ export class MediaSessionConfig implements MediaSessionBackendConfig {
  *
  * Events:
  * - `controlchange` carries the enabled state in `detail`.
- * - `mousemodechange` carries {@link MouseMode} in `detail`.
+ * - `hostcursorchange` carries host cursor visibility.
+ * - `pointercapturechange` carries whether Pointer Lock is currently active.
  * - `audiostatechange` carries the requested audio playback state in `detail`.
  * - `error` carries a fatal renderer error in `detail`; the owning session
  *   closes itself after forwarding the same error.
@@ -192,7 +192,8 @@ export class MediaSessionMedia extends EventTarget {
         this.stats = new StatsSampler(() => backend.getStats());
         this.input = new ConnectionInputController(backend, inputOptions);
         this.input.addEventListener("controlchange", this.handleControlChange);
-        this.input.addEventListener("mousemodechange", this.handleMouseModeChange);
+        this.input.addEventListener("hostcursorchange", this.handleHostCursorChange);
+        this.input.addEventListener("pointercapturechange", this.handlePointerCaptureChange);
         this.outputController.addEventListener("error", this.handleOutputError);
         this.outputController.addEventListener("audiostatechange", this.handleAudioStateChange);
         this.outputController.attachStream(backend.mediaStream);
@@ -243,10 +244,10 @@ export class MediaSessionMedia extends EventTarget {
     public attachInput(element: HTMLElement, options?: StreamingInputOptions): void {
         this.input.attachInput(element, {
             ...options,
-            contentArea:
-                options?.contentArea ??
-                this.inputOptions.contentArea ??
-                ((target) => this.outputController.contentArea(target)),
+            inputGeometry:
+                options?.inputGeometry ??
+                this.inputOptions.inputGeometry ??
+                ((target) => this.outputController.inputGeometry(target)),
         });
     }
 
@@ -265,10 +266,17 @@ export class MediaSessionMedia extends EventTarget {
     }
 
     /**
-     * Selects absolute desktop or relative pointer movement.
+     * Returns whether the browser currently owns Pointer Lock.
      */
-    public setMouseMode(mode: MouseMode): void {
-        this.input.setMouseMode(mode);
+    public get pointerLockActive(): boolean {
+        return this.input.pointerLockActive;
+    }
+
+    /**
+     * Returns whether Windows currently reports its cursor as visible.
+     */
+    public get hostCursorVisible(): boolean {
+        return this.input.hostCursorVisible;
     }
 
     /**
@@ -292,7 +300,8 @@ export class MediaSessionMedia extends EventTarget {
         this.closed = true;
 
         this.input.removeEventListener("controlchange", this.handleControlChange);
-        this.input.removeEventListener("mousemodechange", this.handleMouseModeChange);
+        this.input.removeEventListener("hostcursorchange", this.handleHostCursorChange);
+        this.input.removeEventListener("pointercapturechange", this.handlePointerCaptureChange);
 
         this.outputController.removeEventListener("error", this.handleOutputError);
         this.outputController.removeEventListener("audiostatechange", this.handleAudioStateChange);
@@ -310,9 +319,14 @@ export class MediaSessionMedia extends EventTarget {
         this.dispatchEvent(new CustomEvent<boolean>("controlchange", { detail }));
     };
 
-    private readonly handleMouseModeChange = (event: Event): void => {
-        const { detail } = event as CustomEvent<MouseMode>;
-        this.dispatchEvent(new CustomEvent<MouseMode>("mousemodechange", { detail }));
+    private readonly handleHostCursorChange = (event: Event): void => {
+        const { detail } = event as CustomEvent<boolean>;
+        this.dispatchEvent(new CustomEvent<boolean>("hostcursorchange", { detail }));
+    };
+
+    private readonly handlePointerCaptureChange = (event: Event): void => {
+        const { detail } = event as CustomEvent<boolean>;
+        this.dispatchEvent(new CustomEvent<boolean>("pointercapturechange", { detail }));
     };
 
     private readonly handleOutputError = (event: Event): void => {
