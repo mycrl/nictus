@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow = { workspace = true }
 axum = { version = "0.8", features = ["ws"] }
+axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
 clap = { workspace = true }
 futures-util = { workspace = true }
 gateway = { workspace = true }

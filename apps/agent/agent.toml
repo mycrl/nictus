@@ -1,5 +1,8 @@
 [broker]
+# Use an https URL to connect with TLS. WebSocket wss is derived automatically.
 address = "http://127.0.0.1:8080"
+# Optional private CA used to verify a broker certificate.
+# ca-certificate = "./certs/broker-ca.pem"
 name = "Nictus Agent"
 heartbeat-seconds = 10
 reconnect-seconds = 3

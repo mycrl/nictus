@@ -12,5 +12,8 @@
         "./apps/console",
         "./gateway",
         "./core/receiver"
-    ]
+    ],
+    "devDependencies": {
+        "commander": "15.1.0"
+    }
 }

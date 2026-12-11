@@ -1,4 +1,8 @@
-use std::{fs, path::Path, sync::Arc};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use anyhow::{Context, Result, bail};
 use gateway::VideoCodec;
@@ -18,6 +22,12 @@ use url::Url;
 pub struct Broker {
     /// Broker base URL, for example `http://127.0.0.1:8080`.
     pub address: String,
+    /// Optional PEM-encoded CA certificate used to verify the broker.
+    ///
+    /// Public roots are always trusted. Configure this field when the broker
+    /// uses a certificate issued by a private CA. The path is resolved from the
+    /// agent process working directory.
+    pub ca_certificate: Option<PathBuf>,
     /// Name shown to consoles.
     pub name: String,
     /// Heartbeat interval in seconds.
@@ -354,7 +364,20 @@ impl Config {
                 bail!("broker.name must not be empty");
             }
 
-            config.broker.websocket_url()?;
+            let websocket_url = config.broker.websocket_url()?;
+
+            if config.broker.ca_certificate.is_some() && !websocket_url.starts_with("wss://") {
+                bail!("broker.ca-certificate requires an https broker.address");
+            }
+
+            if let Some(path) = &config.broker.ca_certificate
+                && !path.is_file()
+            {
+                bail!(
+                    "broker.ca-certificate does not exist or is not a file: {}",
+                    path.display()
+                );
+            }
 
             if config.graphics.adapter.trim().is_empty() {
                 bail!("graphics.adapter must not be empty");

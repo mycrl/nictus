@@ -49,7 +49,8 @@ impl Agent {
         }
 
         let websocket_url = config.broker.websocket_url()?;
-        let io = transport::connect(&websocket_url).await?;
+        let io =
+            transport::connect(&websocket_url, config.broker.ca_certificate.as_deref()).await?;
         let connection = Arc::new(GatewayConnection::client(io)?);
         let mut agent_service = tokio::spawn(serve_agent_sessions(
             connection.clone(),
