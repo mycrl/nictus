@@ -22,13 +22,14 @@ use std::sync::{
 };
 
 use crate::{
+    adapter::VideoCodecCatalog,
     capture::initialize_runtime,
-    codec::{remove_log_handler, set_log_handler},
+    codec::{VideoCodec, VideoCodecId, remove_log_handler, set_log_handler},
     desktop::{
         DesktopMediaSession, DesktopMediaSessionConfig, Result as DesktopResult,
         select_hardware_encoder,
     },
-    hal::{AdapterLuid, Graphics},
+    hal::{AdapterInfo, AdapterLuid, Graphics, GraphicsError},
     session::{
         MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionSignaling,
         Result as MediaSessionResult, SessionInfo, create_media_session,
@@ -113,6 +114,8 @@ pub fn initialize() -> bool {
     set_log_handler();
     INITIALIZED.store(true, Ordering::Release);
 
+    tracing::info!(target: "nictus", "Nictus Core initialized");
+
     true
 }
 
@@ -134,6 +137,8 @@ pub fn shutdown() {
     if INITIALIZED.swap(false, Ordering::AcqRel) {
         remove_log_handler();
         shutdown_streamer();
+
+        tracing::info!(target: "nictus", "Nictus Core shut down");
     }
 }
 
@@ -145,6 +150,25 @@ pub(crate) fn check_initialized() -> MediaSessionResult<()> {
     }
 }
 
+/// Policy used by [`Nictus::new`] to place the shared D3D11 device.
+///
+/// Automatic selection probes hardware adapters and prefers the one with the
+/// greatest number of usable hardware video encoders. The selected device is
+/// fixed for the lifetime of the [`Nictus`] instance.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum AdapterSelection {
+    /// Probe hardware adapters and prefer the best available video encoder.
+    #[default]
+    Auto,
+    /// Let Windows and D3D11 choose the default hardware device.
+    SystemDefault,
+    /// Select the best matching adapter whose description contains this text.
+    ///
+    /// Matching is case-insensitive. For example, `NVIDIA` and `Intel` select
+    /// adapters from those vendors without requiring a LUID.
+    Name(String),
+}
+
 /// One Nictus SDK instance and its shared D3D11 graphics device.
 pub struct Nictus {
     graphics: Arc<Graphics>,
@@ -152,6 +176,10 @@ pub struct Nictus {
 
 impl Nictus {
     /// Creates the SDK graphics device.
+    ///
+    /// Core probes hardware adapters and chooses the one with the best usable
+    /// video encoder support. The selected adapter remains fixed for this
+    /// instance.
     ///
     /// Call [`initialize`] before creating the instance. The returned value can
     /// be shared by multiple concurrent media sessions, but each process should
@@ -169,10 +197,35 @@ impl Nictus {
     /// # Ok::<(), nictus_core::session::MediaSessionError>(())
     /// ```
     pub fn new() -> MediaSessionResult<Self> {
+        Self::new_with_adapter_selection(AdapterSelection::Auto)
+    }
+
+    /// Creates the SDK using an explicit adapter selection policy.
+    ///
+    /// Automatic selection never requires a raw adapter LUID. Applications
+    /// that need a human-readable override can use
+    /// [`AdapterSelection::Name`], while [`Nictus::new_for_adapter`] remains
+    /// available for engine integrations that already know the exact LUID.
+    ///
+    /// ```no_run
+    /// use nictus_core::{AdapterSelection, Nictus};
+    ///
+    /// let nictus = Nictus::new_with_adapter_selection(
+    ///     AdapterSelection::Name("NVIDIA".to_owned()),
+    /// )?;
+    /// # Ok::<(), nictus_core::session::MediaSessionError>(())
+    /// ```
+    pub fn new_with_adapter_selection(selection: AdapterSelection) -> MediaSessionResult<Self> {
         check_initialized()?;
 
+        tracing::info!(
+            target: "graphics",
+            selection = ?selection,
+            "creating Nictus graphics device"
+        );
+
         Ok(Self {
-            graphics: Arc::new(Graphics::new()?),
+            graphics: Self::create_graphics(selection)?,
         })
     }
 
@@ -192,9 +245,168 @@ impl Nictus {
     pub fn new_for_adapter(adapter_luid: AdapterLuid) -> MediaSessionResult<Self> {
         check_initialized()?;
 
+        tracing::info!(
+            target: "graphics",
+            luid = ?adapter_luid,
+            "creating Nictus graphics device on requested adapter"
+        );
+
         Ok(Self {
             graphics: Arc::new(Graphics::new_for_adapter(adapter_luid)?),
         })
+    }
+
+    fn create_graphics(selection: AdapterSelection) -> MediaSessionResult<Arc<Graphics>> {
+        match selection {
+            AdapterSelection::SystemDefault => {
+                tracing::info!(
+                    target: "graphics",
+                    selection = "system-default",
+                    "using the Windows default D3D11 adapter"
+                );
+
+                Ok(Arc::new(Graphics::new()?))
+            }
+            AdapterSelection::Name(name) => Self::select_adapter(Some(&name))?
+                .map(|(_, graphics)| graphics)
+                .ok_or_else(|| GraphicsError::AdapterNameNotFound(name).into()),
+            AdapterSelection::Auto => {
+                if let Some((_, graphics)) = Self::select_adapter(None)? {
+                    return Ok(graphics);
+                }
+
+                tracing::warn!(
+                    target: "graphics",
+                    "no adapter exposed a hardware video encoder; using the Windows default D3D11 adapter"
+                );
+
+                Ok(Arc::new(Graphics::new()?))
+            }
+        }
+    }
+
+    fn select_adapter(
+        name: Option<&str>,
+    ) -> MediaSessionResult<Option<(AdapterInfo, Arc<Graphics>)>> {
+        let wanted = name.map(|name| name.trim().to_lowercase());
+        let mut best = None;
+        let mut last_error = None;
+        let mut matched_adapters = 0;
+        let mut probed_adapters = 0;
+
+        for adapter in Graphics::available_adapters()? {
+            if adapter.software {
+                continue;
+            }
+
+            if let Some(wanted) = &wanted
+                && !adapter.name.to_lowercase().contains(wanted)
+            {
+                continue;
+            }
+
+            matched_adapters += 1;
+
+            let graphics = match Graphics::new_for_adapter(adapter.luid) {
+                Ok(graphics) => Arc::new(graphics),
+                Err(error) => {
+                    last_error = Some(error);
+                    continue;
+                }
+            };
+
+            probed_adapters += 1;
+
+            let implementations = [VideoCodecId::AVC, VideoCodecId::HEVC, VideoCodecId::AV1]
+                .into_iter()
+                .flat_map(|codec| VideoCodecCatalog::encoder_implementations(codec, &graphics))
+                .collect::<Vec<_>>();
+            let score = Self::encoder_adapter_score(&implementations);
+            let encoder_names = implementations
+                .iter()
+                .map(VideoCodec::codec_name)
+                .collect::<Vec<_>>()
+                .join(", ");
+
+            tracing::info!(
+                target: "graphics",
+                adapter = %adapter.name,
+                luid = ?adapter.luid,
+                score,
+                encoder_count = implementations.len(),
+                encoders = %encoder_names,
+                "probed video-encoder adapter"
+            );
+
+            if best
+                .as_ref()
+                .is_none_or(|(best_score, _, _)| score > *best_score)
+            {
+                best = Some((score, adapter, graphics));
+            }
+        }
+
+        let Some((score, adapter, graphics)) = best else {
+            if wanted.is_some() {
+                tracing::warn!(
+                    target: "graphics",
+                    requested = name.unwrap_or_default(),
+                    matched_adapters,
+                    probed_adapters,
+                    "no adapter matched the configured name or could be opened"
+                );
+
+                return Err(last_error
+                    .unwrap_or_else(|| {
+                        GraphicsError::AdapterNameNotFound(name.unwrap_or_default().to_owned())
+                    })
+                    .into());
+            }
+
+            tracing::warn!(
+                target: "graphics",
+                matched_adapters,
+                probed_adapters,
+                "no hardware adapter was available for video-encoder probing"
+            );
+
+            return Ok(None);
+        };
+
+        if wanted.is_none() && score == 0 {
+            tracing::warn!(
+                target: "graphics",
+                matched_adapters,
+                probed_adapters,
+                "hardware adapters were found, but none exposed a usable hardware video encoder"
+            );
+
+            return Ok(None);
+        }
+
+        tracing::info!(
+            target: "graphics",
+            requested = name.unwrap_or("auto"),
+            matched_adapters,
+            probed_adapters,
+            adapter = %adapter.name,
+            luid = ?adapter.luid,
+            score,
+            "selected shared D3D11 adapter"
+        );
+
+        Ok(Some((adapter, graphics)))
+    }
+
+    fn encoder_adapter_score(implementations: &[VideoCodec]) -> u32 {
+        implementations
+            .iter()
+            .map(|implementation| match implementation {
+                VideoCodec::Nvidia(_) => 100,
+                VideoCodec::Qsv(_) => 80,
+                VideoCodec::Fallback(_) => 0,
+            })
+            .sum()
     }
 
     /// Returns the graphics device shared by this instance.

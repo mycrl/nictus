@@ -768,6 +768,12 @@ impl MediaSession {
         self.peer.set_local_description(offer.clone()).await?;
         self.signaling.on_signal(Signal::Offer(offer.into()));
 
+        tracing::info!(
+            target: "rtc",
+            session_id = %self.session.id,
+            "WebRTC offer created and delivered"
+        );
+
         Ok(())
     }
 
@@ -806,6 +812,12 @@ impl MediaSession {
                 let answer = self.peer.create_answer().await?;
                 self.peer.set_local_description(answer.clone()).await?;
                 self.signaling.on_signal(Signal::Answer(answer.into()));
+
+                tracing::info!(
+                    target: "rtc",
+                    session_id = %self.session.id,
+                    "remote WebRTC offer applied and answer delivered"
+                );
             }
             Signal::Answer(answer) => {
                 if self.remote_description {
@@ -813,6 +825,12 @@ impl MediaSession {
                 }
 
                 self.apply_remote_description(answer).await?;
+
+                tracing::info!(
+                    target: "rtc",
+                    session_id = %self.session.id,
+                    "remote WebRTC answer applied"
+                );
             }
             Signal::IceCandidate(candidate) => {
                 if self.remote_description {
@@ -860,6 +878,7 @@ impl Drop for MediaSession {
 }
 
 struct MediaSessionObserver {
+    session_id: Arc<str>,
     signaling: Arc<dyn MediaSessionSignaling>,
     media_active: Arc<AtomicBool>,
     input_handler: Arc<Mutex<Option<Arc<InputHandler>>>>,
@@ -868,11 +887,18 @@ struct MediaSessionObserver {
 
 impl RTCPeerConnectionObserver for MediaSessionObserver {
     fn on_connection_change(&self, state: PeerConnectionState) {
-        self.signaling.on_state_change(state.into());
-        self.media_active.store(
-            state == PeerConnectionState::PeerConnectionStateConnected,
-            Ordering::Release,
+        let state: MediaSessionState = state.into();
+
+        tracing::info!(
+            target: "rtc",
+            session_id = %self.session_id,
+            state = ?state,
+            "WebRTC media session state changed"
         );
+
+        self.signaling.on_state_change(state);
+        self.media_active
+            .store(state == MediaSessionState::Connected, Ordering::Release);
     }
 
     fn on_ice_candidate(&self, candidate: RTCIceCandidate) {
@@ -892,6 +918,12 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
                 _channel: channel,
                 _listener: listener,
             });
+
+            tracing::info!(
+                target: "input",
+                session_id = %self.session_id,
+                "remote input data channel attached"
+            );
         }
     }
 }
@@ -981,6 +1013,7 @@ where
     let input_channels = Arc::new(Mutex::new(Vec::new()));
 
     let observer = MediaSessionObserver {
+        session_id: Arc::from(session.id.as_str()),
         signaling: signaling.clone(),
         media_active,
         input_handler: input_handler.clone(),

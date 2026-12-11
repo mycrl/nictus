@@ -39,7 +39,8 @@ use windows::{
                     DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12,
                     DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
                 },
-                CreateDXGIFactory1, IDXGIAdapter, IDXGIAdapter1, IDXGIDevice, IDXGIFactory1,
+                CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIAdapter, IDXGIAdapter1,
+                IDXGIDevice, IDXGIFactory1,
             },
         },
     },
@@ -82,6 +83,10 @@ pub enum GraphicsError {
     /// No DXGI adapter with the requested LUID is available to the process.
     #[error("the requested DXGI adapter was not found")]
     AdapterNotFound,
+
+    /// No DXGI adapter description matched the configured name.
+    #[error("no DXGI adapter matched `{0}`")]
+    AdapterNameNotFound(String),
 }
 
 /// A stable identifier for one physical or software DXGI adapter.
@@ -103,6 +108,23 @@ impl AdapterLuid {
     }
 }
 
+/// Metadata for one DXGI adapter available to the process.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdapterInfo {
+    /// Stable adapter identifier.
+    pub luid: AdapterLuid,
+    /// Human-readable adapter description.
+    pub name: String,
+    /// PCI vendor identifier.
+    pub vendor_id: u32,
+    /// PCI device identifier.
+    pub device_id: u32,
+    /// Dedicated video memory reported by DXGI.
+    pub dedicated_video_memory: usize,
+    /// Whether DXGI identifies this adapter as a software renderer.
+    pub software: bool,
+}
+
 /// The single D3D11 device shared by capture, conversion, and encoding.
 ///
 /// The immediate context is protected for use from multiple threads. GPU
@@ -110,10 +132,16 @@ impl AdapterLuid {
 pub struct Graphics {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
+    adapter_luid: AdapterLuid,
 }
 
 impl Graphics {
-    /// Creates the default hardware D3D11 device with capture and video support.
+    /// Creates a hardware D3D11 device with capture and video support.
+    ///
+    /// This constructor uses the system default hardware device. Callers that
+    /// need deterministic encoder placement should use
+    /// [`Graphics::new_for_adapter`] or the higher-level
+    /// [`crate::Nictus::new_with_adapter_selection`] API.
     ///
     /// ```no_run
     /// use nictus_core::hal::Graphics;
@@ -124,6 +152,65 @@ impl Graphics {
     /// ```
     pub fn new() -> Result<Self, GraphicsError> {
         Self::create(None)
+    }
+
+    /// Enumerates all DXGI adapters currently visible to the process.
+    ///
+    /// Software adapters are included and marked through
+    /// [`AdapterInfo::software`].
+    ///
+    /// ```no_run
+    /// use nictus_core::hal::Graphics;
+    ///
+    /// for adapter in Graphics::available_adapters()? {
+    ///     println!("{}: {:?}", adapter.name, adapter.luid);
+    /// }
+    /// # Ok::<(), nictus_core::hal::GraphicsError>(())
+    /// ```
+    pub fn available_adapters() -> Result<Vec<AdapterInfo>, GraphicsError> {
+        let factory = unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }?;
+        let mut adapters = Vec::new();
+        let mut index = 0;
+
+        loop {
+            let adapter = match unsafe { factory.EnumAdapters1(index) } {
+                Ok(adapter) => adapter,
+                Err(_) => break,
+            };
+
+            let description = unsafe { adapter.GetDesc1() }?;
+            let name_len = description
+                .Description
+                .iter()
+                .position(|character| *character == 0)
+                .unwrap_or(description.Description.len());
+
+            adapters.push(AdapterInfo {
+                luid: AdapterLuid::new(
+                    description.AdapterLuid.LowPart,
+                    description.AdapterLuid.HighPart,
+                ),
+                name: String::from_utf16_lossy(&description.Description[..name_len]),
+                vendor_id: description.VendorId,
+                device_id: description.DeviceId,
+                dedicated_video_memory: description.DedicatedVideoMemory,
+                software: description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0,
+            });
+
+            index += 1;
+        }
+
+        let software_adapters = adapters.iter().filter(|adapter| adapter.software).count();
+
+        tracing::info!(
+            target: "graphics",
+            total_adapters = adapters.len(),
+            hardware_adapters = adapters.len() - software_adapters,
+            software_adapters,
+            "enumerated DXGI adapters"
+        );
+
+        Ok(adapters)
     }
 
     /// Creates a hardware D3D11 device on one specific DXGI adapter.
@@ -141,7 +228,7 @@ impl Graphics {
                     return Err(GraphicsError::AdapterNotFound);
                 }
             };
-            
+
             let description = unsafe { adapter.GetDesc1() }?;
             if description.AdapterLuid.LowPart == adapter_luid.low_part
                 && description.AdapterLuid.HighPart == adapter_luid.high_part
@@ -191,10 +278,15 @@ impl Graphics {
                 .SetMultithreadProtected(true);
         }
 
-        {
+        let adapter_luid = {
             let dxgi_device = device.cast::<IDXGIDevice>()?;
             let adapter = unsafe { dxgi_device.GetAdapter()? };
             let description = unsafe { adapter.GetDesc()? };
+            let adapter_luid = AdapterLuid::new(
+                description.AdapterLuid.LowPart,
+                description.AdapterLuid.HighPart,
+            );
+
             let name_len = description
                 .Description
                 .iter()
@@ -209,9 +301,15 @@ impl Graphics {
                 luid = ?description.AdapterLuid,
                 "created shared D3D11 graphics"
             );
-        }
 
-        Ok(Self { device, context })
+            adapter_luid
+        };
+
+        Ok(Self {
+            device,
+            context,
+            adapter_luid,
+        })
     }
 
     /// Returns the shared D3D11 device.
@@ -222,6 +320,33 @@ impl Graphics {
     /// Returns the shared immediate D3D11 context.
     pub fn context(&self) -> &ID3D11DeviceContext {
         &self.context
+    }
+
+    /// Returns the DXGI adapter that owns this device.
+    ///
+    /// ```no_run
+    /// use nictus_core::hal::Graphics;
+    ///
+    /// let graphics = Graphics::new()?;
+    /// println!("{:?}", graphics.adapter_luid());
+    /// # Ok::<(), nictus_core::hal::GraphicsError>(())
+    /// ```
+    pub fn adapter_luid(&self) -> AdapterLuid {
+        self.adapter_luid
+    }
+
+    /// Returns whether `device` is the underlying COM device used by this
+    /// graphics context.
+    ///
+    /// ```no_run
+    /// use nictus_core::hal::Graphics;
+    ///
+    /// let graphics = Graphics::new()?;
+    /// assert!(graphics.uses_device(graphics.device()));
+    /// # Ok::<(), nictus_core::hal::GraphicsError>(())
+    /// ```
+    pub fn uses_device(&self, device: &ID3D11Device) -> bool {
+        self.device.as_raw() == device.as_raw()
     }
 
     /// Returns a retained native device handle for transfer to FFmpeg.

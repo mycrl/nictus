@@ -3,9 +3,10 @@ use std::{fs, path::Path, sync::Arc};
 use anyhow::{Context, Result, bail};
 use gateway::VideoCodec;
 use nictus_core::{
+    AdapterSelection,
     adapter::VideoCodecCatalog,
     codec::{VideoCodec as VideoCodecImplementation, VideoCodecId, VideoCodecType},
-    hal::Graphics,
+    hal::Graphics as CoreGraphics,
     streamer::VideoResolution,
 };
 
@@ -53,6 +54,44 @@ impl Broker {
 
     fn default_reconnect() -> u64 {
         3
+    }
+}
+
+/// Graphics-device selection settings.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct GraphicsConfig {
+    /// `auto`, `default`, or a case-insensitive adapter name substring.
+    ///
+    /// `auto` probes hardware adapters and prefers the adapter with the best
+    /// usable video encoder support. `default` uses the Windows default D3D11
+    /// device. Any other value matches the DXGI adapter description.
+    #[serde(default = "GraphicsConfig::default_adapter")]
+    pub adapter: String,
+}
+
+impl GraphicsConfig {
+    /// Resolves the configured value into a Core adapter-selection policy.
+    pub fn adapter_selection(&self) -> AdapterSelection {
+        let value = self.adapter.trim();
+
+        match value.to_ascii_lowercase().as_str() {
+            "auto" => AdapterSelection::Auto,
+            "default" | "system-default" => AdapterSelection::SystemDefault,
+            _ => AdapterSelection::Name(value.to_owned()),
+        }
+    }
+
+    fn default_adapter() -> String {
+        "auto".to_owned()
+    }
+}
+
+impl Default for GraphicsConfig {
+    fn default() -> Self {
+        Self {
+            adapter: Self::default_adapter(),
+        }
     }
 }
 
@@ -175,7 +214,7 @@ impl Streaming {
     pub fn encoder(
         &self,
         codec: VideoCodec,
-        graphics: &Arc<Graphics>,
+        graphics: &Arc<CoreGraphics>,
     ) -> Result<Option<VideoCodecImplementation>> {
         if !self.codec_enabled(codec) {
             bail!("codec {codec:?} is disabled in streaming.codecs");
@@ -196,7 +235,7 @@ impl Streaming {
             .ok_or_else(|| anyhow::anyhow!("unsupported encoder `{name}` for {codec:?}"))
     }
 
-    pub(crate) fn validate(&self, graphics: &Arc<Graphics>) -> Result<()> {
+    pub(crate) fn validate(&self, graphics: &Arc<CoreGraphics>) -> Result<()> {
         if self.codecs.is_empty() {
             bail!("streaming.codecs must not be empty");
         }
@@ -287,6 +326,9 @@ pub struct Encoders {
 pub struct Config {
     /// Gateway broker connection.
     pub broker: Broker,
+    /// Graphics-device selection.
+    #[serde(default)]
+    pub graphics: GraphicsConfig,
     /// Screen capture settings.
     pub capture: Capture,
     /// Periodic console snapshot settings.
@@ -313,6 +355,10 @@ impl Config {
             }
 
             config.broker.websocket_url()?;
+
+            if config.graphics.adapter.trim().is_empty() {
+                bail!("graphics.adapter must not be empty");
+            }
 
             if config.snapshot.enabled && config.snapshot.interval == 0 {
                 bail!("snapshot.interval must be greater than zero");

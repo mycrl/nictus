@@ -319,6 +319,7 @@ impl AudioCapture {
 
         tracing::info!(
             target: "capture",
+            device = %device,
             options = ?options,
             input_rate,
             input_channels,

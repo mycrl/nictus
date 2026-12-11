@@ -26,7 +26,9 @@ use crate::{
             AudioCapture, AudioCaptureError, AudioCaptureOptions, AudioFrame as CapturedAudioFrame,
             AudioSink,
         },
-        video::{Capture, CaptureOptions, CapturedFrame, FrameSink, MonitorInfo},
+        video::{
+            MonitorInfo, VideoCapture, VideoCaptureOptions, VideoCapturedFrame, VideoFrameSink,
+        },
     },
     codec::{
         AudioFrame, VideoCodec as EncoderImplementation, VideoCodecId, VideoFrame, VideoFrameType,
@@ -208,6 +210,17 @@ impl DesktopMediaSession {
         desktop: DesktopMediaSessionConfig,
         graphics: Arc<Graphics>,
     ) -> Result<Self> {
+        let session_id = media.session().id.clone();
+        let monitor_name = desktop.monitor.name.clone();
+        let monitor_device_name = desktop.monitor.device_name.clone();
+        let monitor_index = desktop.monitor.index;
+        let source_width = desktop.monitor.width;
+        let source_height = desktop.monitor.height;
+        let output_width = media.session().settings.resolution.width;
+        let output_height = media.session().settings.resolution.height;
+        let output_fps = media.session().settings.fps;
+        let audio_enabled = desktop.audio.is_some();
+        let input_enabled = desktop.input_enabled;
         let input = desktop
             .input_enabled
             .then(|| DesktopInputChannels::new(&desktop.monitor))
@@ -227,6 +240,22 @@ impl DesktopMediaSession {
             media: media.media(),
             signaling: media.signaling(),
         })?;
+
+        tracing::info!(
+            target: "nictus",
+            session_id = %session_id,
+            monitor = %monitor_name,
+            device_name = %monitor_device_name,
+            monitor_index,
+            source_width,
+            source_height,
+            output_width,
+            output_height,
+            output_fps,
+            audio_enabled,
+            input_enabled,
+            "desktop capture attached to media session"
+        );
 
         Ok(Self {
             input,
@@ -470,8 +499,8 @@ impl DesktopVideoSink {
     }
 }
 
-impl FrameSink for DesktopVideoSink {
-    fn on_frame(&self, frame: &CapturedFrame) {
+impl VideoFrameSink for DesktopVideoSink {
+    fn on_frame(&self, frame: &VideoCapturedFrame) {
         if !self.media.is_active() {
             return;
         }
@@ -538,7 +567,7 @@ fn start_screen_capture(
     video: &VideoSettings,
     media: MediaSessionMedia,
     signaling: &Arc<dyn MediaSessionSignaling>,
-) -> Result<Capture> {
+) -> Result<VideoCapture> {
     let slots = Arc::new(TextureSlots::new(
         graphics,
         video.resolution.width,
@@ -547,7 +576,7 @@ fn start_screen_capture(
         DEFAULT_VIDEO_SLOT_COUNT,
     )?);
 
-    let mut capture = Capture::new_with_options(
+    let mut capture = VideoCapture::new_with_options(
         monitor.id,
         slots,
         DesktopVideoSink {
@@ -556,7 +585,7 @@ fn start_screen_capture(
             failed: AtomicBool::new(false),
             signaling: signaling.clone(),
         },
-        CaptureOptions {
+        VideoCaptureOptions {
             output_fps: f64::from(video.fps),
             cursor: config.cursor,
             draw_border: config.draw_border,

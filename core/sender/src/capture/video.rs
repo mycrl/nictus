@@ -74,7 +74,7 @@ impl Eq for MonitorId {}
 /// Metadata for one active display.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorInfo {
-    /// Opaque monitor handle accepted by [`Capture::new`].
+    /// Opaque monitor handle accepted by [`VideoCapture::new`].
     pub id: MonitorId,
     /// One-based position in the enumeration returned by Windows.
     pub index: usize,
@@ -138,13 +138,13 @@ pub fn list_monitors() -> Result<Vec<MonitorInfo>> {
         .collect()
 }
 
-/// One captured frame backed by a slot-pool lease.
-pub struct CapturedFrame {
+/// One captured video frame backed by a slot-pool lease.
+pub struct VideoCapturedFrame {
     texture: Arc<Texture>,
     timestamp: Duration,
 }
 
-impl CapturedFrame {
+impl VideoCapturedFrame {
     /// Returns the converted target texture.
     pub fn texture(&self) -> &Arc<Texture> {
         &self.texture
@@ -171,23 +171,23 @@ impl CapturedFrame {
 ///
 /// `on_frame` is called after rate limiting and direct GPU conversion into a
 /// slot texture. It must return quickly and must not block.
-pub trait FrameSink: Send + Sync + 'static {
+pub trait VideoFrameSink: Send + Sync + 'static {
     /// Handles one independently owned captured frame.
-    fn on_frame(&self, frame: &CapturedFrame);
+    fn on_frame(&self, frame: &VideoCapturedFrame);
 }
 
-impl<T> FrameSink for Arc<T>
+impl<T> VideoFrameSink for Arc<T>
 where
-    T: FrameSink + ?Sized,
+    T: VideoFrameSink + ?Sized,
 {
-    fn on_frame(&self, frame: &CapturedFrame) {
+    fn on_frame(&self, frame: &VideoCapturedFrame) {
         (**self).on_frame(frame);
     }
 }
 
 /// Options for a display capture session.
 #[derive(Clone, Copy, Debug)]
-pub struct CaptureOptions {
+pub struct VideoCaptureOptions {
     /// Maximum callback rate.
     pub output_fps: f64,
     /// Include the Windows cursor in captured frames.
@@ -196,7 +196,7 @@ pub struct CaptureOptions {
     pub draw_border: bool,
 }
 
-impl Default for CaptureOptions {
+impl Default for VideoCaptureOptions {
     fn default() -> Self {
         Self {
             output_fps: 60.0,
@@ -211,13 +211,15 @@ impl Default for CaptureOptions {
 /// ```no_run
 /// use std::sync::Arc;
 ///
-/// use nictus_core::capture::video::{Capture, CapturedFrame, FrameSink, list_monitors};
+/// use nictus_core::capture::video::{
+///     VideoCapture, VideoCapturedFrame, VideoFrameSink, list_monitors,
+/// };
 /// use nictus_core::hal::{Graphics, TextureFormat, texture_slots::TextureSlots};
 ///
 /// struct Sink;
 ///
-/// impl FrameSink for Sink {
-///     fn on_frame(&self, frame: &CapturedFrame) {
+/// impl VideoFrameSink for Sink {
+///     fn on_frame(&self, frame: &VideoCapturedFrame) {
 ///         let _texture = frame.texture();
 ///     }
 /// }
@@ -232,24 +234,24 @@ impl Default for CaptureOptions {
 ///     8,
 /// )?);
 /// let monitor = list_monitors()?.into_iter().next().ok_or("no monitor")?;
-/// let mut capture = Capture::new(monitor.id, slots, Arc::new(Sink), 60.0)?;
+/// let mut capture = VideoCapture::new(monitor.id, slots, Arc::new(Sink), 60.0)?;
 /// capture.start()?;
 /// capture.set_output_fps(30.0)?;
 /// capture.stop()?;
 /// # Ok(())
 /// # }
 /// ```
-pub struct Capture {
+pub struct VideoCapture {
     monitor: MonitorId,
     slots: Arc<TextureSlots>,
-    sink: Arc<dyn FrameSink>,
-    rate: Arc<RateControl>,
+    sink: Arc<dyn VideoFrameSink>,
+    rate: Arc<VideoRateControl>,
     cursor: bool,
     draw_border: bool,
-    control: Option<CaptureControl<CaptureHandler, CaptureHandlerError>>,
+    control: Option<CaptureControl<VideoCaptureHandler, VideoCaptureHandlerError>>,
 }
 
-impl Capture {
+impl VideoCapture {
     /// Creates a paused capture session for one monitor.
     pub fn new<S>(
         monitor: MonitorId,
@@ -258,15 +260,15 @@ impl Capture {
         output_fps: f64,
     ) -> Result<Self>
     where
-        S: FrameSink,
+        S: VideoFrameSink,
     {
         Self::new_with_options(
             monitor,
             slots,
             sink,
-            CaptureOptions {
+            VideoCaptureOptions {
                 output_fps,
-                ..CaptureOptions::default()
+                ..VideoCaptureOptions::default()
             },
         )
     }
@@ -276,16 +278,16 @@ impl Capture {
         monitor: MonitorId,
         slots: Arc<TextureSlots>,
         sink: S,
-        options: CaptureOptions,
+        options: VideoCaptureOptions,
     ) -> Result<Self>
     where
-        S: FrameSink,
+        S: VideoFrameSink,
     {
         Ok(Self {
             monitor,
             slots,
             sink: Arc::new(sink),
-            rate: Arc::new(RateControl::new(options.output_fps)?),
+            rate: Arc::new(VideoRateControl::new(options.output_fps)?),
             cursor: options.cursor,
             draw_border: options.draw_border,
             control: None,
@@ -300,13 +302,13 @@ impl Capture {
 
         self.stop()?;
 
-        let flags = HandlerFlags {
+        let flags = VideoHandlerFlags {
             sink: self.sink.clone(),
             rate: self.rate.clone(),
             slots: self.slots.clone(),
         };
 
-        let worker = CaptureWorker {
+        let worker = VideoCaptureWorker {
             monitor: self.monitor,
             slots: self.slots.clone(),
             flags,
@@ -318,6 +320,7 @@ impl Capture {
 
         tracing::info!(
             target: "capture",
+            monitor = ?self.monitor,
             output_fps = self.output_fps(),
             output_width = self.slots.width(),
             output_height = self.slots.height(),
@@ -379,31 +382,31 @@ impl Capture {
     }
 }
 
-impl Drop for Capture {
+impl Drop for VideoCapture {
     fn drop(&mut self) {
         let _ = self.stop();
     }
 }
 
-struct HandlerFlags {
-    sink: Arc<dyn FrameSink>,
-    rate: Arc<RateControl>,
+struct VideoHandlerFlags {
+    sink: Arc<dyn VideoFrameSink>,
+    rate: Arc<VideoRateControl>,
     slots: Arc<TextureSlots>,
 }
 
-struct CaptureHandler {
-    sink: Arc<dyn FrameSink>,
-    rate: Arc<RateControl>,
+struct VideoCaptureHandler {
+    sink: Arc<dyn VideoFrameSink>,
+    rate: Arc<VideoRateControl>,
     slots: Arc<TextureSlots>,
-    limiter: FrameLimiter,
+    limiter: VideoFrameLimiter,
     captured_frames: u64,
     dropped_frames: u64,
     last_report: Instant,
 }
 
-impl GraphicsCaptureApiHandler for CaptureHandler {
-    type Flags = HandlerFlags;
-    type Error = CaptureHandlerError;
+impl GraphicsCaptureApiHandler for VideoCaptureHandler {
+    type Flags = VideoHandlerFlags;
+    type Error = VideoCaptureHandlerError;
 
     fn new(context: Context<Self::Flags>) -> std::result::Result<Self, Self::Error> {
         Ok(Self::from_flags(context.flags))
@@ -422,7 +425,7 @@ impl GraphicsCaptureApiHandler for CaptureHandler {
         let Some(texture) = self
             .slots
             .prepare(frame.as_raw_texture())
-            .map_err(CaptureHandlerError::Texture)?
+            .map_err(VideoCaptureHandlerError::Texture)?
         else {
             self.dropped_frames += 1;
             if self.dropped_frames.is_multiple_of(30) {
@@ -453,25 +456,25 @@ impl GraphicsCaptureApiHandler for CaptureHandler {
             self.last_report = Instant::now();
         }
 
-        let captured = CapturedFrame { texture, timestamp };
+        let captured = VideoCapturedFrame { texture, timestamp };
         let sink = self.sink.clone();
 
         match catch_unwind(AssertUnwindSafe(|| sink.on_frame(&captured))) {
             Ok(()) => Ok(()),
-            Err(payload) => Err(CaptureHandlerError::SinkPanicked(panic_message(
+            Err(payload) => Err(VideoCaptureHandlerError::SinkPanicked(panic_message(
                 payload.as_ref(),
             ))),
         }
     }
 }
 
-impl CaptureHandler {
-    fn from_flags(flags: HandlerFlags) -> Self {
+impl VideoCaptureHandler {
+    fn from_flags(flags: VideoHandlerFlags) -> Self {
         Self {
             sink: flags.sink,
             rate: flags.rate,
             slots: flags.slots,
-            limiter: FrameLimiter::default(),
+            limiter: VideoFrameLimiter::default(),
             captured_frames: 0,
             dropped_frames: 0,
             last_report: Instant::now(),
@@ -480,7 +483,7 @@ impl CaptureHandler {
 }
 
 #[derive(Debug, thiserror::Error)]
-enum CaptureHandlerError {
+enum VideoCaptureHandlerError {
     #[error("frame sink panicked: {0}")]
     SinkPanicked(String),
 
@@ -491,16 +494,16 @@ enum CaptureHandlerError {
     Texture(#[from] crate::hal::GraphicsError),
 }
 
-struct CaptureWorker {
+struct VideoCaptureWorker {
     monitor: MonitorId,
     slots: Arc<TextureSlots>,
-    flags: HandlerFlags,
+    flags: VideoHandlerFlags,
     cursor: bool,
     draw_border: bool,
 }
 
-impl CaptureWorker {
-    fn start(self) -> Result<CaptureControl<CaptureHandler, CaptureHandlerError>> {
+impl VideoCaptureWorker {
+    fn start(self) -> Result<CaptureControl<VideoCaptureHandler, VideoCaptureHandlerError>> {
         let (startup_tx, startup_rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("nictus-wgc".to_owned())
@@ -532,8 +535,8 @@ impl CaptureWorker {
 
     fn run(
         self,
-        startup_tx: mpsc::Sender<CaptureStartup>,
-    ) -> std::result::Result<(), GraphicsCaptureApiError<CaptureHandlerError>> {
+        startup_tx: mpsc::Sender<VideoCaptureStartup>,
+    ) -> std::result::Result<(), GraphicsCaptureApiError<VideoCaptureHandlerError>> {
         let _apartment =
             Apartment::initialize().map_err(|_| GraphicsCaptureApiError::FailedToInitWinRT)?;
 
@@ -542,7 +545,7 @@ impl CaptureWorker {
 
         let thread_id = unsafe { GetCurrentThreadId() };
         let result = Arc::new(Mutex::new(None));
-        let callback = Arc::new(Mutex::new(CaptureHandler::from_flags(self.flags)));
+        let callback = Arc::new(Mutex::new(VideoCaptureHandler::from_flags(self.flags)));
         let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
             .map_err(|error| {
                 tracing::error!(
@@ -596,7 +599,7 @@ impl CaptureWorker {
             .map_err(GraphicsCaptureApiError::GraphicsCaptureApiError)?;
 
         startup_tx
-            .send(CaptureStartup {
+            .send(VideoCaptureStartup {
                 halt: capture.halt_handle(),
                 callback,
             })
@@ -630,9 +633,9 @@ impl CaptureWorker {
     }
 }
 
-struct CaptureStartup {
+struct VideoCaptureStartup {
     halt: Arc<AtomicBool>,
-    callback: Arc<Mutex<CaptureHandler>>,
+    callback: Arc<Mutex<VideoCaptureHandler>>,
 }
 
 struct Apartment;
@@ -679,13 +682,13 @@ fn capture_message_loop<E>() -> std::result::Result<(), GraphicsCaptureApiError<
     }
 }
 
-struct RateControl {
+struct VideoRateControl {
     interval_nanos: AtomicU64,
     generation: AtomicU64,
     fps_bits: AtomicU64,
 }
 
-impl RateControl {
+impl VideoRateControl {
     fn new(output_fps: f64) -> Result<Self> {
         let (fps_bits, interval_nanos) = Self::fps_state(output_fps)?;
 
@@ -728,13 +731,13 @@ impl RateControl {
 }
 
 #[derive(Default)]
-struct FrameLimiter {
+struct VideoFrameLimiter {
     generation: u64,
     next_deadline: Option<Instant>,
 }
 
-impl FrameLimiter {
-    fn should_emit(&mut self, rate: &RateControl, now: Instant) -> bool {
+impl VideoFrameLimiter {
+    fn should_emit(&mut self, rate: &VideoRateControl, now: Instant) -> bool {
         let (generation, interval_nanos) = rate.snapshot();
         let interval = Duration::from_nanos(interval_nanos);
 

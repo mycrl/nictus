@@ -4,6 +4,12 @@ name = "Nictus Agent"
 heartbeat-seconds = 10
 reconnect-seconds = 3
 
+[graphics]
+# auto probes hardware adapters and prefers available video encoders.
+# Use "default" for the Windows default D3D11 device, or an adapter-name
+# substring such as "NVIDIA" or "Intel" to override automatic selection.
+adapter = "auto"
+
 [capture]
 # monitor = "\\\\.\\DISPLAY5"
 cursor = true

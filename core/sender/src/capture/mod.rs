@@ -1,6 +1,6 @@
 //! Low-latency Windows display capture.
 //!
-//! Live video capture is exposed through [`video::Capture`], audio capture
+//! Live video capture is exposed through [`video::VideoCapture`], audio capture
 //! through [`audio::AudioCapture`], and one-shot screen snapshots through
 //! [`snapshot`].
 
