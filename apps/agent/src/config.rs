@@ -192,26 +192,10 @@ pub struct Input {
     /// Whether the console may inject mouse and keyboard events.
     #[serde(default = "Input::default_enable")]
     pub enabled: bool,
-    /// Whether visible relative pointer movement is confined to the captured
-    /// display.
-    #[serde(default = "Input::default_confine_cursor")]
-    pub confine_cursor: bool,
-    /// Whether the browser may periodically correct the visible host cursor
-    /// position.
-    #[serde(default = "Input::default_sync_cursor_position")]
-    pub sync_cursor_position: bool,
 }
 
 impl Input {
     fn default_enable() -> bool {
-        true
-    }
-
-    fn default_confine_cursor() -> bool {
-        true
-    }
-
-    fn default_sync_cursor_position() -> bool {
         true
     }
 }
@@ -220,8 +204,6 @@ impl Default for Input {
     fn default() -> Self {
         Self {
             enabled: Self::default_enable(),
-            confine_cursor: Self::default_confine_cursor(),
-            sync_cursor_position: Self::default_sync_cursor_position(),
         }
     }
 }

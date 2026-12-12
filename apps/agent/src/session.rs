@@ -126,8 +126,6 @@ impl AgentMediaSession {
         desktop.cursor = config.capture.cursor;
         desktop.draw_border = config.capture.draw_border;
         desktop.input_enabled = config.input.enabled;
-        desktop.confine_cursor = config.input.confine_cursor;
-        desktop.sync_cursor_position = config.input.sync_cursor_position;
 
         Ok((media, desktop))
     }

@@ -127,7 +127,7 @@ export class InputController {
     }
 
     /**
-     * Enables or disables host cursor position correction.
+     * Selects absolute or relative pointer input from host cursor visibility.
      */
     public setHostCursorVisible(visible: boolean): void {
         this.mouse.setHostCursorVisible(visible);

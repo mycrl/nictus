@@ -21,27 +21,23 @@ use usbip::{
     UsbInterfaceHandler, UsbIpServer, hid::HidDescriptorType,
 };
 
-use windows::Win32::{
-    Foundation::POINT,
-    UI::{
-        Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC_EX, MapVirtualKeyW},
-        WindowsAndMessaging::{GetCursorPos, SetCursorPos},
-    },
-};
+use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC_EX, MapVirtualKeyW};
 
 use crate::input::{
-    ButtonState, InputBounds, InputError, InputMessage, Key, KeyState, KeyboardEvent, MouseButton,
-    MouseEvent, Result, ScanCode,
+    ButtonState, InputError, InputMessage, Key, KeyState, KeyboardEvent, MouseButton, MouseEvent,
+    Result, ScanCode,
 };
 
 const USBIP_PORT: u16 = 3240;
 const USBIP_BUS_ID: &str = "0-0-0";
 const REPORT_QUEUE_LIMIT: usize = 64;
 const KEYBOARD_REPORT_ID: u8 = 1;
-const MOUSE_REPORT_ID: u8 = 2;
+const RELATIVE_MOUSE_REPORT_ID: u8 = 2;
+const ABSOLUTE_MOUSE_REPORT_ID: u8 = 3;
 const KEYBOARD_REPORT_LEN: usize = 9;
 const MOUSE_REPORT_LEN: usize = 8;
 const WHEEL_DELTA: i32 = 120;
+const ABSOLUTE_MOUSE_MAX: u16 = i16::MAX as u16;
 
 const MODIFIER_LEFT_CONTROL: u8 = 1 << 0;
 const MODIFIER_LEFT_SHIFT: u8 = 1 << 1;
@@ -60,6 +56,11 @@ const REPORT_DESCRIPTOR: &[u8] = &[
     0x29, 0x05, 0x15, 0x00, 0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02, 0x95, 0x01, 0x75, 0x03,
     0x81, 0x01, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x16, 0x00, 0x80, 0x26, 0xFF, 0x7F, 0x75, 0x10,
     0x95, 0x02, 0x81, 0x06, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
+    0x05, 0x0C, 0x0A, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06, 0xC0,
+    0xC0, 0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x03, 0x09, 0x01, 0xA1, 0x00, 0x05, 0x09, 0x19,
+    0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02, 0x95, 0x01, 0x75,
+    0x03, 0x81, 0x01, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x15, 0x00, 0x26, 0xFF, 0x7F, 0x75, 0x10,
+    0x95, 0x02, 0x81, 0x02, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
     0x05, 0x0C, 0x0A, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06, 0xC0,
     0xC0,
 ];
@@ -174,19 +175,14 @@ impl UsbIp {
         Ok(input)
     }
 
-    pub(super) fn send(
-        &mut self,
-        message: &InputMessage,
-        bounds: Option<InputBounds>,
-        allow_position_sync: bool,
-    ) -> Result<()> {
+    pub(super) fn send(&mut self, message: &InputMessage) -> Result<()> {
         self.handler
             .lock()
             .map_err(|error| InputError::UsbIp(error.to_string()))?
             .as_any()
             .downcast_mut::<NictusHidHandler>()
             .ok_or(InputError::UsbIpUnavailable)?
-            .send(message, bounds, allow_position_sync)
+            .send(message)
     }
 
     fn attach(&mut self) -> Result<()> {
@@ -307,6 +303,8 @@ struct NictusHidHandler {
     modifiers: u8,
     keys: [u8; 6],
     buttons: u8,
+    absolute_x: u16,
+    absolute_y: u16,
     wheel_remainder: i32,
     horizontal_wheel_remainder: i32,
 }
@@ -318,20 +316,17 @@ impl NictusHidHandler {
             modifiers: 0,
             keys: [0; 6],
             buttons: 0,
+            absolute_x: 0,
+            absolute_y: 0,
             wheel_remainder: 0,
             horizontal_wheel_remainder: 0,
         }
     }
 
-    fn send(
-        &mut self,
-        message: &InputMessage,
-        bounds: Option<InputBounds>,
-        allow_position_sync: bool,
-    ) -> Result<()> {
+    fn send(&mut self, message: &InputMessage) -> Result<()> {
         match message {
             InputMessage::Keyboard(event) => self.send_keyboard(*event),
-            InputMessage::Mouse(event) => self.send_mouse(*event, bounds, allow_position_sync),
+            InputMessage::Mouse(event) => self.send_mouse(*event),
         }
     }
 
@@ -364,25 +359,10 @@ impl NictusHidHandler {
         Ok(())
     }
 
-    fn send_mouse(
-        &mut self,
-        event: MouseEvent,
-        bounds: Option<InputBounds>,
-        allow_position_sync: bool,
-    ) -> Result<()> {
+    fn send_mouse(&mut self, event: MouseEvent) -> Result<()> {
         match event {
-            MouseEvent::SyncPosition { x, y } => {
-                if allow_position_sync {
-                    sync_cursor_position(x, y, bounds)?;
-                }
-
-                Ok(())
-            }
-            MouseEvent::MoveRelative { dx, dy } => {
-                let (dx, dy) = constrain_mouse_motion(dx, dy, bounds)?;
-
-                self.send_mouse_motion(dx, dy)
-            }
+            MouseEvent::MoveAbsolute { x, y } => self.send_mouse_absolute(x, y),
+            MouseEvent::MoveRelative { dx, dy } => self.send_mouse_motion(dx, dy),
             MouseEvent::Button { button, state } => {
                 let mask = button_mask(button);
 
@@ -431,6 +411,14 @@ impl NictusHidHandler {
         Ok(())
     }
 
+    fn send_mouse_absolute(&mut self, x: u16, y: u16) -> Result<()> {
+        self.absolute_x = normalize_absolute_axis(x);
+        self.absolute_y = normalize_absolute_axis(y);
+        self.queue_report(self.absolute_mouse_report(0, 0).to_vec());
+
+        Ok(())
+    }
+
     fn send_wheel_steps(&mut self, mut vertical: i32, mut horizontal: i32) -> Result<()> {
         while vertical != 0 || horizontal != 0 {
             let step_vertical = vertical.clamp(i32::from(i8::MIN), i32::from(i8::MAX));
@@ -466,10 +454,22 @@ impl NictusHidHandler {
 
     fn mouse_report(&self, dx: i16, dy: i16, wheel: i8, horizontal: i8) -> [u8; MOUSE_REPORT_LEN] {
         let mut report = [0; MOUSE_REPORT_LEN];
-        report[0] = MOUSE_REPORT_ID;
+        report[0] = RELATIVE_MOUSE_REPORT_ID;
         report[1] = self.buttons;
         report[2..4].copy_from_slice(&dx.to_le_bytes());
         report[4..6].copy_from_slice(&dy.to_le_bytes());
+        report[6] = wheel as u8;
+        report[7] = horizontal as u8;
+        report
+    }
+
+    fn absolute_mouse_report(&self, wheel: i8, horizontal: i8) -> [u8; MOUSE_REPORT_LEN] {
+        let mut report = [0; MOUSE_REPORT_LEN];
+        report[0] = ABSOLUTE_MOUSE_REPORT_ID;
+        // Buttons stay on the relative collection so one physical button state
+        // cannot become split across two independently enumerated mouse devices.
+        report[2..4].copy_from_slice(&self.absolute_x.to_le_bytes());
+        report[4..6].copy_from_slice(&self.absolute_y.to_le_bytes());
         report[6] = wheel as u8;
         report[7] = horizontal as u8;
         report
@@ -515,7 +515,8 @@ impl UsbInterfaceHandler for NictusHidHandler {
                 }
                 (0xA1, 0x01) => match setup.value as u8 {
                     KEYBOARD_REPORT_ID => self.keyboard_report().to_vec(),
-                    MOUSE_REPORT_ID => self.mouse_report(0, 0, 0, 0).to_vec(),
+                    RELATIVE_MOUSE_REPORT_ID => self.mouse_report(0, 0, 0, 0).to_vec(),
+                    ABSOLUTE_MOUSE_REPORT_ID => self.absolute_mouse_report(0, 0).to_vec(),
                     _ => Vec::new(),
                 },
                 (0xA1, 0x02) => vec![0],
@@ -616,45 +617,8 @@ fn button_mask(button: MouseButton) -> u8 {
     }
 }
 
-fn sync_cursor_position(x: u16, y: u16, bounds: Option<InputBounds>) -> Result<()> {
-    let Some(bounds) = bounds else {
-        return Ok(());
-    };
-    if bounds.width == 0 || bounds.height == 0 {
-        return Ok(());
-    }
-
-    let target_x =
-        i64::from(bounds.left) + i64::from(x) * i64::from(bounds.width.saturating_sub(1)) / 65_535;
-    let target_y =
-        i64::from(bounds.top) + i64::from(y) * i64::from(bounds.height.saturating_sub(1)) / 65_535;
-    let Ok(target_x) = i32::try_from(target_x) else {
-        return Ok(());
-    };
-    let Ok(target_y) = i32::try_from(target_y) else {
-        return Ok(());
-    };
-
-    if let Err(error) = unsafe { SetCursorPos(target_x, target_y) } {
-        tracing::debug!(%error, target_x, target_y, "best-effort cursor position sync failed");
-    }
-
-    Ok(())
-}
-
-fn constrain_mouse_motion(dx: i32, dy: i32, bounds: Option<InputBounds>) -> Result<(i32, i32)> {
-    let Some(bounds) = bounds else {
-        return Ok((dx, dy));
-    };
-
-    let mut position = POINT::default();
-    if let Err(error) = unsafe { GetCursorPos(&mut position) } {
-        tracing::debug!(%error, "failed to read cursor position; forwarding relative motion");
-
-        return Ok((dx, dy));
-    }
-
-    Ok(bounds.constrain_delta(position.x, position.y, dx, dy))
+fn normalize_absolute_axis(value: u16) -> u16 {
+    (u32::from(value) * u32::from(ABSOLUTE_MOUSE_MAX) / u32::from(u16::MAX)) as u16
 }
 
 const SCAN_USAGE: [u8; 0x64] = build_scan_usage();

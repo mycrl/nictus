@@ -37,7 +37,7 @@ use crate::{
         Graphics, GraphicsError, TextureFormat,
         texture_slots::{DEFAULT_VIDEO_SLOT_COUNT, TextureSlots},
     },
-    input::{InputBounds, InputError, InputWorker},
+    input::{InputError, InputWorker},
     session::{
         MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionMedia,
         MediaSessionSignaling, SessionInfo, Signal, VideoSettings,
@@ -93,11 +93,6 @@ pub struct DesktopMediaSessionConfig {
     pub draw_border: bool,
     /// Whether to accept browser input on the `input` data channel.
     pub input_enabled: bool,
-    /// Whether visible relative pointer movement is confined to the captured
-    /// display.
-    pub confine_cursor: bool,
-    /// Whether visible pointer position may be corrected by the renderer.
-    pub sync_cursor_position: bool,
 }
 
 impl DesktopMediaSessionConfig {
@@ -111,8 +106,6 @@ impl DesktopMediaSessionConfig {
     ///     config.cursor = false;
     ///     config.draw_border = false;
     ///     config.input_enabled = true;
-    ///     config.confine_cursor = true;
-    ///     config.sync_cursor_position = true;
     ///     config
     /// }
     /// ```
@@ -123,8 +116,6 @@ impl DesktopMediaSessionConfig {
             cursor: false,
             draw_border: false,
             input_enabled: false,
-            confine_cursor: true,
-            sync_cursor_position: true,
         }
     }
 }
@@ -224,24 +215,12 @@ impl DesktopMediaSession {
         let output_fps = media.session().settings.fps;
         let audio_enabled = desktop.audio.is_some();
         let input_enabled = desktop.input_enabled;
-        let confine_cursor = desktop.confine_cursor;
-        let sync_cursor_position = desktop.sync_cursor_position;
 
         let input = desktop
             .input_enabled
             .then(|| {
                 let input_state = media.input();
-                InputWorker::start(
-                    InputBounds::new(
-                        desktop.monitor.left,
-                        desktop.monitor.top,
-                        desktop.monitor.width,
-                        desktop.monitor.height,
-                    ),
-                    confine_cursor,
-                    sync_cursor_position,
-                    move |cursor| input_state.publish_cursor_state(cursor),
-                )
+                InputWorker::start(move |cursor| input_state.publish_cursor_state(cursor))
             })
             .transpose()?;
 

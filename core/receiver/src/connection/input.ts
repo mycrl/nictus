@@ -18,7 +18,8 @@ interface StreamingInputTransport {
  *
  * Input capture starts only when control is enabled, an element is attached,
  * and the data channel is open. Pointer Lock follows the latest host cursor
- * visibility; relative mouse events are sent regardless of lock state.
+ * visibility. Visible cursors use absolute positions; hidden cursors use raw
+ * relative movement through Pointer Lock.
  */
 export class ConnectionInputController extends EventTarget {
     private input?: InputController;

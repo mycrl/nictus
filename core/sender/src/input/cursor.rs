@@ -4,7 +4,6 @@ use std::{
     mem::size_of,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
         mpsc::{RecvTimeoutError, Sender, channel},
     },
     thread::Builder,
@@ -51,7 +50,6 @@ impl Default for CursorStateProbe {
 /// Owns periodic host cursor detection and visibility publication.
 pub(crate) struct CursorStateMonitor {
     stop: Option<Sender<()>>,
-    visible: Arc<AtomicBool>,
 }
 
 impl CursorStateMonitor {
@@ -63,8 +61,6 @@ impl CursorStateMonitor {
     where
         F: Fn(HostCursorState) -> bool + Send + Sync + 'static,
     {
-        let visible = Arc::new(AtomicBool::new(true));
-        let worker_visible = visible.clone();
         let publish = Arc::new(publish);
         let (stop, stop_rx) = channel();
 
@@ -98,7 +94,6 @@ impl CursorStateMonitor {
                     };
 
                     let current = state.is_visible();
-                    worker_visible.store(current, Ordering::Release);
                     heartbeat_ticks += 1;
                     if (last_sent_visibility != Some(current)
                         || heartbeat_ticks >= CURSOR_HEARTBEAT_TICKS)
@@ -111,15 +106,7 @@ impl CursorStateMonitor {
             })
             .map_err(crate::input::InputError::Io)?;
 
-        Ok(Self {
-            stop: Some(stop),
-            visible,
-        })
-    }
-
-    /// Returns shared visibility updated after every polling tick.
-    pub(crate) fn shared_visibility(&self) -> Arc<AtomicBool> {
-        self.visible.clone()
+        Ok(Self { stop: Some(stop) })
     }
 
     fn stop(&mut self) {

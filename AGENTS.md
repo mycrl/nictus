@@ -180,12 +180,11 @@ agent.toml
   report `2` is relative mouse input. Relative reports are sent unchanged so
   Windows pointer acceleration does not desynchronize an internal position.
   Release held keys and buttons and detach the USB/IP port before shutdown.
-- Mouse motion uses relative events only. When the host cursor is visible,
-  relative deltas are clipped at the active capture monitor boundary; hidden
-  pointers bypass this clipping so games can keep raw pointer capture. Sparse
-  position-sync controls may correct a visible cursor at most once per second
-  and before button presses. Console wheel `deltaY` is inverted at the Windows
-  injection boundary.
+- Visible host cursors use the USB HID absolute mouse report. Hidden pointers
+  use the relative HID report so games can keep raw pointer capture. Do not
+  move the visible cursor with `SetCursorPos` or layer relative correction on
+  absolute input. Console wheel `deltaY` is inverted at the Windows injection
+  boundary.
 - Stop capture before releasing tracks, data channels, peer connections, and
   frames. Call `nictus_core::shutdown()` only after all librtc objects are gone.
 
@@ -262,8 +261,9 @@ for (auto& a : b) {
 - Keep the agent list compact with thin separators.
 - Keep connection-settings state in a dedicated component and restore its saved
   position.
-- Pointer Lock follows host cursor visibility. Visible host cursors use native
-  browser cursor interaction; hidden host cursors use Pointer Lock.
+- Pointer Lock follows host cursor visibility. Visible host cursors send
+  normalized absolute positions; hidden host cursors use Pointer Lock and send
+  relative movement.
 - Populate latency, RTT, FPS, bitrate, jitter, and loss from real WebRTC stats.
 
 ## Verification

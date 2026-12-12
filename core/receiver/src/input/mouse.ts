@@ -15,11 +15,7 @@ export class MouseInputState {
     private mouseDeltaY = 0;
     private wheelX = 0;
     private wheelY = 0;
-    private lastClientX?: number;
-    private lastClientY?: number;
     private hostCursorVisible = true;
-    private syncPending = true;
-    private lastPositionSync = 0;
 
     public constructor(
         private readonly element: HTMLElement,
@@ -29,48 +25,33 @@ export class MouseInputState {
     ) {}
 
     /**
-     * Emits relative movement in both locked and unlocked modes.
+     * Emits absolute positions while the host cursor is visible and relative
+     * movement while the host cursor is hidden.
      */
     public move(event: MouseEvent): void {
-        if (document.pointerLockElement === this.element) {
-            this.lastClientX = undefined;
-            this.lastClientY = undefined;
-            this.emitRelativeMove(event.movementX, event.movementY, event);
-
-            return;
-        }
-
         if (!this.shouldHandle(event)) {
             return;
         }
 
-        this.emitPositionSync(event, false);
+        if (this.hostCursorVisible && document.pointerLockElement !== this.element) {
+            this.emitAbsoluteMove(event);
+
+            return;
+        }
 
         const geometry = this.resolveInputGeometry?.(this.element) ?? {
             area: this.element.getBoundingClientRect(),
             scaleX: 1,
             scaleY: 1,
         };
-
-        const movementX =
-            event.movementX !== 0 || this.lastClientX === undefined
-                ? event.movementX
-                : event.clientX - this.lastClientX;
-
-        const movementY =
-            event.movementY !== 0 || this.lastClientY === undefined
-                ? event.movementY
-                : event.clientY - this.lastClientY;
-
-        this.lastClientX = event.clientX;
-        this.lastClientY = event.clientY;
+        const pointerLocked = document.pointerLockElement === this.element;
 
         this.emitRelativeMove(
-            movementX,
-            movementY,
+            event.movementX,
+            event.movementY,
             event,
-            validScale(geometry.scaleX),
-            validScale(geometry.scaleY),
+            pointerLocked ? 1 : validScale(geometry.scaleX),
+            pointerLocked ? 1 : validScale(geometry.scaleY),
         );
     }
 
@@ -78,7 +59,10 @@ export class MouseInputState {
      * Emits one mouse-button down transition.
      */
     public buttonDown(event: MouseEvent): void {
-        this.emitPositionSync(event, true);
+        if (this.hostCursorVisible && document.pointerLockElement !== this.element) {
+            this.emitAbsoluteMove(event);
+        }
+
         this.updateButton(event, "down");
     }
 
@@ -135,12 +119,11 @@ export class MouseInputState {
         this.mouseDeltaY = 0;
         this.wheelX = 0;
         this.wheelY = 0;
-        this.lastClientX = undefined;
-        this.lastClientY = undefined;
     }
 
     /**
-     * Enables or disables display-position correction on this input element.
+     * Selects absolute or relative pointer messages from host cursor
+     * visibility.
      */
     public setHostCursorVisible(visible: boolean): void {
         if (this.hostCursorVisible === visible) {
@@ -148,23 +131,11 @@ export class MouseInputState {
         }
 
         this.hostCursorVisible = visible;
-        if (visible) {
-            this.syncPending = true;
-        } else {
-            this.lastPositionSync = 0;
-            this.syncPending = false;
-        }
+        this.mouseDeltaX = 0;
+        this.mouseDeltaY = 0;
     }
 
-    private emitPositionSync(event: MouseEvent, force: boolean): void {
-        if (
-            !this.hostCursorVisible ||
-            document.pointerLockElement === this.element ||
-            (!force && !this.syncPending && performance.now() - this.lastPositionSync < 1000)
-        ) {
-            return;
-        }
-
+    private emitAbsoluteMove(event: MouseEvent): void {
         const geometry = this.resolveInputGeometry?.(this.element) ?? {
             area: this.element.getBoundingClientRect(),
         };
@@ -183,15 +154,15 @@ export class MouseInputState {
 
         this.emitMessage({
             mouse: {
-                syncPosition: {
+                moveAbsolute: {
                     x: normalizeCoordinate(event.clientX - area.left, area.width),
                     y: normalizeCoordinate(event.clientY - area.top, area.height),
                 },
             },
         });
-
-        this.lastPositionSync = performance.now();
-        this.syncPending = false;
+        if (this.preventDefault) {
+            event.preventDefault();
+        }
     }
 
     private emitRelativeMove(

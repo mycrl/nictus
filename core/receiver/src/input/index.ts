@@ -65,9 +65,12 @@ export type MouseButton = "left" | "right" | "middle" | "x1" | "x2";
 
 /**
  * Pointer movement, button, or wheel transition.
+ *
+ * Visible host cursors use absolute capture coordinates. Hidden host cursors
+ * use relative movement so games can consume raw mouse deltas.
  */
 export type MouseInputEvent =
-    | { syncPosition: { x: number; y: number } }
+    | { moveAbsolute: { x: number; y: number } }
     | { moveRelative: { dx: number; dy: number } }
     | { button: { button: MouseButton; state: KeyState } }
     | { wheel: { delta: number } }

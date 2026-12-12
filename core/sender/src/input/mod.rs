@@ -4,22 +4,22 @@
 //! Raw Input applications see a real USB keyboard and mouse.
 //!
 //! Gamepad injection is intentionally not part of this crate. The exported USB
-//! HID device currently contains keyboard and relative mouse collections only.
+//! HID device contains keyboard, relative mouse, and absolute mouse collections.
 //!
 //! Deserialize the browser MessagePack with serde into [`InputMessage`], then
 //! pass it to the single [`Input::send`] method.
 //!
 //! ```no_run
-//! use nictus_core::input::{Input, InputBounds, InputMessage, Key, KeyState, VirtualKey};
+//! use nictus_core::input::{Input, InputMessage, Key, KeyState, VirtualKey};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let mut input = Input::new(InputBounds::new(0, 0, 1920, 1080))?;
+//! let mut input = Input::new()?;
 //! input.send(&InputMessage::Keyboard(
 //!     Key::Virtual(VirtualKey::new(0x57)).event(KeyState::Down),
-//! ), true, true)?;
+//! ))?;
 //! input.send(&InputMessage::Keyboard(
 //!     Key::Virtual(VirtualKey::new(0x57)).event(KeyState::Up),
-//! ), true, true)?;
+//! ))?;
 //! # Ok(())
 //! # }
 //! ```
@@ -165,11 +165,21 @@ pub enum ButtonState {
 }
 
 /// One mouse event sent from the renderer.
+///
+/// ```rust
+/// use nictus_core::input::MouseEvent;
+///
+/// let visible_cursor = MouseEvent::MoveAbsolute { x: 32_767, y: 16_384 };
+/// let hidden_cursor = MouseEvent::MoveRelative { dx: 24, dy: -8 };
+///
+/// assert!(matches!(visible_cursor, MouseEvent::MoveAbsolute { .. }));
+/// assert!(matches!(hidden_cursor, MouseEvent::MoveRelative { .. }));
+/// ```
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MouseEvent {
-    /// Repositions the host pointer to normalized capture coordinates.
-    SyncPosition {
+    /// Moves the host pointer to normalized capture coordinates.
+    MoveAbsolute {
         /// Normalized horizontal coordinate.
         x: u16,
         /// Normalized vertical coordinate.
@@ -305,75 +315,6 @@ impl HostCursorStateMessage {
     }
 }
 
-/// Desktop rectangle used to constrain visible relative pointer movement.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct InputBounds {
-    /// Left edge in Windows virtual-desktop coordinates.
-    pub left: i32,
-    /// Top edge in Windows virtual-desktop coordinates.
-    pub top: i32,
-    /// Width in desktop pixels.
-    pub width: u32,
-    /// Height in desktop pixels.
-    pub height: u32,
-}
-
-impl InputBounds {
-    /// Creates relative movement bounds for one monitor or window region.
-    pub const fn new(left: i32, top: i32, width: u32, height: u32) -> Self {
-        Self {
-            left,
-            top,
-            width,
-            height,
-        }
-    }
-
-    /// Clips a relative pointer delta against this desktop rectangle.
-    ///
-    /// A pointer inside the rectangle cannot cross an edge. When the pointer is
-    /// already outside, only deltas directed back toward the rectangle are
-    /// retained.
-    ///
-    /// ```
-    /// use nictus_core::input::InputBounds;
-    ///
-    /// let bounds = InputBounds::new(0, 0, 1920, 1080);
-    ///
-    /// assert_eq!(bounds.constrain_delta(1900, 500, 100, 0), (19, 0));
-    /// assert_eq!(bounds.constrain_delta(1919, 500, 100, 0), (0, 0));
-    /// assert_eq!(bounds.constrain_delta(-20, 500, 10, 0), (10, 0));
-    /// assert_eq!(bounds.constrain_delta(-20, 500, -10, 0), (0, 0));
-    /// ```
-    pub fn constrain_delta(self, current_x: i32, current_y: i32, dx: i32, dy: i32) -> (i32, i32) {
-        if self.width == 0 || self.height == 0 {
-            return (0, 0);
-        }
-
-        let right = self.left.saturating_add_unsigned(self.width - 1);
-        let bottom = self.top.saturating_add_unsigned(self.height - 1);
-
-        (
-            constrain_axis(current_x, dx, self.left, right),
-            constrain_axis(current_y, dy, self.top, bottom),
-        )
-    }
-}
-
-fn constrain_axis(current: i32, delta: i32, minimum: i32, maximum: i32) -> i32 {
-    if current < minimum {
-        return delta.max(0);
-    }
-    if current > maximum {
-        return delta.min(0);
-    }
-
-    delta.clamp(
-        minimum.saturating_sub(current),
-        maximum.saturating_sub(current),
-    )
-}
-
 /// Cloneable dispatcher for one bounded input worker queue.
 #[derive(Clone)]
 pub(crate) struct InputDispatcher {
@@ -403,22 +344,16 @@ pub(crate) struct InputWorker {
 }
 
 impl InputWorker {
-    /// Starts injection and cursor monitoring for one desktop rectangle.
-    pub(crate) fn start<F>(
-        bounds: InputBounds,
-        confine_cursor: bool,
-        sync_cursor_position: bool,
-        publish_cursor: F,
-    ) -> Result<Self>
+    /// Starts HID injection and host cursor visibility monitoring.
+    pub(crate) fn start<F>(publish_cursor: F) -> Result<Self>
     where
         F: Fn(HostCursorState) -> bool + Send + Sync + 'static,
     {
         let cursor = CursorStateMonitor::start(publish_cursor)?;
-        let cursor_visible = cursor.shared_visibility();
         let stopped = Arc::new(AtomicBool::new(false));
         let worker_stopped = stopped.clone();
         let (sender, receiver) = sync_channel::<InputMessage>(INPUT_QUEUE);
-        let mut input = Input::new(bounds)?;
+        let mut input = Input::new()?;
 
         Builder::new()
             .name("nictus-input".to_owned())
@@ -430,11 +365,7 @@ impl InputWorker {
                         Err(RecvTimeoutError::Disconnected) => break,
                     };
 
-                    if let Err(error) = input.send(
-                        &message,
-                        confine_cursor && cursor_visible.load(Ordering::Acquire),
-                        sync_cursor_position && cursor_visible.load(Ordering::Acquire),
-                    ) {
+                    if let Err(error) = input.send(&message) {
                         tracing::warn!(%error, "failed to inject browser input");
                     }
                 }
@@ -461,36 +392,20 @@ impl InputWorker {
 /// The USB/IP-backed input injector.
 #[derive(Debug)]
 pub struct Input {
-    bounds: InputBounds,
     usbip: service::UsbIp,
 }
 
 impl Input {
     /// Starts the loopback USB/IP server and attaches its HID device.
-    pub fn new(bounds: InputBounds) -> Result<Self> {
+    pub fn new() -> Result<Self> {
         Ok(Self {
-            bounds,
             usbip: service::UsbIp::start()?,
         })
     }
 
     /// Injects one message already deserialized by serde at the RTC boundary.
-    ///
-    /// When `confine_to_bounds` is true, relative movement is clipped so a
-    /// visible pointer cannot leave the configured desktop rectangle.
-    /// `allow_position_sync` controls whether explicit position sync events may
-    /// call `SetCursorPos`.
-    pub fn send(
-        &mut self,
-        message: &InputMessage,
-        confine_to_bounds: bool,
-        allow_position_sync: bool,
-    ) -> Result<()> {
-        self.usbip.send(
-            message,
-            confine_to_bounds.then_some(self.bounds),
-            allow_position_sync,
-        )
+    pub fn send(&mut self, message: &InputMessage) -> Result<()> {
+        self.usbip.send(message)
     }
 }
 
