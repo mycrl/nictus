@@ -308,7 +308,7 @@ impl AudioCapture {
                     }
                 },
                 |error| {
-                    tracing::error!(%error, "WASAPI loopback stream failed");
+                    tracing::warn!(%error, "WASAPI loopback stream failed");
 
                     // The stream owns its recovery; the session error path
                     // receives failures raised while opening or starting it.
