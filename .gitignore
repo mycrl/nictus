@@ -3,8 +3,7 @@ target/
 dist/
 .vs
 .vscode
-*dist*
-*node_modules*
+node_modules/
 third_party/
 build/
 .DS_Store
