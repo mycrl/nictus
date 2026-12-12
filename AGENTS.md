@@ -24,7 +24,7 @@ Common entry points:
 | Native SDK and sessions           | `docs/core/sender/README.md`   |
 | Browser SDK and sessions          | `docs/core/receiver/README.md` |
 | Gateway or reference applications | `docs/integration/README.md`   |
-| Build and toolchain               | `docs/BUILD.md`                |
+| Build and toolchain               | `docs/build.md`                |
 | Documentation format              | `docs/conventions.md`          |
 
 Implementation pages use a fixed structure: `Read This When`,

@@ -59,7 +59,7 @@ Common entry points:
 - `core/sender` explains the native Rust/C++ sender.
 - `core/receiver` explains the TypeScript browser receiver.
 - `integration` explains how the reference applications compose the SDKs.
-- [BUILD.md](BUILD.md) is the toolchain and build entry point inside this documentation library; implementation pages do not duplicate build-environment instructions.
+- [build.md](build.md) is the toolchain and build entry point inside this documentation library; implementation pages do not duplicate build-environment instructions.
 
 ## Update Rules
 
