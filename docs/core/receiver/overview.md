@@ -1,0 +1,117 @@
+# Browser Receiver Overview
+
+> `core/receiver` is the transport-neutral browser SDK that turns application-provided signaling and output elements into a managed WebRTC session with rendering, input, statistics, and adaptive jitter buffering.
+
+## Read This When
+
+Read this page before changing package exports, layer boundaries, application ownership, or the responsibilities of the browser SDK.
+
+## Responsibilities
+
+The package provides:
+
+- A public `Nictus` session registry.
+- `MediaSessionConfig` and `MediaSession`.
+- A session backend that consumes an application-owned signaling stream.
+- Peer connection and signaling ownership.
+- Browser input capture and host-cursor-driven pointer behavior.
+- WebGPU or native-video presentation.
+- Real RTC statistics and adaptive jitter-buffer control.
+
+## Source Map
+
+| Area                | Path                                                                          |
+| ------------------- | ----------------------------------------------------------------------------- |
+| Public package root | `core/receiver/src/index.ts`                                                  |
+| Main session facade | `core/receiver/src/media/session.ts`                                          |
+| Session backend     | `core/receiver/src/session/backend.ts`                                        |
+| Peer and signaling  | `core/receiver/src/session/peer.ts`, `core/receiver/src/session/signaling.ts` |
+| Rendering           | `core/receiver/src/render/`                                                   |
+| Input               | `core/receiver/src/input/`, `core/receiver/src/connection/input.ts`           |
+| Statistics          | `core/receiver/src/session/stats.ts`, `core/receiver/src/connection/stats.ts` |
+| Adaptive jitter     | `core/receiver/src/jitter/`                                                   |
+
+## Design
+
+### Application-Owned Integration
+
+The integrating application owns:
+
+- Agent discovery and authentication.
+- Physical signaling transport.
+- The canvas or video element and its DOM mounting.
+- User interaction that starts input or audio.
+- Business state and persistence.
+
+The SDK owns:
+
+- WebRTC peer creation and signaling ordering.
+- Media-stream attachment.
+- Input DOM capture while enabled.
+- Renderer backend selection.
+- Statistics sampling and jitter-buffer adjustment.
+- Session shutdown.
+
+### Directory Namespaces
+
+Public domains use semantic directories and `index.ts` boundaries. The main public entry is `src/index.ts`; package subpaths expose session and input domains.
+
+### Session Stack
+
+```text
+Nictus
+  -> MediaSession
+    -> MediaSessionMedia
+      -> ConnectionInputController
+      -> MediaOutputController
+      -> StatsSampler
+    -> MediaSessionBackend
+      -> PeerConnectionController
+      -> SignalChannel
+      -> StreamStatsReader
+      -> AdaptiveJitterBufferController
+```
+
+## Implementation
+
+`Nictus.createMediaSession` creates a `MediaSession` and tracks it by `session.id`. Closing a session removes it from the registry.
+
+`MediaSession.open` selects and creates the output backend first, then asks the application `MediaSessionProvider` to open the session and return a signaling output stream. If backend creation fails, no WebRTC session is opened. If provider opening fails, the selected output is closed.
+
+`MediaSessionMedia` combines the backend stream with input, render, and statistics behavior. It listens for remote tracks and forwards them to the renderer. It attaches input to an application-owned element independently from the media output element.
+
+`MediaSessionBackend` wires the application signaling stream to `SignalChannel`, the browser peer to `PeerConnectionController`, and one shared stats reader to both application subscriptions and adaptive jitter.
+
+## Collaborators
+
+| Collaborator                    | Contract                                                                                      |
+| ------------------------------- | --------------------------------------------------------------------------------------------- |
+| `@nictus/gateway`               | Supplies discovery, session parameters, signaling streams, and Agent events                   |
+| Application output provider     | Returns only the canvas or video element requested by the selected backend                    |
+| Application signaling callbacks | Observe local offer/answer/candidate messages when a provider also supports callback delivery |
+| Agent                           | Sends media and receives input over WebRTC                                                    |
+
+## Invariants and Failure Handling
+
+- The SDK does not implement application discovery or authentication.
+- The SDK does not create DOM output implicitly; the application provider supplies it.
+- `FrameTextureProcessor` is accepted only by the WebGPU backend.
+- A provider-owned session is closed when its signaling stream ends unexpectedly.
+- Fatal render errors pass through signaling callbacks, emit a session error, and close the session.
+- Statistics are derived from real RTC data.
+- Close operations are idempotent.
+
+## Change Checklist
+
+```powershell
+yarn workspace @nictus/core typecheck
+yarn build:console
+```
+
+Browser, GPU, codec, pointer-lock, and media-device behavior require user validation.
+
+## Related Documents
+
+- [SDK index](sdk/README.md)
+- [System overview](../../architecture/system.md)
+- [End-to-end flows](../../architecture/flows.md)

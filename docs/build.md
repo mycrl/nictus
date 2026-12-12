@@ -1,5 +1,8 @@
 # Building Nictus on Windows
 
+> This guide covers the Windows toolchain, dependency preparation, build
+> commands, and common failures.
+
 Nictus currently targets Windows x64. A complete build produces:
 
 - the Rust agent and broker;
