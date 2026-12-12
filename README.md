@@ -38,7 +38,7 @@ The project focuses on making the latest frame visible as soon as possible rathe
 
 Use the native Rust SDK to build custom Windows capture and streaming agents. Use the TypeScript SDK to build console clients with WebRTC media, remote input, and connection statistics. The included applications demonstrate one complete way to combine those pieces, but they are not required.
 
-See [docs/BUILD.md](docs/BUILD.md) for the complete Windows toolchain and build
+See [docs/build.md](docs/build.md) for the complete Windows toolchain and build
 instructions.
 
 ## Design Principles
