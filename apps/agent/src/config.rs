@@ -32,10 +32,10 @@ pub struct Broker {
     pub name: String,
     /// Heartbeat interval in seconds.
     #[serde(default = "Broker::default_heartbeat")]
-    pub heartbeat_seconds: u64,
+    pub heartbeat_interval: u64,
     /// Reconnect delay after the gateway connection fails.
     #[serde(default = "Broker::default_reconnect")]
-    pub reconnect_seconds: u64,
+    pub reconnect_interval: u64,
 }
 
 impl Broker {

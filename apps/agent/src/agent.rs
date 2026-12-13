@@ -24,7 +24,7 @@ impl Agent {
                 tracing::warn!(%error, "broker connection lost");
             }
 
-            tokio::time::sleep(Duration::from_secs(config.broker.reconnect_seconds)).await;
+            tokio::time::sleep(Duration::from_secs(config.broker.reconnect_interval)).await;
         }
     }
 
@@ -97,7 +97,7 @@ impl Agent {
 
         let mut heartbeat = {
             let client = client.clone();
-            let interval = Duration::from_secs(config.broker.heartbeat_seconds.max(1));
+            let interval = Duration::from_secs(config.broker.heartbeat_interval.max(1));
 
             tokio::spawn(async move {
                 loop {
