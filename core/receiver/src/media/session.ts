@@ -259,6 +259,41 @@ export class MediaSessionMedia extends EventTarget {
     }
 
     /**
+     * Requests browser Keyboard Lock for the reserved keys used by remote input.
+     *
+     * Keyboard Lock only captures keys while the document is fullscreen. Call
+     * this from the click or keyboard gesture that enters fullscreen, rather
+     * than after waiting for `fullscreenchange`. Passing a custom list replaces
+     * the default capture set for this request.
+     *
+     * Returns `false` when input capture is inactive, the browser does not
+     * support Keyboard Lock, or the request is rejected.
+     *
+     * ```ts
+     * async function enterStreamingFullscreen(
+     *     host: HTMLElement,
+     *     media: MediaSessionMedia,
+     * ): Promise<void> {
+     *     const locked = media.lockKeyboard();
+     *     await host.requestFullscreen();
+     *     await locked;
+     * }
+     * ```
+     */
+    public lockKeyboard(codes?: readonly string[]): Promise<boolean> {
+        return this.input.lockKeyboard(codes);
+    }
+
+    /**
+     * Releases any active Keyboard Lock request.
+     *
+     * Pointer Lock and input capture remain active.
+     */
+    public unlockKeyboard(): void {
+        this.input.unlockKeyboard();
+    }
+
+    /**
      * Enables or disables browser-to-node input collection.
      */
     public setControlEnabled(enabled: boolean): void {

@@ -1,27 +1,20 @@
-interface KeyboardLock {
-    lock(codes?: string[]): Promise<void>;
-    unlock(): void;
-}
-
 interface PointerLockOptions {
     unadjustedMovement?: boolean;
 }
 
 /**
- * Encapsulates browser pointer-lock and Keyboard Lock capability differences.
+ * Encapsulates browser pointer-lock capability differences.
  *
  * The class performs no input-state tracking. Consumers remain responsible for
  * releasing remote keys and buttons when lock is lost.
  */
 export class PointerLockController {
-    private readonly keyboardLock?: KeyboardLock;
     private pointerLockOnClick: boolean;
 
     public constructor(
         private readonly element: HTMLElement,
         pointerLockOnClick: boolean,
     ) {
-        this.keyboardLock = (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
         this.pointerLockOnClick = pointerLockOnClick;
     }
 
@@ -63,29 +56,9 @@ export class PointerLockController {
     }
 
     /**
-     * Requests Keyboard Lock for the supplied DOM codes when available.
-     */
-    public async lockKeyboard(codes: string[]): Promise<void> {
-        try {
-            await this.keyboardLock?.lock(codes);
-        } catch {
-            // Keyboard Lock requires fullscreen and user activation.
-        }
-    }
-
-    /**
-     * Releases any active Keyboard Lock request.
-     */
-    public unlockKeyboard(): void {
-        this.keyboardLock?.unlock();
-    }
-
-    /**
-     * Releases Keyboard Lock and pointer lock owned by this element.
+     * Releases pointer lock owned by this element.
      */
     public release(): void {
-        this.unlockKeyboard();
-
         if (document.pointerLockElement === this.element) {
             document.exitPointerLock();
         }

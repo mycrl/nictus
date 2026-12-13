@@ -220,7 +220,13 @@ export default function StreamPage() {
     }, [requestKey]);
 
     useEffect(() => {
-        const update = () => setFullscreen(document.fullscreenElement !== null);
+        const update = () => {
+            const active = document.fullscreenElement !== null;
+            setFullscreen(active);
+            if (!active) {
+                connection.current?.media.unlockKeyboard();
+            }
+        };
 
         document.addEventListener("fullscreenchange", update);
 
@@ -255,14 +261,42 @@ export default function StreamPage() {
     };
 
     const toggleFullscreen = async () => {
+        const stream = connection.current;
+
         try {
             if (document.fullscreenElement) {
                 await document.exitFullscreen();
+                stream?.media.unlockKeyboard();
             } else {
-                await root.current?.requestFullscreen();
+                const element = root.current;
+                if (!element) {
+                    return;
+                }
+
+                // Request Keyboard Lock before the browser's transient user
+                // activation is consumed by the asynchronous fullscreen call.
+                const keyboardLock = stream?.media.lockKeyboard() ?? Promise.resolve(false);
+                const fullscreen = element.requestFullscreen();
+                const [keyboardLockResult, fullscreenResult] = await Promise.allSettled([
+                    keyboardLock,
+                    fullscreen,
+                ]);
+
+                if (fullscreenResult.status === "rejected") {
+                    throw fullscreenResult.reason;
+                }
+
+                if (keyboardLockResult.status === "fulfilled" && !keyboardLockResult.value) {
+                    // Some Chromium versions reject a lock requested immediately
+                    // before the fullscreen transition has committed.
+                    await stream?.media.lockKeyboard();
+                }
             }
         } catch {
             // Fullscreen can be rejected when no user activation is available.
+            if (!document.fullscreenElement) {
+                connection.current?.media.unlockKeyboard();
+            }
         }
     };
 

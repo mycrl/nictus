@@ -36,7 +36,8 @@ Read this page before changing input activation, pointer modes, key mapping, mou
 | DOM lifecycle                   | `core/receiver/src/input/controller.ts`                                  |
 | Keyboard state and scan mapping | `core/receiver/src/input/keyboard.ts`, `core/receiver/src/input/scan.ts` |
 | Mouse state                     | `core/receiver/src/input/mouse.ts`                                       |
-| Pointer and Keyboard Lock       | `core/receiver/src/input/pointer.ts`                                     |
+| Pointer Lock                    | `core/receiver/src/input/pointer.ts`                                     |
+| Keyboard Lock                   | `core/receiver/src/input/keyboard-lock.ts`                               |
 | DOM helpers                     | `core/receiver/src/input/dom.ts`                                         |
 
 ## Design
@@ -85,14 +86,14 @@ Holding local input state is unsafe when the browser stops delivering releases. 
 Escape, Tab, Space, ArrowUp, ArrowDown, ArrowLeft, ArrowRight
 ```
 
-Keyboard Lock is best effort because it normally requires fullscreen and user activation.
+Keyboard Lock is best effort because it normally requires fullscreen and user activation. Applications that provide a fullscreen control should call `MediaSessionMedia.lockKeyboard()` from the same click gesture and request fullscreen immediately afterward. The console uses this path so a short `Escape` press reaches remote input instead of exiting fullscreen. A long `Escape` hold remains the browser's mandatory emergency exit.
 
 ### Keyboard
 
 `KeyboardInputState`:
 
 - Ignores editable targets such as inputs, textareas, selects, and contenteditable nodes.
-- Prevents browser default except for Escape.
+- Prevents the browser default while remote keyboard capture is active.
 - Suppresses auto-repeat and duplicate key-down events.
 - Uses the original key identity for key-up when available.
 - Maps physical `event.code` scan codes from a static table.

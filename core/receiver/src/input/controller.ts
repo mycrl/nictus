@@ -1,6 +1,7 @@
 import { encode } from "@msgpack/msgpack";
 
 import { KeyboardInputState } from "./keyboard";
+import { DEFAULT_KEYBOARD_LOCK_CODES, KeyboardLockController } from "./keyboard-lock";
 import { MouseInputState } from "./mouse";
 import { PointerLockController } from "./pointer";
 import type { InputControllerOptions, InputMessage } from "./index";
@@ -13,6 +14,7 @@ export class InputController {
     private readonly element: HTMLElement;
     private readonly send: InputControllerOptions["send"];
     private readonly keyboard: KeyboardInputState;
+    private readonly keyboardLock: KeyboardLockController;
     private readonly mouse: MouseInputState;
     private readonly pointerLock: PointerLockController;
     private active = false;
@@ -27,6 +29,7 @@ export class InputController {
         this.element = element;
         this.send = send;
         this.keyboard = new KeyboardInputState((message) => this.emit(message), preventDefault);
+        this.keyboardLock = new KeyboardLockController();
         this.pointerLock = new PointerLockController(element, pointerLockOnClick);
         this.mouse = new MouseInputState(
             element,
@@ -135,16 +138,20 @@ export class InputController {
 
     /**
      * Requests Keyboard Lock for browser-reserved key combinations.
+     *
+     * Keyboard Lock only affects key handling while the document is fullscreen.
+     * Call this from a fullscreen button gesture so the browser can associate
+     * the request with user activation.
      */
-    public lockKeyboard(codes: string[]): Promise<void> {
-        return this.pointerLock.lockKeyboard(codes);
+    public lockKeyboard(codes: readonly string[] = DEFAULT_KEYBOARD_LOCK_CODES): Promise<boolean> {
+        return this.keyboardLock.lock(codes);
     }
 
     /**
      * Releases a previous Keyboard Lock request.
      */
     public unlockKeyboard(): void {
-        this.pointerLock.unlockKeyboard();
+        this.keyboardLock.unlock();
     }
 
     /**

@@ -32,7 +32,7 @@ export class KeyboardInputState {
             return;
         }
 
-        if (this.preventDefault && event.code !== "Escape") {
+        if (this.preventDefault) {
             event.preventDefault();
         }
 
@@ -57,7 +57,7 @@ export class KeyboardInputState {
             return;
         }
 
-        if (this.preventDefault && event.code !== "Escape") {
+        if (this.preventDefault) {
             event.preventDefault();
         }
 

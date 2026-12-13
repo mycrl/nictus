@@ -1,4 +1,8 @@
-import { InputController, type HostCursorState, type InputControllerOptions } from "../input/index";
+import {
+    InputController,
+    type HostCursorState,
+    type InputControllerOptions,
+} from "../input/index";
 
 /**
  * Browser input behavior applied when an input element is attached.
@@ -97,6 +101,24 @@ export class ConnectionInputController extends EventTarget {
         }
     }
 
+    /**
+     * Requests browser Keyboard Lock while a remote input controller exists.
+     *
+     * Applications should call this from the same user gesture that enters
+     * fullscreen. The browser can reject the request when the document is not
+     * fullscreen or when the gesture has already expired.
+     */
+    public lockKeyboard(codes?: readonly string[]): Promise<boolean> {
+        return this.input?.lockKeyboard(codes) ?? Promise.resolve(false);
+    }
+
+    /**
+     * Releases Keyboard Lock without stopping input capture.
+     */
+    public unlockKeyboard(): void {
+        this.input?.unlockKeyboard();
+    }
+
     public close(): void {
         if (this.closed) {
             return;
@@ -163,15 +185,7 @@ export class ConnectionInputController extends EventTarget {
         input.start();
         this.input = input;
         input.setHostCursorVisible(this.hostCursorVisibleValue);
-        void input.lockKeyboard([
-            "Escape",
-            "Tab",
-            "Space",
-            "ArrowUp",
-            "ArrowDown",
-            "ArrowLeft",
-            "ArrowRight",
-        ]);
+        void input.lockKeyboard();
 
         this.applyHostCursorVisibility();
     }
@@ -203,6 +217,7 @@ export class ConnectionInputController extends EventTarget {
     private stopInput(): void {
         this.inputCleanup?.();
         this.inputCleanup = undefined;
+        this.input?.unlockKeyboard();
         this.input?.stop();
         this.input = undefined;
 
