@@ -16,13 +16,14 @@ use axum::{
 };
 
 use futures_util::{StreamExt, stream::FuturesUnordered};
-use gateway::{
+use nictus_gateway::{
     GatewayConnection,
     broker::{Service, serve_agent_control, serve_console_control},
 };
 
-use crate::socket::{self, WebSocketTransport};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+use crate::socket::{self, WebSocketTransport};
 
 static NEXT_CONSOLE_ID: AtomicU64 = AtomicU64::new(1);
 

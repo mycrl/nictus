@@ -5,7 +5,6 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use gateway::VideoCodec;
 use nictus_core::{
     AdapterSelection,
     adapter::VideoCodecCatalog,
@@ -14,6 +13,7 @@ use nictus_core::{
     streamer::VideoResolution,
 };
 
+use nictus_gateway::VideoCodec;
 use serde::Deserialize;
 use url::Url;
 

@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
-use gateway::{Session as GatewaySession, Signal as GatewaySignal, SignalInput, VideoCodec};
 use nictus_core::{
     Nictus,
     capture::audio::{AudioCaptureOptions, list_audio_devices},
@@ -11,6 +10,7 @@ use nictus_core::{
     session::{MediaSessionConfig, MediaSessionSignaling, MediaSessionState, Signal as CoreSignal},
 };
 
+use nictus_gateway::{Session as GatewaySession, Signal as GatewaySignal, SignalInput, VideoCodec};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::{bridge, config::Config, monitor::Monitor};

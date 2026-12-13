@@ -2,12 +2,12 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::Result;
 use futures_util::{StreamExt, stream::BoxStream};
-use gateway::{
+use nictus_core::Nictus;
+use nictus_gateway::{
     GatewayConnection, GatewayFault, Session as SessionConfig, SessionFuture, SessionHandler,
     Signal, SignalInput, SignalOutput, VideoCapabilities, VideoCodec, VideoResolution,
     agent::{AgentClient, serve_agent_sessions},
 };
-use nictus_core::Nictus;
 
 use crate::{config::Config, monitor, session::AgentMediaSession, transport};
 

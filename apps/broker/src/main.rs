@@ -9,7 +9,7 @@ use axum::{Router, routing::get_service};
 
 use axum_server::{Handle, tls_rustls::RustlsConfig};
 use clap::Parser;
-use gateway::RTCIceServer;
+use nictus_gateway::RTCIceServer;
 use tokio::net::TcpListener;
 use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::EnvFilter;

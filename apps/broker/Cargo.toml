@@ -15,7 +15,7 @@ axum = { version = "0.8", features = ["ws"] }
 axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
 clap = { workspace = true }
 futures-util = { workspace = true }
-gateway = { workspace = true }
+nictus-gateway = { workspace = true }
 parking_lot = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

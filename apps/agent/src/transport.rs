@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::{Context as AnyhowContext, Result, bail};
 use futures_util::{SinkExt, StreamExt};
-use gateway::Transport;
+use nictus_gateway::{Transport, async_trait};
 use rustls::{ClientConfig, RootCertStore};
 use tokio::sync::{
     Mutex,
@@ -106,7 +106,7 @@ enum TransportInput {
     Close,
 }
 
-#[gateway::async_trait]
+#[async_trait]
 impl Transport for WebSocketTransport {
     async fn receive(&self) -> io::Result<Option<Vec<u8>>> {
         let mut input = self.input.lock().await;

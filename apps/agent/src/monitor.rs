@@ -10,12 +10,12 @@ use image::{
     imageops::{self, FilterType},
 };
 
-use gateway::agent::AgentClient;
 use nictus_core::capture::{
     snapshot as capture_snapshot,
     video::{MonitorInfo, list_monitors},
 };
 
+use nictus_gateway::agent::AgentClient;
 use tokio::task::spawn_blocking;
 
 use crate::config::Config;

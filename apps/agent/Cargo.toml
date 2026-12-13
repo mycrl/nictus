@@ -14,7 +14,7 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 futures-channel = "0.3"
 futures-util = { workspace = true }
-gateway = { workspace = true }
+nictus-gateway = { workspace = true }
 nictus-core = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = [
     "ring",

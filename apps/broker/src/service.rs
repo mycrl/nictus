@@ -4,9 +4,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gateway::{
+use nictus_gateway::{
     self, Agent, AgentEvent, AgentOfflineReason, GatewayFault, RTCIceServer, Session, SessionInfo,
-    SessionParams, Snapshot, VideoCapabilities, broker::AgentTransport,
+    SessionParams, Snapshot, VideoCapabilities, async_trait, broker::AgentTransport,
 };
 
 use parking_lot::RwLock;
@@ -66,8 +66,8 @@ impl Service {
     }
 }
 
-#[gateway::async_trait]
-impl gateway::broker::Service for Service {
+#[async_trait]
+impl nictus_gateway::broker::Service for Service {
     async fn register(
         &self,
         name: String,

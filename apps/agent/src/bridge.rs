@@ -1,14 +1,15 @@
 //! Gateway-to-core adaptation for the reference agent application.
 
-use gateway::{
+use nictus_core::session::{
+    IceCandidate, IceServer, SessionDescription, SessionDescriptionType, SessionInfo,
+    Signal as CoreSignal, VideoCodec as CoreVideoCodec, VideoResolution, VideoSettings,
+};
+
+use nictus_gateway::{
     RTCIceCandidate as GatewayIceCandidate, RTCIceServer as GatewayIceServer,
     RTCSessionDescription as GatewayDescription,
     RTCSessionDescriptionType as GatewayDescriptionType, Session as GatewaySession,
     Signal as GatewaySignal, VideoCodec as GatewayVideoCodec,
-};
-use nictus_core::session::{
-    IceCandidate, IceServer, SessionDescription, SessionDescriptionType, SessionInfo,
-    Signal as CoreSignal, VideoCodec as CoreVideoCodec, VideoResolution, VideoSettings,
 };
 
 /// Converts one gateway session request into the core media description.

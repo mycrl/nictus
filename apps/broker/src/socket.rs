@@ -4,7 +4,7 @@ use std::io;
 
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
-use gateway::Transport;
+use nictus_gateway::{Transport, async_trait};
 use tokio::sync::{
     Mutex,
     mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
@@ -57,7 +57,7 @@ enum TransportInput {
     Close,
 }
 
-#[gateway::async_trait]
+#[async_trait]
 impl Transport for WebSocketTransport {
     async fn receive(&self) -> io::Result<Option<Vec<u8>>> {
         let mut input = self.input.lock().await;
