@@ -164,11 +164,16 @@ export default function StreamPage() {
                 opened.addEventListener("error", handleError);
                 opened.addEventListener("close", handleClose);
 
-                unsubscribeStats = opened.media.subscribeStats((value) => {
-                    if (active) {
-                        setStats(value);
-                    }
-                });
+                unsubscribeStats = opened.media.subscribeStats(
+                    (value) => {
+                        if (active) {
+                            setStats(value);
+                        }
+                    },
+                    {
+                        intervalMs: 1_000,
+                    },
+                );
             })
             .catch((reason: unknown) => {
                 if (active) {

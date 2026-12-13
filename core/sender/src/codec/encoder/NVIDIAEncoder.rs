@@ -13,8 +13,9 @@ use ffmpeg_sys_next::{
     AVPixelFormat::{AV_PIX_FMT_D3D11, AV_PIX_FMT_NV12},
     EAGAIN, av_buffer_create, av_buffer_ref, av_buffer_unref, av_frame_alloc, av_frame_free,
     av_frame_unref, av_hwdevice_ctx_alloc, av_hwdevice_ctx_init, av_hwframe_ctx_alloc,
-    av_hwframe_ctx_init, av_make_q, av_packet_alloc, av_packet_free, avcodec_alloc_context3,
-    avcodec_free_context, avcodec_open2, avcodec_receive_packet, avcodec_send_frame,
+    av_hwframe_ctx_init, av_make_q, av_opt_set, av_packet_alloc, av_packet_free,
+    avcodec_alloc_context3, avcodec_free_context, avcodec_open2, avcodec_receive_packet,
+    avcodec_send_frame,
 };
 
 use crate::{
@@ -135,6 +136,11 @@ impl Encoder {
         let mut av_options = AVOptions::new();
         for (key, value) in options.codec.encoder_options() {
             av_options.insert(key, value);
+        }
+
+        unsafe {
+            av_opt_set(context.priv_data, c"spatial-aq".as_ptr(), c"1".as_ptr(), 0);
+            av_opt_set(context.priv_data, c"aq-strength".as_ptr(), c"4".as_ptr(), 0);
         }
 
         if unsafe { avcodec_open2(this.context, codec, av_options.as_mut_raw()) } < 0 {

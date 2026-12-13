@@ -55,7 +55,7 @@ export function StreamStatsOverlay({
                     value={formatFps(stats?.framesPerSecond)}
                 />
                 <StatusItem
-                    label={t("stream.stats.rate")}
+                    label={t("stream.stats.videoBitrate")}
                     value={formatBitrate(stats?.bitrateKbps)}
                 />
                 <StatusItem

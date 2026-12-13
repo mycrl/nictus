@@ -44,7 +44,7 @@ export class StatsSampler {
 
         // Store per-listener intervals so one consumer can request faster stats
         // than another without creating a separate timer per listener.
-        const intervalMs = Math.max(100, options.intervalMs ?? 500);
+        const intervalMs = Math.max(100, options.intervalMs ?? 1_000);
         this.listeners.set(listener, intervalMs);
         this.schedule();
 

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { copyFile, cp, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
@@ -20,12 +20,16 @@ export class Distribution {
     }
 
     async stage(hasAgent) {
-        await this.filesystem.removeDirectory(this.paths.distRoot, this.paths.root);
-
         const agentOutput = path.join(this.paths.distRoot, "agent");
         const brokerOutput = path.join(this.paths.distRoot, "broker");
         const consoleOutput = path.join(this.paths.distRoot, "console");
         const libraryOutput = path.join(this.paths.distRoot, "lib");
+        const agentConfig = path.join(agentOutput, "agent.toml");
+        const existingAgentConfig =
+            hasAgent && existsSync(agentConfig) ? await readFile(agentConfig) : undefined;
+
+        await this.filesystem.removeDirectory(this.paths.distRoot, this.paths.root);
+
         const outputs = [brokerOutput, consoleOutput, libraryOutput];
         if (hasAgent) {
             outputs.push(agentOutput);
@@ -35,14 +39,20 @@ export class Distribution {
 
         const cargoOutput = path.join(this.paths.root, "target", this.cargoProfile);
         if (hasAgent) {
+            // Treat the staged configuration as user-owned after the first
+            // build. Rebuilding should never discard local Agent settings.
+            if (existingAgentConfig === undefined) {
+                await copyFile(
+                    path.join(this.paths.appsDir, "agent", "agent.toml"),
+                    agentConfig,
+                );
+            } else {
+                await writeFile(agentConfig, existingAgentConfig);
+            }
+
             await copyFile(
                 path.join(cargoOutput, this.filesystem.executableName("agent")),
                 path.join(agentOutput, this.filesystem.executableName("agent")),
-            );
-
-            await copyFile(
-                path.join(this.paths.appsDir, "agent", "agent.toml"),
-                path.join(agentOutput, "agent.toml"),
             );
         }
 

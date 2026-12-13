@@ -217,6 +217,10 @@ dist/
   manifest.json
 ```
 
+An existing `dist/agent/agent.toml` is preserved across builds. Delete it
+manually when the staged Agent configuration should be regenerated from
+`apps/agent/agent.toml`.
+
 ## Common build options
 
 ```powershell

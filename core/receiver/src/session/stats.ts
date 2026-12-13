@@ -13,11 +13,15 @@ export interface StreamStats {
      */
     roundTripMs: number;
     /**
-     * Recent inbound video bitrate in kilobits per second.
+     * Recent inbound video payload bitrate in kilobits per second.
+     *
+     * RTX retransmissions are excluded so packet loss does not inflate the
+     * displayed video bitrate. The value is measured over a one-second rolling
+     * window so it has the same comparison interval as the reported frame rate.
      */
     bitrateKbps: number;
     /**
-     * Current decoded frame rate.
+     * Decoded frame rate measured over the same one-second window as bitrate.
      */
     framesPerSecond: number;
     /**
@@ -61,12 +65,12 @@ export interface StreamStats {
 type VideoInboundStats = RTCInboundRtpStreamStats & {
     framesDecoded?: number;
     framesDropped?: number;
-    framesPerSecond?: number;
     framesReceived?: number;
     freezeCount?: number;
     jitterBufferDelay?: number;
     jitterBufferEmittedCount?: number;
     jitterBufferMinimumDelay?: number;
+    retransmittedBytesReceived?: number;
     totalDecodeTime?: number;
 };
 
@@ -91,21 +95,86 @@ interface JitterBufferObserver {
     observe(sample: JitterBufferStatsSample): void;
 }
 
-interface PreviousVideoStats {
+interface VideoRateSample {
+    timestampMs: number;
     bytesReceived: number;
     framesDecoded: number;
-    timestampMs: number;
+}
+
+interface VideoRates {
+    bitrateKbps: number;
+    framesPerSecond: number;
+}
+
+/**
+ * Calculates one-second video and bitrate rates from cumulative counters.
+ *
+ * The window is based on monotonic timestamps rather than the number of calls,
+ * so Console and jitter-buffer sampling cannot shorten the reporting interval
+ * when their timers are offset. The oldest sample is pruned as time advances.
+ */
+class VideoRateWindow {
+    private static readonly windowMs = 1_000;
+    private readonly samples: VideoRateSample[] = [];
+
+    public sample(
+        timestampMs: number,
+        bytesReceived: number,
+        framesDecoded: number,
+    ): VideoRates {
+        this.samples.push({
+            timestampMs,
+            bytesReceived,
+            framesDecoded,
+        });
+
+        const cutoffMs = timestampMs - VideoRateWindow.windowMs;
+
+        // Keep one sample at or before the cutoff so the elapsed interval is
+        // close to the requested window even when the timer runs late.
+        while (this.samples.length > 2 && this.samples[1].timestampMs <= cutoffMs) {
+            this.samples.shift();
+        }
+
+        const oldest = this.samples[0];
+        if (
+            bytesReceived < oldest.bytesReceived ||
+            framesDecoded < oldest.framesDecoded
+        ) {
+            this.samples.splice(0, this.samples.length - 1);
+
+            return {
+                bitrateKbps: 0,
+                framesPerSecond: 0,
+            };
+        }
+
+        const elapsedMs = timestampMs - oldest.timestampMs;
+        if (elapsedMs <= 0) {
+            return {
+                bitrateKbps: 0,
+                framesPerSecond: 0,
+            };
+        }
+
+        const bytes = Math.max(0, bytesReceived - oldest.bytesReceived);
+        const frames = Math.max(0, framesDecoded - oldest.framesDecoded);
+
+        return {
+            bitrateKbps: (bytes * 8) / elapsedMs,
+            framesPerSecond: (frames * 1000) / elapsedMs,
+        };
+    }
 }
 
 /**
  * Reads cumulative RTC stats and normalizes them for SDK consumers.
  *
- * The reader owns the previous sample needed for bitrate and frame-rate deltas,
- * and coalesces concurrent requests so stats subscriptions and jitter-buffer
- * adaptation share one browser call.
+ * The reader owns one-second rate history and coalesces concurrent requests so
+ * stats subscriptions and jitter-buffer adaptation share one browser call.
  */
 export class StreamStatsReader {
-    private previousVideoStats?: PreviousVideoStats;
+    private readonly videoRates = new VideoRateWindow();
     private currentRequest?: Promise<StreamStats>;
 
     public constructor(
@@ -149,6 +218,11 @@ export class StreamStatsReader {
         const candidatePair = selectCandidatePair(report, transport, candidatePairs);
         const timestampMs = performance.now();
         const bytesReceived = video?.bytesReceived ?? 0;
+        const retransmittedBytesReceived = video?.retransmittedBytesReceived ?? 0;
+        const videoPayloadBytesReceived = Math.max(
+            0,
+            bytesReceived - retransmittedBytesReceived,
+        );
         const framesDecoded = video?.framesDecoded ?? video?.framesReceived ?? 0;
         const framesDropped = video?.framesDropped ?? 0;
         const framesReceived = video?.framesReceived ?? 0;
@@ -156,18 +230,11 @@ export class StreamStatsReader {
         const jitterBufferDelay = video?.jitterBufferDelay ?? 0;
         const jitterBufferEmittedCount = video?.jitterBufferEmittedCount ?? 0;
         const jitterBufferMinimumDelay = video?.jitterBufferMinimumDelay ?? 0;
-        // Bitrate and frame rate are derived from consecutive cumulative
-        // samples; the first call therefore reports zero-rate fields.
-        const previous = this.previousVideoStats;
-        const elapsedMs = previous ? timestampMs - previous.timestampMs : 0;
-        const bitrateKbps =
-            previous && elapsedMs > 0
-                ? ((bytesReceived - previous.bytesReceived) * 8) / elapsedMs
-                : 0;
-        const measuredFps =
-            previous && elapsedMs > 0
-                ? ((framesDecoded - previous.framesDecoded) * 1000) / elapsedMs
-                : 0;
+        const rates = this.videoRates.sample(
+            timestampMs,
+            videoPayloadBytesReceived,
+            framesDecoded,
+        );
         const packetsLost = video?.packetsLost ?? 0;
         const packetsReceived = video?.packetsReceived ?? 0;
         const packetsTotal = packetsLost + packetsReceived;
@@ -196,17 +263,11 @@ export class StreamStatsReader {
             });
         }
 
-        this.previousVideoStats = {
-            bytesReceived,
-            framesDecoded,
-            timestampMs,
-        };
-
         return {
             latencyMs: roundTripMs > 0 || jitterBufferMs > 0 ? roundTripMs / 2 + jitterBufferMs : 0,
             roundTripMs,
-            bitrateKbps,
-            framesPerSecond: video?.framesPerSecond ?? measuredFps,
+            bitrateKbps: rates.bitrateKbps,
+            framesPerSecond: rates.framesPerSecond,
             jitterMs: (video?.jitter ?? 0) * 1000,
             packetLossPercent: packetsTotal > 0 ? (packetsLost / packetsTotal) * 100 : 0,
             framesDecoded,

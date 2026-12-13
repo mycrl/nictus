@@ -9,7 +9,7 @@ Read this page before changing RTT selection, bitrate/FPS derivation, latency de
 ## Responsibilities
 
 - Select the relevant inbound video and ICE transport sections.
-- Derive interval rates from cumulative counters.
+- Derive interval and rolling-window rates from cumulative counters.
 - Normalize seconds/milliseconds and bytes/bits.
 - Feed cumulative samples into adaptive jitter.
 - Share periodic `getStats()` calls across listeners.
@@ -32,7 +32,7 @@ Read this page before changing RTT selection, bitrate/FPS derivation, latency de
 ```text
 latencyMs
 roundTripMs
-bitrateKbps
+bitrateKbps (one-second rolling video payload average)
 framesPerSecond
 jitterMs
 packetLossPercent
@@ -61,11 +61,15 @@ Current RTT uses milliseconds directly. If absent, average RTT is derived from t
 
 ### Derived Rates
 
-The reader stores the previous sample containing bytes, decoded frames, and monotonic timestamp.
+The reader stores a bounded history of video payload byte and decoded-frame
+samples. Both rates are calculated over the same one-second window.
 
-- Bitrate uses bytes delta over elapsed milliseconds.
-- FPS uses decoded-frame delta over elapsed time unless RTC supplies `framesPerSecond`.
-- The first sample reports zero for rate fields.
+- Video payload bytes remove the RTX retransmission subset from
+  cumulative `bytesReceived` before calculating the interval rate.
+- Bitrate uses the video payload bytes delta between the oldest retained sample
+  and the current sample over elapsed milliseconds.
+- FPS uses the decoded-frame delta over the same elapsed interval.
+- The first sample reports zero for both rates.
 
 ## Implementation
 
@@ -81,6 +85,7 @@ It then calculates:
 
 ```text
 latencyMs = roundTripMs / 2 + jitterBufferMs
+videoPayloadBytesReceived = max(0, bytesReceived - retransmittedBytesReceived)
 packetLossPercent = packetsLost / (packetsLost + packetsReceived) * 100
 jitterBufferMs = jitterBufferDelay / emittedCount * 1000
 jitterBufferMinimumMs = minimumDelay / emittedCount * 1000
@@ -88,6 +93,9 @@ decodeMs = totalDecodeTime / framesDecoded * 1000
 ```
 
 When both RTT and jitter-buffer delay are zero, latency is reported as zero.
+`bitrateKbps` therefore describes received video payload rather than transport
+retransmission throughput. Bitrate and FPS use the same one-second rolling
+window, so their displayed values describe the same reporting period.
 
 ### Shared Reader
 
@@ -112,7 +120,7 @@ jitterBufferMinimumDelay
 `StatsSampler` supports per-listener intervals with one shared timer:
 
 - Minimum interval is clamped to 100 ms.
-- Default interval is 500 ms.
+- Default interval is 1000 ms.
 - The timer uses the smallest active interval.
 - Every completed sample is emitted to all listeners.
 - `emitImmediately` defaults to true.
@@ -131,6 +139,8 @@ jitterBufferMinimumDelay
 ## Invariants and Failure Handling
 
 - Counters are cumulative in RTC; interval values require deltas.
+- A bytes or decoded-frame counter rollback resets rate history and reports zero
+  for both rates in that sample.
 - Missing optional fields become zero or a documented fallback.
 - Stats errors do not close the session.
 - Sampling is asynchronous and cannot block frame presentation.

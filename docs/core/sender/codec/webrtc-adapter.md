@@ -93,7 +93,7 @@ On `next_encoded_image`:
 
 ### Rate Changes
 
-`set_rates` prefers non-zero `bitrate`; otherwise it uses `target_bitrate`. It clamps the result to the session's min/max range and applies a valid FPS or retains the previous maximum. Backend failure leaves the previous public settings unchanged.
+`set_rates` prefers non-zero `bitrate`; otherwise it uses `target_bitrate`. It clamps the result to the session's min/max range and applies a valid FPS or retains the previous maximum. Backend failure leaves the previous public settings unchanged. Meaningful target changes (at least 10% and 250 kbps) are logged at INFO; smaller estimator adjustments remain DEBUG-only.
 
 ## Collaborators
 
