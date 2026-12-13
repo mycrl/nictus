@@ -154,9 +154,7 @@ export class DevelopmentCertificates {
             }
         }
 
-        const executable =
-            this.toolchain.findExecutable("openssl.exe", ["version"]) ??
-            this.toolchain.findExecutable("openssl", ["version"]);
+        const executable = this.toolchain.findExecutable("openssl", ["version"]);
         if (executable) {
             return executable;
         }
@@ -167,9 +165,7 @@ export class DevelopmentCertificates {
     }
 
     findGitOpenSsl() {
-        const git =
-            this.toolchain.findExecutablePath("git.exe") ??
-            this.toolchain.findExecutablePath("git");
+        const git = this.toolchain.findExecutablePath("git");
         const execPath = git && this.toolchain.capture(git, ["--exec-path"], { encoding: "utf8" });
         if (execPath?.status === 0) {
             const candidate = path.resolve(

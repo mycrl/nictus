@@ -1,11 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
 /**
- * Runs external build tools and resolves the Windows-oriented toolchain.
+ * Runs external build tools and resolves host-specific toolchain paths.
+ *
+ * Windows builds use PowerShell so `.cmd` and `.bat` launchers and Visual
+ * Studio environment scripts behave consistently. Unix hosts execute commands
+ * directly, which keeps gateway builds usable from Bash on Linux and macOS.
  */
 export class Toolchain {
     constructor(root) {
@@ -27,10 +31,17 @@ export class Toolchain {
 
     runCmd(file, commandArgs, options = {}) {
         console.log(`> ${file} ${commandArgs.join(" ")}`);
-        this.runPowerShellScript(this.powershellCommand(file, commandArgs), {
-            ...options,
-            log: false,
-        });
+        if (this.isWindows()) {
+            this.runPowerShellScript(this.powershellCommand(file, commandArgs), {
+                ...options,
+                log: false,
+            });
+        } else {
+            this.run(file, commandArgs, {
+                ...options,
+                log: false,
+            });
+        }
     }
 
     run(file, commandArgs, options = {}) {
@@ -71,7 +82,11 @@ export class Toolchain {
     }
 
     findExecutable(name, versionArgs = ["--version"], fallbackArgs) {
-        const candidates = [name, ...(fallbackArgs ? [fallbackArgs[0]] : [])];
+        const candidates = this.executableCandidates(name);
+        if (fallbackArgs) {
+            candidates.push(...this.executableCandidates(fallbackArgs[0]));
+        }
+
         for (const candidate of candidates) {
             const result = spawnSync(candidate, versionArgs, { stdio: "ignore" });
             if (!result.error && result.status === 0) {
@@ -79,21 +94,37 @@ export class Toolchain {
             }
         }
 
-        const where = spawnSync("where.exe", [name], { encoding: "utf8" });
-        if (where.status === 0) {
-            return name;
+        const executablePath = this.findExecutablePath(name);
+        if (executablePath) {
+            const result = spawnSync(executablePath, versionArgs, { stdio: "ignore" });
+            if (!result.error && result.status === 0) {
+                return executablePath;
+            }
         }
 
         return undefined;
     }
 
     findExecutablePath(name) {
-        const where = spawnSync("where.exe", [name], { encoding: "utf8" });
-        if (where.status !== 0) {
-            return undefined;
+        const extensions =
+            this.isWindows() && !path.extname(name)
+                ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD")
+                      .split(";")
+                      .filter(Boolean)
+                : [""];
+        const directories = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+
+        for (const directory of directories) {
+            const directoryPath = directory.replace(/^"(.*)"$/, "$1");
+            for (const extension of extensions) {
+                const candidate = path.join(directoryPath, `${name}${extension.toLowerCase()}`);
+                if (this.isExecutable(candidate)) {
+                    return candidate;
+                }
+            }
         }
 
-        return where.stdout.split(/\r?\n/).find(Boolean)?.trim();
+        return undefined;
     }
 
     findFirstExisting(candidates) {
@@ -101,12 +132,13 @@ export class Toolchain {
     }
 
     async findMeson() {
-        const meson = this.findExecutablePath("meson.exe") ?? this.findExecutablePath("meson");
+        const meson = this.findExecutablePath("meson");
         if (meson) {
             return [meson];
         }
 
-        const python = this.findExecutablePath("python.exe") ?? this.findExecutablePath("python");
+        const python =
+            this.findExecutablePath("python") ?? this.findExecutablePath("python3");
         if (python) {
             const result = spawnSync(python, ["-c", "import mesonbuild"], {
                 stdio: "ignore",
@@ -121,12 +153,16 @@ export class Toolchain {
     }
 
     async findNinja() {
-        const executable = this.findExecutable("ninja.exe");
+        const executable = this.findExecutable("ninja");
         if (executable) {
             return {
                 command: executable,
                 paths: [],
             };
+        }
+
+        if (!this.isWindows()) {
+            return undefined;
         }
 
         const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
@@ -281,6 +317,33 @@ export class Toolchain {
             "v1.0",
             "powershell.exe",
         );
+    }
+
+    isWindows() {
+        return process.platform === "win32";
+    }
+
+    executableCandidates(name) {
+        const candidates = [name];
+        if (this.isWindows() && !path.extname(name)) {
+            candidates.unshift(`${name}.exe`);
+        }
+
+        return candidates;
+    }
+
+    isExecutable(candidate) {
+        try {
+            if (this.isWindows()) {
+                return existsSync(candidate);
+            }
+
+            accessSync(candidate, constants.X_OK);
+
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     powershellCommand(file, commandArgs) {

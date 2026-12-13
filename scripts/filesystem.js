@@ -12,7 +12,7 @@ export class FileSystem {
     }
 
     async downloadFile(url, destination) {
-        const curl = this.toolchain.findExecutable("curl.exe", ["--version"]);
+        const curl = this.toolchain.findExecutable("curl", ["--version"]);
         if (curl) {
             this.toolchain.run(curl, [
                 "--location",

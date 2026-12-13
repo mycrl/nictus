@@ -33,6 +33,13 @@ class BuildApplication {
     }
 
     async run() {
+        if (this.command !== "gateway" && process.platform !== "win32") {
+            throw new Error(
+                "Full SDK, agent, and distribution builds require Windows. " +
+                    "Run `node build.js gateway` on this host.",
+            );
+        }
+
         if (this.options.clean) {
             await this.cleanOutputs();
         }
@@ -94,7 +101,7 @@ class BuildApplication {
     }
 
     buildGatewayWasm() {
-        const wasmPack = this.toolchain.findExecutable("wasm-pack.exe", ["--version"]);
+        const wasmPack = this.toolchain.findExecutable("wasm-pack", ["--version"]);
         if (!wasmPack) {
             this.toolchain.run(this.toolchain.cargoExecutable(), [
                 "install",

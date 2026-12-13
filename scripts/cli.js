@@ -9,7 +9,9 @@ import { Argument, Command } from "commander";
 export function parseCommandLine(argv) {
     const cli = new Command()
         .name("build.js")
-        .description("Prepare dependencies, build Nictus, and stage distribution artifacts")
+        .description(
+            "Build the gateway everywhere and prepare Windows SDK distribution artifacts",
+        )
         .usage("[command] [options]")
         .addArgument(
             new Argument("[command]", "operation to run")
@@ -31,6 +33,7 @@ Examples:
   node build.js build --debug
   node build.js setup --skip-install
   node build.js gateway
+  bash -lc "yarn install --frozen-lockfile && node build.js gateway"
 `,
         )
         .parse(argv);

@@ -1,9 +1,11 @@
-# Building Nictus on Windows
+# Building Nictus
 
-> This guide covers the Windows toolchain, dependency preparation, build
-> commands, and common failures.
+> This guide covers cross-platform gateway builds, the Windows native
+> toolchain, dependency preparation, and common failures.
 
-Nictus currently targets Windows x64. A complete build produces:
+Nictus desktop capture and the distributed SDK target Windows x64. The
+WebAssembly gateway and browser console can be built from Bash on Linux,
+macOS, or WSL. A complete Windows build produces:
 
 - the Rust agent and broker;
 - the console renderer and WebAssembly gateway;
@@ -11,6 +13,30 @@ Nictus currently targets Windows x64. A complete build produces:
 
 The first build is large because WebRTC, FFmpeg, libplacebo, and their
 dependencies are prepared under `third_party/`.
+
+## Build the gateway on Linux, macOS, or WSL
+
+Gateway-only builds have no Windows native dependency and work from Bash:
+
+```bash
+node --version
+yarn --version
+rustup target add wasm32-unknown-unknown
+yarn install --frozen-lockfile
+yarn build:gateway
+```
+
+`wasm-pack` is installed with Cargo automatically when it is missing. The
+equivalent direct command is:
+
+```bash
+node build.js gateway
+```
+
+Full `setup` and `build` commands are intentionally rejected outside Windows
+because they produce the native D3D11 capture SDK, agent, native libraries, and
+Windows distribution layout. Use `yarn build:console` on any supported host when
+only the browser application is needed.
 
 ## Requirements
 
