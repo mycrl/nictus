@@ -24,7 +24,6 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY --from=rust-builder /src/target/release/broker /usr/local/bin/broker
-COPY LICENSE /app/LICENSE
 
 USER 10001:10001
 
