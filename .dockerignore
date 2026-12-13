@@ -1,0 +1,15 @@
+.git
+.github
+.idea
+.vscode
+.vs
+**/node_modules
+**/dist
+**/.DS_Store
+**/*.env
+**/*.key
+**/*.pem
+target
+target-*
+third_party
+core/sender/cxx/streamer/build

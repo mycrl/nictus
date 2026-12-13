@@ -25,6 +25,7 @@ Read this page before changing Broker startup arguments, HTTP/WebSocket routes, 
 | WebSocket connection manager | `apps/broker/src/transport.rs` |
 | Axum-to-Gateway transport    | `apps/broker/src/socket.rs`    |
 | Gateway services             | `gateway/src/broker.rs`        |
+| Container image              | `apps/broker/Dockerfile`       |
 
 ## Design
 
@@ -47,6 +48,46 @@ The Broker is configured from command-line arguments:
 ```powershell
 broker --console-dir ./dist/broker/console
 ```
+
+### Container Image
+
+Build the Console separately:
+
+```bash
+yarn build:gateway
+yarn build:console
+```
+
+Build the Broker image from the repository root because it uses the Gateway
+workspace:
+
+```bash
+docker build -f apps/broker/Dockerfile -t nictus-broker .
+```
+
+Mount the compiled Console directory and run without TLS:
+
+```bash
+docker run --rm --publish 8080:8080 \
+  --volume "$PWD/apps/console/dist:/app/console:ro" \
+  nictus-broker
+```
+
+Mount certificates read-only and append the normal TLS arguments:
+
+```bash
+docker run --rm --publish 8443:8443 \
+  --volume "$PWD/apps/console/dist:/app/console:ro" \
+  --volume "$PWD/certs:/certs:ro" \
+  nictus-broker \
+  --bind 0.0.0.0:8443 \
+  --console-dir /app/console \
+  --tls-cert /certs/broker.pem \
+  --tls-key /certs/broker-key.pem
+```
+
+ICE servers are passed with the same `--ice-servers` JSON argument used by the
+native executable.
 
 ### ICE Server Configuration
 
