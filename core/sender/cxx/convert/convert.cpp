@@ -1,18 +1,6 @@
 #include "convert.h"
 
-#include <algorithm>
 #include <cstdlib>
-#include <new>
-#include <vector>
-
-extern "C"
-{
-#include <libavutil/audio_fifo.h>
-#include <libavutil/channel_layout.h>
-#include <libavutil/mathematics.h>
-#include <libavutil/samplefmt.h>
-#include <libswresample/swresample.h>
-}
 
 #include <libplacebo/colorspace.h>
 #include <libplacebo/d3d11.h>
@@ -176,14 +164,17 @@ extern "C" void plx_converter_destroy(plx_converter *converter)
     {
         pl_renderer_destroy(&converter->renderer);
     }
+
     if (converter->d3d11)
     {
         pl_d3d11_destroy(&converter->d3d11);
     }
+
     if (converter->log)
     {
         pl_log_destroy(&converter->log);
     }
+
     std::free(converter);
 }
 
@@ -249,6 +240,7 @@ extern "C" int plx_convert(plx_converter *converter, void *source, void *target)
             pl_tex_destroy(gpu, &source_plane);
             return PLX_WRAP_TARGET_FAILED;
         }
+
         set_rgb_frame(&target_frame, target_rgb, target_desc.Width, target_desc.Height);
     }
     else if (target_desc.Format == DXGI_FORMAT_NV12)
@@ -270,13 +262,16 @@ extern "C" int plx_convert(plx_converter *converter, void *source, void *target)
             {
                 pl_tex_destroy(gpu, &target_y);
             }
+
             if (target_uv)
             {
                 pl_tex_destroy(gpu, &target_uv);
             }
+
             pl_tex_destroy(gpu, &source_plane);
             return PLX_WRAP_TARGET_FAILED;
         }
+
         set_nv12_target(&target_frame, target_y, target_uv, target_desc.Width, target_desc.Height);
     }
     else
@@ -297,14 +292,17 @@ extern "C" int plx_convert(plx_converter *converter, void *source, void *target)
     {
         pl_tex_destroy(gpu, &target_rgb);
     }
+
     if (target_y)
     {
         pl_tex_destroy(gpu, &target_y);
     }
+
     if (target_uv)
     {
         pl_tex_destroy(gpu, &target_uv);
     }
+
     pl_tex_destroy(gpu, &source_plane);
 
     return rendered ? PLX_OK : PLX_RENDER_FAILED;
@@ -338,192 +336,4 @@ extern "C" const char *plx_status_string(int status)
     default:
         return "unknown libplacebo error";
     }
-}
-
-// Owns the state required to convert arbitrary interleaved float audio into
-// fixed-size interleaved S16 chunks. SwrContext handles sample-rate and channel
-// conversion, while AVAudioFifo absorbs variable callback sizes from WASAPI.
-struct NictusAudioConverter
-{
-    SwrContext *swr = nullptr;
-    AVAudioFifo *fifo = nullptr;
-    int input_rate = 0;
-    int output_rate = 0;
-    int output_channels = 0;
-    int frame_frames = 0;
-    bool timestamp_initialized = false;
-    int64_t next_timestamp_us = 0;
-    std::vector<int16_t> converted;
-    std::vector<int16_t> frame;
-};
-
-namespace
-{
-constexpr int kAudioOk = 0;
-constexpr int kAudioStopped = 1;
-constexpr int kAudioInvalid = -1;
-constexpr int kAudioResample = -2;
-
-// Converts a PCM frame count to microseconds without floating-point rounding.
-int64_t frames_to_us(int frames, int sample_rate)
-{
-    return av_rescale_q(frames, AVRational{1, sample_rate}, AVRational{1, 1000000});
-}
-} // namespace
-
-extern "C" int audio_converter_create(int input_rate,
-                                      int input_channels,
-                                      int output_rate,
-                                      int output_channels,
-                                      int frame_frames,
-                                      NictusAudioConverter **out_converter)
-{
-    if (!out_converter || input_rate <= 0 || input_channels <= 0 || output_rate <= 0 || output_channels <= 0 ||
-        frame_frames <= 0)
-    {
-        return kAudioInvalid;
-    }
-
-    *out_converter = nullptr;
-    auto *converter = new (std::nothrow) NictusAudioConverter();
-    if (!converter)
-    {
-        return kAudioInvalid;
-    }
-
-    converter->input_rate = input_rate;
-    converter->output_rate = output_rate;
-    converter->output_channels = output_channels;
-    converter->frame_frames = frame_frames;
-
-    AVChannelLayout input_layout{};
-    AVChannelLayout output_layout{};
-    av_channel_layout_default(&input_layout, input_channels);
-    av_channel_layout_default(&output_layout, output_channels);
-
-    const int create_result = swr_alloc_set_opts2(&converter->swr,
-                                                  &output_layout,
-                                                  AV_SAMPLE_FMT_S16,
-                                                  output_rate,
-                                                  &input_layout,
-                                                  AV_SAMPLE_FMT_FLT,
-                                                  input_rate,
-                                                  0,
-                                                  nullptr);
-    av_channel_layout_uninit(&input_layout);
-    av_channel_layout_uninit(&output_layout);
-    if (create_result < 0 || !converter->swr || swr_init(converter->swr) < 0)
-    {
-        audio_converter_destroy(converter);
-        return kAudioResample;
-    }
-
-    converter->fifo = av_audio_fifo_alloc(AV_SAMPLE_FMT_S16, output_channels, frame_frames * 4);
-    if (!converter->fifo)
-    {
-        audio_converter_destroy(converter);
-        return kAudioResample;
-    }
-
-    converter->frame.resize(static_cast<size_t>(frame_frames) * output_channels);
-    *out_converter = converter;
-    return kAudioOk;
-}
-
-extern "C" int audio_converter_process(NictusAudioConverter *converter,
-                                       const float *samples,
-                                       int input_frames,
-                                       int64_t timestamp_us,
-                                       NictusAudioFrameCallback callback,
-                                       void *ctx)
-{
-    if (!converter || !samples || input_frames < 0 || !callback)
-    {
-        return kAudioInvalid;
-    }
-    if (!input_frames)
-    {
-        return kAudioOk;
-    }
-
-    const int64_t delay = swr_get_delay(converter->swr, converter->input_rate);
-    const int max_output_frames = static_cast<int>(
-        av_rescale_rnd(delay + input_frames, converter->output_rate, converter->input_rate, AV_ROUND_UP));
-    if (max_output_frames <= 0)
-    {
-        return kAudioResample;
-    }
-
-    converter->converted.resize(static_cast<size_t>(max_output_frames) * converter->output_channels);
-    uint8_t *output_data[1] = {
-        reinterpret_cast<uint8_t *>(converter->converted.data()),
-    };
-    const uint8_t *input_data[1] = {
-        reinterpret_cast<const uint8_t *>(samples),
-    };
-    const int output_frames = swr_convert(converter->swr, output_data, max_output_frames, input_data, input_frames);
-    if (output_frames < 0)
-    {
-        return kAudioResample;
-    }
-    if (output_frames > 0)
-    {
-        void *write_data[1] = {
-            converter->converted.data(),
-        };
-        if (av_audio_fifo_write(converter->fifo, write_data, output_frames) < 0)
-        {
-            return kAudioResample;
-        }
-    }
-
-    if (!converter->timestamp_initialized)
-    {
-        converter->next_timestamp_us =
-            std::max<int64_t>(0, timestamp_us - frames_to_us(input_frames, converter->input_rate));
-        converter->timestamp_initialized = true;
-    }
-
-    const int64_t frame_duration_us = frames_to_us(converter->frame_frames, converter->output_rate);
-    while (av_audio_fifo_size(converter->fifo) >= converter->frame_frames)
-    {
-        void *read_data[1] = {
-            converter->frame.data(),
-        };
-        if (av_audio_fifo_read(converter->fifo, read_data, converter->frame_frames) < converter->frame_frames)
-        {
-            return kAudioResample;
-        }
-
-        if (!callback(ctx,
-                      converter->frame.data(),
-                      static_cast<uint32_t>(converter->frame_frames),
-                      converter->next_timestamp_us))
-        {
-            return kAudioStopped;
-        }
-
-        converter->next_timestamp_us += frame_duration_us;
-    }
-
-    return kAudioOk;
-}
-
-extern "C" void audio_converter_destroy(NictusAudioConverter *converter)
-{
-    if (!converter)
-    {
-        return;
-    }
-
-    if (converter->fifo)
-    {
-        av_audio_fifo_free(converter->fifo);
-    }
-    if (converter->swr)
-    {
-        swr_free(&converter->swr);
-    }
-
-    delete converter;
 }

@@ -1,14 +1,12 @@
 #ifndef NICTUS_CONVERT_H
 #define NICTUS_CONVERT_H
 
-#include <stdint.h>
-
 #ifdef __cplusplus
 extern "C"
 {
 #endif
 
-    // Opaque converter owned by Rust. The structure lives in shim.cpp so neither
+    // Opaque converter owned by Rust. The structure lives in convert.cpp so neither
     // Rust nor downstream C++ code depends on libplacebo's internal object layout.
     typedef struct plx_converter plx_converter;
 
@@ -45,31 +43,6 @@ extern "C"
 
     // Returns a process-lifetime static description for a plx_status value.
     const char *plx_status_string(int status);
-
-    // Opaque FFmpeg audio converter owned by Rust.
-    typedef struct NictusAudioConverter NictusAudioConverter;
-
-    // Receives one fixed-size interleaved S16 chunk. Returning zero stops the
-    // converter without treating it as an FFmpeg failure.
-    typedef int (*NictusAudioFrameCallback)(void *ctx, const int16_t *samples, uint32_t frames, int64_t timestamp_us);
-
-    // Input samples are interleaved FLT. Output is interleaved S16 with exactly
-    // `frame_frames` PCM frames per callback.
-    int audio_converter_create(int input_rate,
-                               int input_channels,
-                               int output_rate,
-                               int output_channels,
-                               int frame_frames,
-                               NictusAudioConverter **out_converter);
-
-    int audio_converter_process(NictusAudioConverter *converter,
-                                const float *samples,
-                                int input_frames,
-                                int64_t timestamp_us,
-                                NictusAudioFrameCallback callback,
-                                void *ctx);
-
-    void audio_converter_destroy(NictusAudioConverter *converter);
 
 #ifdef __cplusplus
 }

@@ -1,20 +1,32 @@
 //! Low-latency Windows output-loopback capture.
 
 use std::{
-    sync::Arc,
+    io,
+    mem::size_of,
+    slice,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_channel},
+    },
+    thread::{Builder, JoinHandle},
     time::{Duration, Instant},
 };
 
 use crate::convert::audio::{AudioConverter, ProcessResult};
 
 use cpal::{
-    Data, SampleFormat, Stream, StreamConfig,
+    SampleFormat, Stream, StreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
 const DEFAULT_SAMPLE_RATE: u32 = 48_000;
 const DEFAULT_CHANNELS: u16 = 2;
 const DEFAULT_FRAME_DURATION_MS: u32 = 10;
+const AUDIO_BLOCK_QUEUE_CAPACITY: usize = 4;
+const AUDIO_BUFFER_POOL_CAPACITY: usize = AUDIO_BLOCK_QUEUE_CAPACITY + 2;
+const AUDIO_BUFFER_POOL_DURATION_MS: u32 = 100;
+const AUDIO_WORKER_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Errors returned by system-audio capture.
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +55,10 @@ pub enum AudioCaptureError {
     /// FFmpeg could not create or run the audio converter.
     #[error("audio conversion failed: {0}")]
     ConversionFailed(#[from] crate::convert::audio::AudioError),
+
+    /// The dedicated audio processing worker could not be started.
+    #[error("audio processing worker failed: {0}")]
+    Worker(#[source] io::Error),
 }
 
 /// Format and chunking settings for loopback capture.
@@ -161,9 +177,9 @@ impl AudioFrame<'_> {
     }
 }
 
-/// Receives fixed-size output chunks on the CPAL audio thread.
+/// Receives fixed-size output chunks on the dedicated audio processing thread.
 pub trait AudioSink: Send + Sync + 'static {
-    /// Handles one chunk synchronously. This callback must not block.
+    /// Handles one chunk synchronously.
     fn on_audio(&self, frame: &AudioFrame<'_>);
 }
 
@@ -178,8 +194,8 @@ where
 
 /// Captures the Windows output mix through WASAPI loopback.
 pub struct AudioCapture {
-    stream: Stream,
-    sink: Arc<dyn AudioSink>,
+    stream: Option<Stream>,
+    processor: AudioProcessor,
     running: bool,
 }
 
@@ -236,8 +252,7 @@ impl AudioCapture {
         let input_rate = config.sample_rate;
         let input_channels = config.channels;
         let frame_frames = options.chunk_frames()?;
-
-        let mut converter = AudioConverter::new(
+        let converter = AudioConverter::new(
             input_rate,
             input_channels,
             options.sample_rate,
@@ -245,73 +260,98 @@ impl AudioCapture {
             frame_frames,
         )?;
 
+        let buffer_bytes = u64::from(input_rate)
+            .saturating_mul(u64::from(input_channels))
+            .saturating_mul(u64::try_from(sample_format.sample_size()).unwrap_or(u64::MAX))
+            .saturating_mul(u64::from(AUDIO_BUFFER_POOL_DURATION_MS))
+            / 1000;
+
+        let buffer_words = usize::try_from(buffer_bytes)
+            .unwrap_or(usize::MAX)
+            .div_ceil(size_of::<u64>())
+            .max(1);
+
+        let (block_sender, block_receiver) = sync_channel(AUDIO_BLOCK_QUEUE_CAPACITY);
+        let (free_sender, free_receiver) = sync_channel(AUDIO_BUFFER_POOL_CAPACITY);
+
+        for _ in 0..AUDIO_BUFFER_POOL_CAPACITY {
+            free_sender.send(vec![0_u64; buffer_words]).map_err(|_| {
+                AudioCaptureError::Worker(io::Error::other(
+                    "audio buffer pool initialization failed",
+                ))
+            })?;
+        }
+
         let sink: Arc<dyn AudioSink> = Arc::new(sink);
-        let callback_sink = sink.clone();
+        let active = Arc::new(AtomicBool::new(true));
+        let dropped = Arc::new(AtomicU64::new(0));
+        let processor = AudioProcessor::spawn(AudioProcessorStartup {
+            receiver: block_receiver,
+            free_sender: free_sender.clone(),
+            converter,
+            sink: sink.clone(),
+            sample_format,
+            input_channels,
+            options: options.clone(),
+            active: active.clone(),
+            dropped: dropped.clone(),
+        })?;
+
         let started = Instant::now();
-        let mut scratch = Vec::<f32>::new();
-        let mut active = true;
+        let callback_free_sender = free_sender;
+        let callback_active = active.clone();
+        let stream_error_active = active.clone();
+        let callback_dropped = dropped.clone();
 
         let stream = device
             .build_input_stream_raw(
                 config,
                 sample_format,
                 move |data, _| {
-                    if !active {
+                    if !callback_active.load(Ordering::Acquire) {
                         return;
                     }
 
                     let timestamp_us =
                         i64::try_from(started.elapsed().as_micros()).unwrap_or(i64::MAX);
 
-                    let samples = match sample_format {
-                        SampleFormat::F32 => data.as_slice::<f32>().unwrap_or_default(),
-                        format => {
-                            if !write_f32_samples(data, format, &mut scratch) {
-                                active = false;
-                                return;
-                            }
-                            scratch.as_slice()
+                    let storage = match free_receiver.try_recv() {
+                        Ok(storage) => storage,
+                        Err(TryRecvError::Empty) => {
+                            callback_dropped.fetch_add(1, Ordering::Relaxed);
+
+                            return;
+                        }
+                        Err(TryRecvError::Disconnected) => {
+                            callback_active.store(false, Ordering::Release);
+
+                            return;
                         }
                     };
 
-                    let input_frames = samples.len() / usize::from(input_channels);
-                    if input_frames == 0 {
+                    let bytes = data.bytes();
+                    if bytes.is_empty() {
+                        let _ = callback_free_sender.try_send(storage);
+
                         return;
                     }
 
-                    let context = FrameContext {
-                        sink: callback_sink.as_ref(),
-                        sample_rate: options.sample_rate,
-                        channels: options.channels,
-                    };
-
-                    let result = converter.process(samples, timestamp_us, |frame| {
-                        context.sink.on_audio(&AudioFrame {
-                            sample_rate: context.sample_rate,
-                            channels: context.channels,
-                            frames: frame.frames(),
-                            timestamp: Duration::from_micros(frame.timestamp_us().max(0) as u64),
-                            samples: frame.samples(),
-                        });
-
-                        true
-                    });
-
-                    match result {
-                        Ok(ProcessResult::Continue) => {}
-                        Ok(ProcessResult::Stopped) => active = false,
-                        Err(error) => {
-                            tracing::error!(%error, "FFmpeg audio conversion failed");
-
-                            active = false;
+                    let block = AudioBlock::new(bytes, timestamp_us, storage);
+                    match block_sender.try_send(block) {
+                        Ok(()) => {}
+                        Err(TrySendError::Full(block)) => {
+                            callback_dropped.fetch_add(1, Ordering::Relaxed);
+                            let _ = callback_free_sender.try_send(block.into_storage());
+                        }
+                        Err(TrySendError::Disconnected(_)) => {
+                            callback_active.store(false, Ordering::Release);
                         }
                     }
                 },
-                |error| {
+                move |error| {
                     tracing::warn!(%error, "WASAPI loopback stream failed");
 
-                    // The stream owns its recovery; the session error path
-                    // receives failures raised while opening or starting it.
+                    stream_error_active.store(false, Ordering::Release);
                 },
                 None,
             )
@@ -328,8 +368,8 @@ impl AudioCapture {
         );
 
         Ok(Self {
-            stream,
-            sink,
+            stream: Some(stream),
+            processor,
             running: false,
         })
     }
@@ -341,6 +381,8 @@ impl AudioCapture {
         }
 
         self.stream
+            .as_ref()
+            .ok_or_else(|| AudioCaptureError::Device("audio stream is closed".to_owned()))?
             .play()
             .map_err(|error| AudioCaptureError::Device(error.to_string()))?;
 
@@ -358,6 +400,8 @@ impl AudioCapture {
         }
 
         self.stream
+            .as_ref()
+            .ok_or_else(|| AudioCaptureError::Device("audio stream is closed".to_owned()))?
             .pause()
             .map_err(|error| AudioCaptureError::Device(error.to_string()))?;
 
@@ -370,13 +414,231 @@ impl AudioCapture {
 
     /// Returns the currently installed sink.
     pub fn sink(&self) -> &Arc<dyn AudioSink> {
-        &self.sink
+        self.processor.sink()
     }
 }
 
 impl Drop for AudioCapture {
     fn drop(&mut self) {
         let _ = self.stop();
+        self.stream.take();
+        self.processor.close();
+    }
+}
+
+struct AudioProcessorStartup {
+    receiver: Receiver<AudioBlock>,
+    free_sender: SyncSender<Vec<u64>>,
+    converter: AudioConverter,
+    sink: Arc<dyn AudioSink>,
+    sample_format: SampleFormat,
+    input_channels: u16,
+    options: AudioCaptureOptions,
+    active: Arc<AtomicBool>,
+    dropped: Arc<AtomicU64>,
+}
+
+struct AudioProcessor {
+    worker: Option<JoinHandle<()>>,
+    active: Arc<AtomicBool>,
+    sink: Arc<dyn AudioSink>,
+}
+
+impl AudioProcessor {
+    fn spawn(startup: AudioProcessorStartup) -> Result<Self, AudioCaptureError> {
+        let active = startup.active.clone();
+        let sink = startup.sink.clone();
+        let worker = Builder::new()
+            .name("nictus-audio-processor".to_owned())
+            .spawn(move || AudioProcessorWorker::new(startup).run())
+            .map_err(AudioCaptureError::Worker)?;
+
+        Ok(Self {
+            worker: Some(worker),
+            active,
+            sink,
+        })
+    }
+
+    fn sink(&self) -> &Arc<dyn AudioSink> {
+        &self.sink
+    }
+
+    fn close(&mut self) {
+        self.active.store(false, Ordering::Release);
+        if let Some(worker) = self.worker.take()
+            && worker.join().is_err()
+        {
+            tracing::error!(target: "capture", "audio processing worker panicked");
+        }
+    }
+}
+
+impl Drop for AudioProcessor {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+struct AudioProcessorWorker {
+    receiver: Receiver<AudioBlock>,
+    free_sender: SyncSender<Vec<u64>>,
+    converter: AudioConverter,
+    sink: Arc<dyn AudioSink>,
+    sample_format: SampleFormat,
+    input_channels: usize,
+    options: AudioCaptureOptions,
+    active: Arc<AtomicBool>,
+    dropped: Arc<AtomicU64>,
+    scratch: Vec<f32>,
+}
+
+impl AudioProcessorWorker {
+    fn new(startup: AudioProcessorStartup) -> Self {
+        Self {
+            receiver: startup.receiver,
+            free_sender: startup.free_sender,
+            converter: startup.converter,
+            sink: startup.sink,
+            sample_format: startup.sample_format,
+            input_channels: usize::from(startup.input_channels),
+            options: startup.options,
+            active: startup.active,
+            dropped: startup.dropped,
+            scratch: Vec::new(),
+        }
+    }
+
+    fn run(mut self) {
+        loop {
+            self.report_dropped();
+            match self.receiver.recv_timeout(AUDIO_WORKER_POLL_INTERVAL) {
+                Ok(block) => {
+                    let keep_running = self.process(&block);
+                    let mut storage = block.into_storage();
+
+                    storage.clear();
+
+                    if self.free_sender.send(storage).is_err() {
+                        break;
+                    }
+
+                    if !keep_running {
+                        break;
+                    }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+
+        self.active.store(false, Ordering::Release);
+        self.report_dropped();
+    }
+
+    fn process(&mut self, block: &AudioBlock) -> bool {
+        if !write_f32_samples(block.bytes(), self.sample_format, &mut self.scratch) {
+            tracing::error!(
+                target: "capture",
+                format = ?self.sample_format,
+                bytes = block.byte_len(),
+                "unsupported or misaligned WASAPI audio block"
+            );
+
+            return false;
+        }
+
+        if self.scratch.is_empty() || !self.scratch.len().is_multiple_of(self.input_channels) {
+            return true;
+        }
+
+        let result = self
+            .converter
+            .process(&self.scratch, block.timestamp_us(), |frame| {
+                self.sink.on_audio(&AudioFrame {
+                    sample_rate: self.options.sample_rate,
+                    channels: self.options.channels,
+                    frames: frame.frames(),
+                    timestamp: Duration::from_micros(
+                        u64::try_from(frame.timestamp_us().max(0)).unwrap_or(0),
+                    ),
+                    samples: frame.samples(),
+                });
+
+                true
+            });
+
+        match result {
+            Ok(ProcessResult::Continue) => true,
+            Ok(ProcessResult::Stopped) => false,
+            Err(error) => {
+                tracing::error!(target: "capture", %error, "FFmpeg audio conversion failed");
+
+                false
+            }
+        }
+    }
+
+    fn report_dropped(&self) {
+        let dropped = self.dropped.swap(0, Ordering::Relaxed);
+        if dropped > 0 {
+            tracing::warn!(
+                target: "capture",
+                blocks = dropped,
+                "audio processing is not keeping up; dropped captured blocks"
+            );
+        }
+    }
+}
+
+struct AudioBlock {
+    storage: Vec<u64>,
+    byte_len: usize,
+    timestamp_us: i64,
+}
+
+impl AudioBlock {
+    fn new(bytes: &[u8], timestamp_us: i64, mut storage: Vec<u64>) -> Self {
+        let words = bytes.len().div_ceil(size_of::<u64>());
+        if storage.capacity() < words {
+            storage.reserve(words.saturating_sub(storage.len()));
+        }
+
+        storage.resize(words, 0);
+
+        // The resized u64 storage reserves at least `bytes.len()` bytes and its
+        // alignment satisfies every supported CPAL scalar type.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                bytes.as_ptr(),
+                storage.as_mut_ptr().cast::<u8>(),
+                bytes.len(),
+            );
+        }
+
+        Self {
+            storage,
+            byte_len: bytes.len(),
+            timestamp_us,
+        }
+    }
+
+    fn bytes(&self) -> &[u8] {
+        // `byte_len` never exceeds the byte capacity of `storage`; `new`
+        // computes it from the same source slice that initializes the bytes.
+        unsafe { slice::from_raw_parts(self.storage.as_ptr().cast::<u8>(), self.byte_len) }
+    }
+
+    fn byte_len(&self) -> usize {
+        self.byte_len
+    }
+
+    fn timestamp_us(&self) -> i64 {
+        self.timestamp_us
+    }
+
+    fn into_storage(self) -> Vec<u64> {
+        self.storage
     }
 }
 
@@ -420,40 +682,40 @@ fn supports_sample_format(format: SampleFormat) -> bool {
     )
 }
 
-fn write_f32_samples(data: &Data, format: SampleFormat, output: &mut Vec<f32>) -> bool {
+fn write_f32_samples(bytes: &[u8], format: SampleFormat, output: &mut Vec<f32>) -> bool {
     output.clear();
 
     let converted = match format {
-        SampleFormat::I8 => extend_samples(data, output, |value: i8| {
+        SampleFormat::I8 => extend_samples(bytes, output, |value: i8| {
             f32::from(value) / f32::from(i8::MAX)
         }),
-        SampleFormat::U8 => {
-            extend_samples(data, output, |value: u8| (f32::from(value) - 128.0) / 128.0)
-        }
-        SampleFormat::I16 => extend_samples(data, output, |value: i16| {
+        SampleFormat::U8 => extend_samples(bytes, output, |value: u8| {
+            (f32::from(value) - 128.0) / 128.0
+        }),
+        SampleFormat::I16 => extend_samples(bytes, output, |value: i16| {
             f32::from(value) / f32::from(i16::MAX)
         }),
-        SampleFormat::U16 => extend_samples(data, output, |value: u16| {
+        SampleFormat::U16 => extend_samples(bytes, output, |value: u16| {
             (f32::from(value) - 32768.0) / 32768.0
         }),
-        SampleFormat::I24 => extend_samples(data, output, |value: i32| value as f32 / 8_388_608.0),
-        SampleFormat::U24 => extend_samples(data, output, |value: i32| {
+        SampleFormat::I24 => extend_samples(bytes, output, |value: i32| value as f32 / 8_388_608.0),
+        SampleFormat::U24 => extend_samples(bytes, output, |value: i32| {
             (value as f32 - 8_388_608.0) / 8_388_608.0
         }),
         SampleFormat::I32 => {
-            extend_samples(data, output, |value: i32| value as f32 / i32::MAX as f32)
+            extend_samples(bytes, output, |value: i32| value as f32 / i32::MAX as f32)
         }
-        SampleFormat::U32 => extend_samples(data, output, |value: u32| {
+        SampleFormat::U32 => extend_samples(bytes, output, |value: u32| {
             (value as f32 - 2_147_483_648.0) / 2_147_483_648.0
         }),
-        SampleFormat::I64 => extend_samples(data, output, |value: i64| {
+        SampleFormat::I64 => extend_samples(bytes, output, |value: i64| {
             (value as f64 / i64::MAX as f64) as f32
         }),
-        SampleFormat::U64 => extend_samples(data, output, |value: u64| {
+        SampleFormat::U64 => extend_samples(bytes, output, |value: u64| {
             ((value as f64 - 9_223_372_036_854_775_808.0) / 9_223_372_036_854_775_808.0) as f32
         }),
         SampleFormat::F32 => {
-            let Some(samples) = data.as_slice::<f32>() else {
+            let Some(samples) = cast_samples::<f32>(bytes) else {
                 return false;
             };
 
@@ -461,7 +723,7 @@ fn write_f32_samples(data: &Data, format: SampleFormat, output: &mut Vec<f32>) -
 
             true
         }
-        SampleFormat::F64 => extend_samples(data, output, |value: f64| value as f32),
+        SampleFormat::F64 => extend_samples(bytes, output, |value: f64| value as f32),
         SampleFormat::DsdU8 | SampleFormat::DsdU16 | SampleFormat::DsdU32 | _ => false,
     };
 
@@ -472,11 +734,11 @@ fn write_f32_samples(data: &Data, format: SampleFormat, output: &mut Vec<f32>) -
     converted
 }
 
-fn extend_samples<T>(data: &Data, output: &mut Vec<f32>, convert: impl Fn(T) -> f32) -> bool
+fn extend_samples<T>(bytes: &[u8], output: &mut Vec<f32>, convert: impl Fn(T) -> f32) -> bool
 where
     T: Copy + cpal::SizedSample,
 {
-    let Some(samples) = data.as_slice::<T>() else {
+    let Some(samples) = cast_samples::<T>(bytes) else {
         return false;
     };
 
@@ -485,8 +747,15 @@ where
     true
 }
 
-struct FrameContext<'a> {
-    sink: &'a dyn AudioSink,
-    sample_rate: u32,
-    channels: u16,
+fn cast_samples<T>(bytes: &[u8]) -> Option<&[T]>
+where
+    T: Copy,
+{
+    if !bytes.len().is_multiple_of(size_of::<T>()) {
+        return None;
+    }
+
+    // AudioBlock stores raw bytes in u64-aligned storage, so all supported
+    // CPAL scalar types satisfy the alignment requirement.
+    Some(unsafe { slice::from_raw_parts(bytes.as_ptr().cast::<T>(), bytes.len() / size_of::<T>()) })
 }

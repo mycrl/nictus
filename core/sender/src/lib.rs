@@ -42,7 +42,7 @@ pub mod cxx {
     //! are public only because a few low-level streamer APIs expose native
     //! pointers.
 
-    /// libplacebo and FFmpeg conversion bindings.
+    /// libplacebo video conversion bindings.
     #[doc(hidden)]
     pub mod convert {
         #![allow(

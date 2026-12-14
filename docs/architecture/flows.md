@@ -86,7 +86,7 @@ The original WGC frame is valid only during `on_frame_arrived`, so the capture l
 
 ### 6. Audio
 
-CPAL/WASAPI output loopback produces the device's native sample format. Audio capture converts samples to interleaved `f32`, then FFmpeg `libswresample` resamples and chunks the stream into fixed S16 PCM blocks. Each block enters the WebRTC audio track through `MediaSessionMedia::submit_audio`.
+CPAL/WASAPI output loopback produces the device's native sample format. The real-time callback immediately copies each block into a bounded queue. A dedicated worker converts samples to interleaved `f32`, then FFmpeg `libswresample` resamples and chunks the stream into fixed S16 PCM blocks. Each block enters the WebRTC audio track through `MediaSessionMedia::submit_audio`.
 
 ### 7. Input
 

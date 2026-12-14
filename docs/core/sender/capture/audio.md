@@ -1,6 +1,6 @@
 # Audio Capture
 
-> System audio is captured from the Windows output endpoint through CPAL/WASAPI loopback, normalized to interleaved `f32`, and converted by FFmpeg into fixed S16 PCM chunks.
+> System audio is captured from the Windows output endpoint through CPAL/WASAPI loopback. The real-time callback only copies each native block into a bounded queue; normalization, resampling, chunking, and WebRTC submission run on a dedicated audio processing worker.
 
 ## Read This When
 
@@ -10,9 +10,10 @@ Read this page before changing audio devices, sample formats, channel layouts, c
 
 - Enumerate output endpoints usable for loopback capture.
 - Open the default or named output endpoint.
-- Accept CPAL sample formats and normalize them to `f32`.
-- Resample and rechunk through `AudioConverter`.
-- Deliver fixed-size S16 frames with timestamps.
+- Accept CPAL sample formats in the real-time callback.
+- Copy callback-owned data into reusable aligned buffers.
+- Keep conversion and downstream media work off the device callback thread.
+- Resample, rechunk, and deliver fixed-size S16 frames with timestamps.
 
 ## Source Map
 
@@ -44,7 +45,7 @@ The capture stream is built as an input stream on an output device, which provid
 
 ### Input Format Normalization
 
-CPAL may expose integer or floating-point samples. Supported formats are converted to normalized `f32`. The explicit `F32` path uses the raw slice when possible; other formats use typed sample iterators.
+CPAL may expose integer or floating-point samples. The device callback copies the native block without interpreting it. The processing worker then converts supported formats to normalized `f32`, and the explicit `F32` path uses the copied bytes directly.
 
 DSD formats and unknown formats are rejected as unsupported.
 
@@ -58,21 +59,28 @@ DSD formats and unknown formats are rejected as unsupported.
 2. Reads the default output configuration.
 3. Validates the sample format.
 4. Builds an `AudioConverter` from input rate/channels to output rate/channels and chunk size.
-5. Builds a raw CPAL input stream.
-6. Stores the stream and sink but does not start playback.
+5. Starts a dedicated audio processing worker and preallocates its reusable block buffers.
+6. Builds a raw CPAL input stream.
+7. Stores the stream and worker but does not start playback.
 
 ### Data Callback
 
 ```text
 WASAPI data block
   -> elapsed timestamp
+  -> copy bytes into an aligned reusable buffer
+  -> non-blocking bounded queue
+
+Audio processing worker
   -> normalize samples to f32
   -> AudioConverter::process
   -> zero or more fixed S16 chunks
   -> AudioSink::on_audio
 ```
 
-The callback maintains an `active` flag. Invalid sample slices, conversion failure, or a sink indicating stop disable further processing for that stream instance.
+The CPAL callback never waits for the worker. The queue capacity is bounded; when no buffer or queue slot is available, the newest block is dropped and counted. The worker reports dropped blocks without logging from the real-time callback.
+
+Invalid sample data, conversion failure, or worker termination disables further callback processing for that stream instance.
 
 ### Start and Stop
 
@@ -91,8 +99,11 @@ The callback maintains an `active` flag. Invalid sample slices, conversion failu
 
 - Output rate, channel count, and frame duration must be positive.
 - Chunk frame count must fit in `u32` and be non-zero.
-- Sink callbacks run on the audio thread and must not block.
-- The sink receives borrowed samples valid only for the callback.
+- Sink callbacks run on the dedicated audio processing thread.
+- The CPAL callback performs no sample conversion, resampling, chunking, or WebRTC submission.
+- Queue insertion and reusable-buffer acquisition are non-blocking.
+- The sink receives borrowed samples valid only for the worker callback.
+- Queue saturation drops captured blocks instead of increasing latency.
 - A stream error callback logs the WASAPI failure; open/start errors are returned to the caller.
 - Audio capture does not own reconnect policy.
 

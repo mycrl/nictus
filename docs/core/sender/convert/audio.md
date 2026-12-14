@@ -1,10 +1,10 @@
 # Audio Conversion
 
-> Audio conversion uses FFmpeg `libswresample` plus an `AVAudioFifo` to turn interleaved `f32` input into fixed-size interleaved S16 PCM chunks with monotonic timestamps.
+> Audio conversion uses FFmpeg `libswresample` from Rust and a Rust-side FIFO to turn interleaved `f32` input into fixed-size interleaved S16 PCM chunks with monotonic timestamps.
 
 ## Read This When
 
-Read this page before changing audio rates, channel layouts, chunking, timestamps, or CAPAL-to-WebRTC audio handoff.
+Read this page before changing audio rates, channel layouts, chunking, timestamps, or CPAL-to-WebRTC audio handoff.
 
 ## Responsibilities
 
@@ -17,17 +17,15 @@ Read this page before changing audio rates, channel layouts, chunking, timestamp
 
 | Item                 | Path                                  |
 | -------------------- | ------------------------------------- |
-| Rust wrapper         | `core/sender/src/convert/audio.rs`    |
-| C++ FFmpeg bridge    | `core/sender/cxx/convert/convert.cpp` |
-| C ABI declarations   | `core/sender/cxx/convert/convert.h`   |
+| Rust converter       | `core/sender/src/convert/audio.rs`    |
 | Audio capture caller | `core/sender/src/capture/audio.rs`    |
 
 ## Design
 
-The native converter owns:
+The Rust converter owns:
 
 - `SwrContext` for rate, channel, and sample-format conversion.
-- `AVAudioFifo` for fixed chunk assembly.
+- A `VecDeque<i16>` for fixed chunk assembly.
 - Output frame count.
 - Next output timestamp.
 
@@ -39,20 +37,20 @@ Input is interleaved FLT (`f32`). Output is interleaved S16 with exactly `frame_
 
 Both input and output sample rates, channel counts, and the output chunk size must be positive and fit in `i32`.
 
-The C++ bridge configures `swr_alloc_set_opts2` from:
+The Rust implementation calls `swr_alloc_set_opts2` with:
 
 ```text
 input:  interleaved f32, input rate, input channels
 output: interleaved S16, output rate, output channels
 ```
 
-The FIFO is allocated with enough initial capacity for four output chunks.
+The FIFO starts with capacity for four output chunks and grows as needed.
 
 ### Processing
 
 Rust validates that the input sample count is divisible by the input channel count.
 
-The C++ bridge:
+The converter:
 
 1. Accounts for resampler delay.
 2. Allocates enough temporary output space.
@@ -76,7 +74,7 @@ Each emitted chunk advances by the exact output chunk duration. The Rust wrapper
 
 | Collaborator        | Interaction                                            |
 | ------------------- | ------------------------------------------------------ |
-| CPAL/WASAPI capture | Supplies normalized interleaved `f32` blocks           |
+| CPAL/WASAPI worker  | Supplies normalized interleaved `f32` blocks           |
 | `AudioCapture`      | Configures converter and maps chunks to its sink frame |
 | Desktop audio sink  | Copies S16 samples into `codec::AudioFrame`            |
 | WebRTC audio track  | Receives final PCM frame                               |

@@ -43,7 +43,6 @@ fn build_convert() -> BuildResult<()> {
         println!("cargo:rustc-link-lib=static={library}");
     }
 
-    println!("cargo:rustc-link-lib=dylib=swresample");
     println!("cargo:rustc-link-lib=dylib=avutil");
     println!("cargo:rustc-link-lib=dylib=d3d11");
     println!("cargo:rustc-link-lib=dylib=dxgi");
@@ -94,12 +93,14 @@ fn build_streamer() -> BuildResult<()> {
             format!("FFMPEG_DIR is not set: {error}"),
         )
     })?;
+
     let webrtc_src = env::var("WEBRTC_DIR").map_err(|error| {
         io::Error::new(
             io::ErrorKind::NotFound,
             format!("WEBRTC_DIR is not set: {error}"),
         )
     })?;
+
     let config = "Release";
     let webrtc_out = Path::new(&webrtc_src).join("out").join(config);
     let webrtc_lib = webrtc_out.join("obj").join("webrtc.lib");
