@@ -4,8 +4,8 @@ address = "http://127.0.0.1:8080"
 # Optional private CA used to verify a broker certificate.
 # ca-certificate = "./certs/broker-ca.pem"
 name = "Nictus Agent"
-heartbeat-seconds = 10
-reconnect-seconds = 3
+heartbeat-interval = 10
+reconnect-interval = 3
 
 [graphics]
 # auto probes hardware adapters and prefers available video encoders.
