@@ -456,6 +456,12 @@ mod tests {
         assert!(chunks.iter().all(|(samples, _)| samples.len() == 480 * 2));
         assert!(
             chunks
+                .iter()
+                .flat_map(|(samples, _)| samples)
+                .any(|sample| *sample != 0)
+        );
+        assert!(
+            chunks
                 .windows(2)
                 .all(|pair| pair[1].1 - pair[0].1 == 10_000)
         );

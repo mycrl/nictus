@@ -300,7 +300,6 @@ impl AudioCapture {
         let started = Instant::now();
         let callback_free_sender = free_sender;
         let callback_active = active.clone();
-        let stream_error_active = active.clone();
         let callback_dropped = dropped.clone();
 
         let stream = device
@@ -350,8 +349,6 @@ impl AudioCapture {
                 },
                 move |error| {
                     tracing::warn!(%error, "WASAPI loopback stream failed");
-
-                    stream_error_active.store(false, Ordering::Release);
                 },
                 None,
             )
