@@ -130,19 +130,13 @@ Browser trust and Agent CA trust are separate concerns: the Browser trusts the
 certificate chain, while the Agent trusts public roots or its configured
 `broker.ca-certificate`.
 
-### Generated Development Certificates
+### Distributing Certificates
 
-`yarn build` stages development certificates:
-
-```text
-dist/broker/certs/broker-ca.pem
-dist/broker/certs/broker.pem
-dist/broker/certs/broker-key.pem
-dist/agent/certs/broker-ca.pem
-```
-
-The generated certificate covers `localhost` and `127.0.0.1`. The Browser
-still requires explicit trust before it stops showing a certificate warning.
+The build does not generate development certificates. Provide the certificate
+chain and private key separately when starting the Broker, and configure the
+Agent with the private CA certificate when the chain is not signed by a public
+root. The Browser must also trust the chain before it stops showing a
+certificate warning.
 
 ### HTTP and WebSocket Routes
 

@@ -3,11 +3,10 @@ import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
-import { DevelopmentCertificates } from "./certificates.js";
 import { ThirdPartyLicenses } from "./licenses.js";
 
 /**
- * Stages executables, runtimes, console assets, licenses, and certificates.
+ * Stages executables, runtimes, console assets, and licenses.
  */
 export class Distribution {
     constructor(paths, toolchain, filesystem, profile, cargoProfile) {
@@ -80,11 +79,6 @@ export class Distribution {
             recursive: true,
         });
 
-        const certificates = await new DevelopmentCertificates(
-            this.paths.root,
-            this.toolchain,
-        ).stage(brokerOutput, hasAgent ? agentOutput : undefined);
-
         await copyFile(
             path.join(this.paths.root, "LICENSE"),
             path.join(this.paths.distRoot, "LICENSE"),
@@ -102,7 +96,6 @@ export class Distribution {
             console: this.paths.relative(consoleOutput),
             libraries: this.paths.relative(libraryOutput),
             licenses: this.paths.relative(licenseOutput),
-            certificates,
             runtimes: Array.from(runtimeFiles.keys()).sort(),
         };
 

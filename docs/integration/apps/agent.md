@@ -149,7 +149,9 @@ ca-certificate = "./certs/broker-ca.pem"
 The certificate must be valid for the Broker host name. Public roots remain
 trusted; `ca-certificate` adds a private trust anchor.
 
-When running a staged local distribution, its generated Agent CA is under:
+The staged Agent directory does not include a CA certificate. Place the CA
+certificate used by the private chain in the location referenced by
+`broker.ca-certificate`, for example:
 
 ```text
 dist/agent/certs/broker-ca.pem
