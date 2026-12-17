@@ -154,10 +154,7 @@ pub struct RTCPlayoutDelayFieldTrial {
 /// # Examples
 ///
 /// ```
-/// use nictus_core::streamer::connection::{
-///     RTCFieldTrials,
-///     RTCPlayoutDelayFieldTrial,
-/// };
+/// use nictus_core::streamer::connection::{RTCFieldTrials, RTCPlayoutDelayFieldTrial};
 ///
 /// let trials = RTCFieldTrials {
 ///     force_send_playout_delay: Some(RTCPlayoutDelayFieldTrial {

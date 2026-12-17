@@ -3,7 +3,8 @@
 use std::{
     collections::{HashMap, VecDeque},
     ffi::{CString, c_char, c_void},
-    io, ptr,
+    io,
+    ptr,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -14,22 +15,28 @@ use std::{
 
 use futures_util::StreamExt;
 use parking_lot::{Condvar, Mutex};
-
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::{
     runtime::Runtime,
     sync::{
         Notify,
         mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender, channel, unbounded_channel},
-        oneshot, watch,
+        oneshot,
+        watch,
     },
 };
-
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use crate::{
-    GatewayConnection, GatewayFault, Session, SessionFuture, SessionHandler, Signal, SignalInput,
-    SignalOutput, VideoCapabilities,
+    GatewayConnection,
+    GatewayFault,
+    Session,
+    SessionFuture,
+    SessionHandler,
+    Signal,
+    SignalInput,
+    SignalOutput,
+    VideoCapabilities,
     agent::{AgentClient, serve_agent_sessions},
     transport::Transport,
 };

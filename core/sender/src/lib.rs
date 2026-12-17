@@ -13,9 +13,12 @@ pub mod input;
 pub mod session;
 pub mod streamer;
 
-use std::sync::{
-    Arc, LazyLock,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    str::FromStr,
+    sync::{
+        Arc, LazyLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use crate::{
@@ -166,6 +169,18 @@ pub enum AdapterSelection {
     Name(String),
 }
 
+impl FromStr for AdapterSelection {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(match value.trim().to_ascii_lowercase().as_str() {
+            "auto" => AdapterSelection::Auto,
+            "default" | "system-default" => AdapterSelection::SystemDefault,
+            _ => AdapterSelection::Name(value.to_owned()),
+        })
+    }
+}
+
 /// One Nictus SDK instance and its shared D3D11 graphics device.
 pub struct Nictus {
     graphics: Arc<Graphics>,
@@ -207,9 +222,7 @@ impl Nictus {
     /// ```no_run
     /// use nictus_core::{AdapterSelection, Nictus};
     ///
-    /// let nictus = Nictus::new_with_adapter_selection(
-    ///     AdapterSelection::Name("NVIDIA".to_owned()),
-    /// )?;
+    /// let nictus = Nictus::new_with_adapter_selection(AdapterSelection::Name("NVIDIA".to_owned()))?;
     /// # Ok::<(), nictus_core::session::MediaSessionError>(())
     /// ```
     pub fn new_with_adapter_selection(selection: AdapterSelection) -> MediaSessionResult<Self> {
@@ -433,11 +446,17 @@ impl Nictus {
     ///
     /// ```no_run
     /// use nictus_core::{
-    ///     session::{
-    ///         IceServer, MediaSessionConfig, MediaSessionError, NoopMediaSessionSignaling,
-    ///         SessionInfo, VideoCodec, VideoResolution, VideoSettings,
-    ///     },
     ///     Nictus,
+    ///     session::{
+    ///         IceServer,
+    ///         MediaSessionConfig,
+    ///         MediaSessionError,
+    ///         NoopMediaSessionSignaling,
+    ///         SessionInfo,
+    ///         VideoCodec,
+    ///         VideoResolution,
+    ///         VideoSettings,
+    ///     },
     /// };
     ///
     /// async fn run(nictus: &Nictus) -> Result<(), MediaSessionError> {
@@ -485,19 +504,20 @@ impl Nictus {
     ///
     /// ```no_run
     /// use nictus_core::{
+    ///     Nictus,
     ///     capture::video::MonitorInfo,
     ///     desktop::{DesktopMediaSessionConfig, DesktopMediaSessionError},
     ///     session::{
-    ///         MediaSessionConfig, NoopMediaSessionSignaling, SessionInfo, VideoCodec,
-    ///         VideoResolution, VideoSettings,
+    ///         MediaSessionConfig,
+    ///         NoopMediaSessionSignaling,
+    ///         SessionInfo,
+    ///         VideoCodec,
+    ///         VideoResolution,
+    ///         VideoSettings,
     ///     },
-    ///     Nictus,
     /// };
     ///
-    /// async fn run(
-    ///     nictus: &Nictus,
-    ///     monitor: MonitorInfo,
-    /// ) -> Result<(), DesktopMediaSessionError> {
+    /// async fn run(nictus: &Nictus, monitor: MonitorInfo) -> Result<(), DesktopMediaSessionError> {
     ///     let mut desktop = DesktopMediaSessionConfig::new(monitor);
     ///     desktop.input_enabled = true;
     ///

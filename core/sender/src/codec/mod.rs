@@ -19,35 +19,37 @@
 //! available implementation.
 //!
 //! ```no_run
-//! use std::sync::Arc;
+//! use std::{sync::Arc, task::Poll};
 //!
 //! use nictus_core::{
 //!     codec::{
-//!         encoder::{VideoEncoder, VideoEncoderOptions},
 //!         VideoCodec,
 //!         VideoCodecId,
 //!         VideoCodecType,
 //!         VideoFrame,
 //!         VideoFramePayload,
 //!         VideoFrameType,
+//!         encoder::{VideoEncoder, VideoEncoderOptions},
 //!     },
 //!     hal::{Graphics, Texture},
 //! };
-//! use std::task::Poll;
 //!
 //! fn encode_one(
 //!     texture: Arc<Texture>,
 //!     graphics: Arc<Graphics>,
 //! ) -> Result<(), Box<dyn std::error::Error>> {
-//!     let mut encoder = VideoEncoder::new(VideoEncoderOptions {
-//!         codec: VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC)),
-//!         width: 1920,
-//!         height: 1080,
-//!         fps: 60,
-//!         bitrate: 12_000_000,
-//!         max_bitrate: 15_000_000,
-//!         min_bitrate: 6_000_000,
-//!     }, graphics)?;
+//!     let mut encoder = VideoEncoder::new(
+//!         VideoEncoderOptions {
+//!             codec: VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC)),
+//!             width: 1920,
+//!             height: 1080,
+//!             fps: 60,
+//!             bitrate: 12_000_000,
+//!             max_bitrate: 15_000_000,
+//!             min_bitrate: 6_000_000,
+//!         },
+//!         graphics,
+//!     )?;
 //!
 //!     let _accepted = encoder.encode(VideoFrame {
 //!         ty: VideoFrameType::Key,
@@ -80,6 +82,7 @@ use std::{
     collections::HashMap,
     ffi::CString,
     marker::PhantomData,
+    str::FromStr,
     sync::{Arc, OnceLock, Weak},
 };
 
@@ -88,12 +91,13 @@ use ffmpeg_sys_next::{
     av_packet_unref,
 };
 
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+
 use crate::{
     codec::encoder::{VideoEncoder, VideoEncoderError, VideoEncoderOptions},
     hal::Texture,
 };
-use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 
 /// A video codec identity exposed by this module.
 ///
@@ -108,14 +112,28 @@ pub enum VideoCodecId {
     #[serde(rename = "av1")]
     AV1,
     /// ITU-T H.264/AVC.
-    #[serde(rename = "h264")]
+    #[serde(rename = "avc")]
     AVC,
     /// ITU-T H.265/HEVC.
-    #[serde(rename = "h265")]
+    #[serde(rename = "hevc")]
     HEVC,
 }
 
-/// Whether a frame must be encoded independently or may reference earlier frames.
+impl FromStr for VideoCodecId {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(match value.trim().to_ascii_lowercase().as_str() {
+            "av1" => Self::AV1,
+            "avc" => Self::AVC,
+            "hevc" => Self::HEVC,
+            _ => return Err(format!("unsupport the video codec ${value}")),
+        })
+    }
+}
+
+/// Whether a frame must be encoded independently or may reference earlier
+/// frames.
 ///
 /// A key frame is self-contained and is required when a new receiver joins or
 /// after a stream reset. A delta frame can reference earlier frames and is
@@ -137,8 +155,8 @@ pub enum VideoFrameType {
 /// pointer alive.
 ///
 /// For a hardware frame, the texture must belong to the same
-/// [`crate::hal::Graphics`] device supplied to [`VideoEncoder::new`]. The encoder
-/// validates that relationship before handing the texture to FFmpeg.
+/// [`crate::hal::Graphics`] device supplied to [`VideoEncoder::new`]. The
+/// encoder validates that relationship before handing the texture to FFmpeg.
 #[derive(Clone)]
 pub enum VideoFramePayload {
     /// A D3D11 texture that the encoder can consume directly or convert.
@@ -176,19 +194,13 @@ pub enum VideoFramePayload {
 /// ```
 /// use std::sync::Arc;
 ///
-/// use nictus_core::hal::Texture;
-/// use nictus_core::codec::{VideoFrame, VideoFrameType};
+/// use nictus_core::{
+///     codec::{VideoFrame, VideoFrameType},
+///     hal::Texture,
+/// };
 ///
 /// fn frame(texture: Arc<Texture>) -> VideoFrame {
-///     VideoFrame::d3d11(
-///         VideoFrameType::Delta,
-///         texture,
-///         0,
-///         1920,
-///         1080,
-///         16_667,
-///         1_500,
-///     )
+///     VideoFrame::d3d11(VideoFrameType::Delta, texture, 0, 1920, 1080, 16_667, 1_500)
 /// }
 /// ```
 pub struct VideoFrame {
@@ -334,14 +346,9 @@ impl VideoCodec {
     /// ```
     /// use nictus_core::codec::{VideoCodec, VideoCodecId, VideoCodecType};
     ///
-    /// let codec = VideoCodec::Fallback(
-    ///     VideoCodecType::Encoder(VideoCodecId::AVC),
-    /// );
+    /// let codec = VideoCodec::Fallback(VideoCodecType::Encoder(VideoCodecId::AVC));
     ///
-    /// assert_eq!(
-    ///     codec.ty(),
-    ///     VideoCodecType::Encoder(VideoCodecId::AVC),
-    /// );
+    /// assert_eq!(codec.ty(), VideoCodecType::Encoder(VideoCodecId::AVC),);
     /// ```
     pub fn ty(&self) -> VideoCodecType {
         match *self {
@@ -356,9 +363,7 @@ impl VideoCodec {
     /// ```
     /// use nictus_core::codec::{VideoCodec, VideoCodecId, VideoCodecType};
     ///
-    /// let codec = VideoCodec::Nvidia(
-    ///     VideoCodecType::Encoder(VideoCodecId::AVC),
-    /// );
+    /// let codec = VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC));
     ///
     /// assert_eq!(codec.codec_name(), "h264_nvenc");
     /// ```
@@ -397,16 +402,17 @@ impl VideoCodec {
 /// without usable hardware are excluded.
 ///
 /// ```no_run
-/// use nictus_core::codec::{RuntimeCodecProbe, VideoCodecId, VideoCodecType};
 /// use std::sync::Arc;
-/// use nictus_core::hal::Graphics;
+///
+/// use nictus_core::{
+///     codec::{RuntimeCodecProbe, VideoCodecId, VideoCodecType},
+///     hal::Graphics,
+/// };
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let graphics = Arc::new(Graphics::new()?);
 /// let probe = RuntimeCodecProbe::new(graphics);
-/// let codecs = probe.probe(
-///     VideoCodecType::Encoder(VideoCodecId::AVC),
-/// );
+/// let codecs = probe.probe(VideoCodecType::Encoder(VideoCodecId::AVC));
 ///
 /// assert!(!codecs.is_empty());
 /// # Ok(())
@@ -614,23 +620,23 @@ mod logger {
 
     unsafe extern "C" {
         // Write formatted data from variable argument list to sized buffer
-        // Composes a string with the same text that would be printed if format was used
-        // on printf, but using the elements in the variable argument list identified by
-        // arg instead of additional function arguments and storing the resulting
-        // content as a C string in the buffer pointed by s (taking n as the maximum
-        // buffer capacity to fill).
+        // Composes a string with the same text that would be printed if format
+        // was used on printf, but using the elements in the variable argument
+        // list identified by arg instead of additional function arguments and
+        // storing the resulting content as a C string in the buffer pointed by
+        // s (taking n as the maximum buffer capacity to fill).
         //
-        // If the resulting string would be longer than n-1 characters, the remaining
-        // characters are discarded and not stored, but counted for the value returned
-        // by the function.
+        // If the resulting string would be longer than n-1 characters, the
+        // remaining characters are discarded and not stored, but counted for
+        // the value returned by the function.
         //
-        // Internally, the function retrieves arguments from the list identified by arg
-        // as if va_arg was used on it, and thus the state of arg is likely to be
-        // altered by the call.
+        // Internally, the function retrieves arguments from the list identified
+        // by arg as if va_arg was used on it, and thus the state of arg is
+        // likely to be altered by the call.
         //
-        // In any case, arg should have been initialized by va_start at some point
-        // before the call, and it is expected to be released by va_end at some point
-        // after the call.
+        // In any case, arg should have been initialized by va_start at some
+        // point before the call, and it is expected to be released by va_end at
+        // some point after the call.
         #[allow(improper_ctypes)]
         fn vsnprintf(s: *mut c_char, n: usize, format: *const c_char, args: va_list) -> c_int;
     }

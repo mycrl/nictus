@@ -4,7 +4,8 @@
 //! Raw Input applications see a real USB keyboard and mouse.
 //!
 //! Gamepad injection is intentionally not part of this crate. The exported USB
-//! HID device contains keyboard, relative mouse, and absolute mouse collections.
+//! HID device contains keyboard, relative mouse, and absolute mouse
+//! collections.
 //!
 //! Deserialize the browser MessagePack with serde into [`InputMessage`], then
 //! pass it to the single [`Input::send`] method.
@@ -37,9 +38,9 @@ use std::{
     time::Duration,
 };
 
-use serde::{Deserialize, Serialize};
-
 pub(crate) use cursor::CursorStateMonitor;
+
+use serde::{Deserialize, Serialize};
 
 const INPUT_QUEUE: usize = 256;
 const INPUT_WORKER_STOP_INTERVAL: Duration = Duration::from_millis(100);
@@ -169,7 +170,10 @@ pub enum ButtonState {
 /// ```rust
 /// use nictus_core::input::MouseEvent;
 ///
-/// let visible_cursor = MouseEvent::MoveAbsolute { x: 32_767, y: 16_384 };
+/// let visible_cursor = MouseEvent::MoveAbsolute {
+///     x: 32_767,
+///     y: 16_384,
+/// };
 /// let hidden_cursor = MouseEvent::MoveRelative { dx: 24, dy: -8 };
 ///
 /// assert!(matches!(visible_cursor, MouseEvent::MoveAbsolute { .. }));

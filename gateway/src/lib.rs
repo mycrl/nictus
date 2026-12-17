@@ -5,8 +5,8 @@
 //! [`Transport`]. Gateway owns yamux multiplexing and adapts it to protorpc
 //! internally.
 //!
-//! Protocol buffer types are private implementation details. Public APIs use the
-//! Rust types in this module.
+//! Protocol buffer types are private implementation details. Public APIs use
+//! the Rust types in this module.
 
 mod ffi;
 
@@ -33,7 +33,10 @@ mod proto {
     include!(concat!(env!("OUT_DIR"), "/nictus.gateway.rs"));
 }
 
-pub use protorpc::async_trait;
+#[cfg(not(target_arch = "wasm32"))]
+use std::pin::Pin;
+
+use std::str::FromStr;
 
 #[cfg(target_arch = "wasm32")]
 pub use ffi::console::Gateway;
@@ -41,8 +44,7 @@ pub use ffi::console::Gateway;
 #[cfg(not(target_arch = "wasm32"))]
 use futures_util::Stream;
 
-#[cfg(not(target_arch = "wasm32"))]
-use std::pin::Pin;
+pub use protorpc::async_trait;
 
 use serde::{Deserialize, Serialize};
 
@@ -51,19 +53,32 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum VideoCodec {
     /// ITU-T H.264.
-    H264,
+    AVC,
     /// ITU-T H.265/HEVC.
-    Hevc,
+    HEVC,
     /// AOMedia AV1.
-    Av1,
+    AV1,
+}
+
+impl FromStr for VideoCodec {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(match value.trim().to_ascii_lowercase().as_str() {
+            "av1" => Self::AV1,
+            "avc" => Self::AVC,
+            "hevc" => Self::HEVC,
+            _ => return Err(format!("unsupport the video codec ${value}")),
+        })
+    }
 }
 
 impl From<VideoCodec> for proto::VideoCodec {
     fn from(codec: VideoCodec) -> Self {
         match codec {
-            VideoCodec::H264 => Self::H264,
-            VideoCodec::Hevc => Self::Hevc,
-            VideoCodec::Av1 => Self::Av1,
+            VideoCodec::AVC => Self::H264,
+            VideoCodec::HEVC => Self::Hevc,
+            VideoCodec::AV1 => Self::Av1,
         }
     }
 }
@@ -73,9 +88,9 @@ impl TryFrom<proto::VideoCodec> for VideoCodec {
 
     fn try_from(codec: proto::VideoCodec) -> Result<Self, Self::Error> {
         match codec {
-            proto::VideoCodec::H264 => Ok(Self::H264),
-            proto::VideoCodec::Hevc => Ok(Self::Hevc),
-            proto::VideoCodec::Av1 => Ok(Self::Av1),
+            proto::VideoCodec::H264 => Ok(Self::AVC),
+            proto::VideoCodec::Hevc => Ok(Self::HEVC),
+            proto::VideoCodec::Av1 => Ok(Self::AV1),
         }
     }
 }
@@ -874,9 +889,7 @@ pub type SessionFuture =
 ///
 /// impl SessionHandler for Handler {
 ///     fn on_session(&self, _session: Session, _input: SignalInput) -> SessionFuture {
-///         Box::pin(async {
-///             Ok(Box::pin(stream::empty()) as nictus_gateway::SignalOutput)
-///         })
+///         Box::pin(async { Ok(Box::pin(stream::empty()) as nictus_gateway::SignalOutput) })
 ///     }
 /// }
 /// ```

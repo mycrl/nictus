@@ -8,11 +8,6 @@ use std::{
     },
 };
 
-use crate::{
-    convert::video::HardwareConverter,
-    hal::{Graphics, GraphicsError, Texture, TextureFormat},
-};
-
 use parking_lot::Mutex;
 use windows::Win32::Graphics::{
     Direct3D11::{
@@ -20,6 +15,11 @@ use windows::Win32::Graphics::{
         D3D11_USAGE_DEFAULT, ID3D11Texture2D,
     },
     Dxgi::Common::DXGI_SAMPLE_DESC,
+};
+
+use crate::{
+    convert::video::HardwareConverter,
+    hal::{Graphics, GraphicsError, Texture, TextureFormat},
 };
 
 /// Default number of reusable NV12 textures in one capture pipeline.

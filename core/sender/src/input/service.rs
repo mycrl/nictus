@@ -467,7 +467,8 @@ impl NictusHidHandler {
         let mut report = [0; MOUSE_REPORT_LEN];
         report[0] = ABSOLUTE_MOUSE_REPORT_ID;
         // Buttons stay on the relative collection so one physical button state
-        // cannot become split across two independently enumerated mouse devices.
+        // cannot become split across two independently enumerated mouse
+        // devices.
         report[2..4].copy_from_slice(&self.absolute_x.to_le_bytes());
         report[4..6].copy_from_slice(&self.absolute_y.to_le_bytes());
         report[6] = wheel as u8;

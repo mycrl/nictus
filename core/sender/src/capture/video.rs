@@ -10,11 +10,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{
-    capture::{CaptureError, Result},
-    hal::{Texture, texture_slots::TextureSlots},
-};
-
 use parking_lot::Mutex;
 use windows::{
     Graphics::Capture::GraphicsCaptureItem,
@@ -47,6 +42,11 @@ use windows_capture::{
 };
 
 use windows_future::AsyncActionCompletedHandler;
+
+use crate::{
+    capture::{CaptureError, Result},
+    hal::{Texture, texture_slots::TextureSlots},
+};
 
 const EARLY_FRAME_TOLERANCE: Duration = Duration::from_micros(500);
 const MAX_OUTPUT_FPS: f64 = 1_000.0;
@@ -211,10 +211,10 @@ impl Default for VideoCaptureOptions {
 /// ```no_run
 /// use std::sync::Arc;
 ///
-/// use nictus_core::capture::video::{
-///     VideoCapture, VideoCapturedFrame, VideoFrameSink, list_monitors,
+/// use nictus_core::{
+///     capture::video::{VideoCapture, VideoCapturedFrame, VideoFrameSink, list_monitors},
+///     hal::{Graphics, TextureFormat, texture_slots::TextureSlots},
 /// };
-/// use nictus_core::hal::{Graphics, TextureFormat, texture_slots::TextureSlots};
 ///
 /// struct Sink;
 ///

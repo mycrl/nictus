@@ -6,7 +6,6 @@ use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use axum::{Router, routing::get_service};
-
 use axum_server::{Handle, tls_rustls::RustlsConfig};
 use clap::Parser;
 use nictus_gateway::RTCIceServer;

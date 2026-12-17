@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["./gateway", "./apps/agent", "./apps/broker", "core/sender"]
+members = ["./gateway", "./app/agent", "./app/broker", "core/sender"]
 
 [profile.release]
 debug-assertions = false

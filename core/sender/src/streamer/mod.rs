@@ -11,11 +11,12 @@
 //! on the dynamic loader path when a binary runs.
 //!
 //! [`initialize`] checks [`ABI_VERSION`] and installs the process-wide log
-//! hook. Creating a [`RTCPeerConnection`](connection::RTCPeerConnection) initializes librtc's
-//! SSL state on its own, so [`initialize`] is required only for that ABI check
-//! and for routing logs through the [`tracing`] crate. [`shutdown`] must run
-//! only after every peer connection, track, data channel, and frame has been
-//! dropped. Creating another librtc object after [`shutdown`] is not supported.
+//! hook. Creating a [`RTCPeerConnection`](connection::RTCPeerConnection)
+//! initializes librtc's SSL state on its own, so [`initialize`] is required
+//! only for that ABI check and for routing logs through the [`tracing`] crate.
+//! [`shutdown`] must run only after every peer connection, track, data channel,
+//! and frame has been dropped. Creating another librtc object after
+//! [`shutdown`] is not supported.
 //!
 //! # Logging
 //!
@@ -69,6 +70,8 @@ pub mod media;
 pub mod observer;
 pub mod track;
 
+use std::str::FromStr;
+
 use serde::{Deserialize, Serialize};
 
 use crate::codec::VideoCodecId;
@@ -86,6 +89,32 @@ pub struct VideoResolution {
     pub width: u32,
     /// Output height in pixels.
     pub height: u32,
+}
+
+impl FromStr for VideoResolution {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let (width, height) = value
+            .split_once('x')
+            .ok_or_else(|| format!("Invalid resolution '{value}', expected WIDTHxHEIGHT"))?;
+
+        let width = width
+            .parse::<u32>()
+            .map_err(|_| format!("Invalid width in resolution '{value}'"))?;
+
+        let height = height
+            .parse::<u32>()
+            .map_err(|_| format!("Invalid height in resolution '{value}'"))?;
+
+        if width == 0 || height == 0 {
+            return Err(format!(
+                "Resolution dimensions must be greater than zero: '{value}'"
+            ));
+        }
+
+        Ok(Self { width, height })
+    }
 }
 
 /// Video settings selected by the browser for one session.

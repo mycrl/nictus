@@ -1,19 +1,12 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    str::FromStr,
     sync::Arc,
 };
 
 use anyhow::{Context, Result, bail};
-use nictus_core::{
-    AdapterSelection,
-    adapter::VideoCodecCatalog,
-    codec::{VideoCodec as VideoCodecImplementation, VideoCodecId, VideoCodecType},
-    hal::Graphics as CoreGraphics,
-    streamer::VideoResolution,
-};
-
-use nictus_gateway::VideoCodec;
+use nictus_core::{AdapterSelection, codec::VideoCodecId, streamer::VideoResolution};
 use serde::Deserialize;
 use url::Url;
 
@@ -21,15 +14,13 @@ use url::Url;
 #[serde(rename_all = "kebab-case")]
 pub struct Broker {
     /// Broker base URL, for example `http://127.0.0.1:8080`.
-    pub address: String,
+    pub url: String,
     /// Optional PEM-encoded CA certificate used to verify the broker.
     ///
     /// Public roots are always trusted. Configure this field when the broker
     /// uses a certificate issued by a private CA. The path is resolved from the
-    /// agent process working directory.
+    /// directory containing `agent.toml`.
     pub ca_certificate: Option<PathBuf>,
-    /// Name shown to consoles.
-    pub name: String,
     /// Heartbeat interval in seconds.
     #[serde(default = "Broker::default_heartbeat")]
     pub heartbeat_interval: u64,
@@ -39,25 +30,6 @@ pub struct Broker {
 }
 
 impl Broker {
-    /// Converts the broker base URL into the agent gateway WebSocket URL.
-    pub fn websocket_url(&self) -> Result<String> {
-        let mut url = Url::parse(self.address.trim())
-            .context("broker.address must be a valid HTTP or HTTPS URL")?;
-        let scheme = match url.scheme() {
-            "http" => "ws",
-            "https" => "wss",
-            value => bail!("broker.address must use http or https, not {value}"),
-        };
-
-        url.set_scheme(scheme)
-            .map_err(|_| anyhow::anyhow!("failed to derive WebSocket scheme"))?;
-        url.set_path("/api/agent/stream");
-        url.set_query(None);
-        url.set_fragment(None);
-
-        Ok(url.to_string())
-    }
-
     fn default_heartbeat() -> u64 {
         10
     }
@@ -208,6 +180,36 @@ impl Default for Input {
     }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct VideoCodec {
+    pub id: VideoCodecId,
+    /// Exact encoder implementation names selected per codec.
+    pub encoder: Option<String>,
+}
+
+impl FromStr for VideoCodec {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let (id, encoder) = match value.split_once('=') {
+            Some((id, encoder)) => (id, Some(encoder)),
+            None => (value, None),
+        };
+
+        let id = id
+            .parse::<VideoCodecId>()
+            .map_err(|e| format!("Invalid video codec: {e}"))?;
+
+        let encoder = encoder.map(str::to_owned);
+        if encoder.as_deref() == Some("") {
+            return Err("Encoder name cannot be empty".to_owned());
+        }
+
+        Ok(Self { id, encoder })
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Streaming {
@@ -217,103 +219,28 @@ pub struct Streaming {
     /// Video codecs advertised to consoles.
     #[serde(default = "Streaming::default_codecs")]
     pub codecs: Vec<VideoCodec>,
-    /// Exact encoder implementation names selected per codec.
-    #[serde(default)]
-    pub encoders: Encoders,
 }
 
 impl Streaming {
-    /// Returns whether `codec` may be advertised and selected.
-    pub fn codec_enabled(&self, codec: VideoCodec) -> bool {
-        self.codecs.contains(&codec)
-    }
-
-    /// Resolves the configured encoder for one codec.
-    pub fn encoder(
-        &self,
-        codec: VideoCodec,
-        graphics: &Arc<CoreGraphics>,
-    ) -> Result<Option<VideoCodecImplementation>> {
-        if !self.codec_enabled(codec) {
-            bail!("codec {codec:?} is disabled in streaming.codecs");
-        }
-
-        let Some(name) = self.encoder_name(codec) else {
-            return Ok(None);
-        };
-
-        let codec_id = Self::codec_id(codec);
-        VideoCodecCatalog::encoder_implementations(codec_id, graphics)
-            .into_iter()
-            .find(|implementation| {
-                implementation.ty() == VideoCodecType::Encoder(codec_id)
-                    && implementation.codec_name() == name
-            })
-            .map(Some)
-            .ok_or_else(|| anyhow::anyhow!("unsupported encoder `{name}` for {codec:?}"))
-    }
-
-    pub(crate) fn validate(&self, graphics: &Arc<CoreGraphics>) -> Result<()> {
-        if self.codecs.is_empty() {
-            bail!("streaming.codecs must not be empty");
-        }
-
-        for codec in &self.codecs {
-            let id = Self::codec_id(*codec);
-            let implementations = VideoCodecCatalog::encoder_implementations(id, graphics);
-            if implementations.is_empty() {
-                bail!("streaming.codecs contains unavailable codec {codec:?}");
-            }
-
-            if let Some(name) = self.encoder_name(*codec)
-                && !implementations.iter().any(|implementation| {
-                    implementation.ty() == VideoCodecType::Encoder(id)
-                        && implementation.codec_name() == name
-                })
-            {
-                let supported = implementations
-                    .iter()
-                    .map(|implementation| implementation.codec_name())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-
-                bail!(
-                    "unsupported encoder `{name}` for {codec:?}; available encoders: {supported}"
-                );
-            }
-        }
-
-        for codec in [VideoCodec::H264, VideoCodec::Hevc, VideoCodec::Av1] {
-            if self.encoder_name(codec).is_some() && !self.codec_enabled(codec) {
-                bail!("streaming.encoders configures disabled codec {codec:?}");
-            }
-        }
-
-        Ok(())
-    }
-
-    fn encoder_name(&self, codec: VideoCodec) -> Option<&str> {
-        match codec {
-            VideoCodec::H264 => self.encoders.h264.as_deref(),
-            VideoCodec::Hevc => self.encoders.hevc.as_deref(),
-            VideoCodec::Av1 => self.encoders.av1.as_deref(),
-        }
-    }
-
-    fn codec_id(codec: VideoCodec) -> VideoCodecId {
-        match codec {
-            VideoCodec::H264 => VideoCodecId::AVC,
-            VideoCodec::Hevc => VideoCodecId::HEVC,
-            VideoCodec::Av1 => VideoCodecId::AV1,
-        }
-    }
-
     fn default_ice_candidate_pool_size() -> u8 {
         4
     }
 
     fn default_codecs() -> Vec<VideoCodec> {
-        vec![VideoCodec::H264, VideoCodec::Hevc, VideoCodec::Av1]
+        vec![
+            VideoCodec {
+                id: VideoCodecId::AVC,
+                encoder: None,
+            },
+            VideoCodec {
+                id: VideoCodecId::HEVC,
+                encoder: None,
+            },
+            VideoCodec {
+                id: VideoCodecId::AV1,
+                encoder: None,
+            },
+        ]
     }
 }
 
@@ -322,26 +249,21 @@ impl Default for Streaming {
         Self {
             ice_candidate_pool_size: Self::default_ice_candidate_pool_size(),
             codecs: Self::default_codecs(),
-            encoders: Encoders::default(),
         }
     }
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub struct Encoders {
-    /// Exact FFmpeg encoder name for H.264.
-    pub h264: Option<String>,
-    /// Exact FFmpeg encoder name for HEVC.
-    pub hevc: Option<String>,
-    /// Exact FFmpeg encoder name for AV1.
-    pub av1: Option<String>,
 }
 
 /// Agent runtime configuration.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Config {
+    /// Worker executable launched inside each interactive user Session.
+    ///
+    /// Relative paths are resolved from the directory containing `agent.toml`.
+    #[serde(default = "Config::default_agent_worker_executable")]
+    pub agent_worker_executable: PathBuf,
+    /// Name shown to consoles.
+    pub name: String,
     /// Gateway broker connection.
     pub broker: Broker,
     /// Graphics-device selection.
@@ -365,25 +287,50 @@ pub struct Config {
 impl Config {
     /// Loads and validates one TOML configuration file.
     pub fn load(path: impl AsRef<Path>) -> Result<Arc<Self>> {
-        let config: Self = toml::from_str(&fs::read_to_string(path.as_ref())?)?;
+        let path = fs::canonicalize(path.as_ref())
+            .with_context(|| format!("failed to open {}", path.as_ref().display()))?;
+        let mut config: Self = toml::from_str(&fs::read_to_string(&path)?)?;
+
+        if let Some(parent) = path.parent() {
+            config.resolve_paths(parent);
+        }
 
         {
-            if config.broker.name.trim().is_empty() {
-                bail!("broker.name must not be empty");
+            if config.name.trim().is_empty() {
+                bail!("name must not be empty");
             }
 
-            let websocket_url = config.broker.websocket_url()?;
-
-            if config.broker.ca_certificate.is_some() && !websocket_url.starts_with("wss://") {
-                bail!("broker.ca-certificate requires an https broker.address");
+            let broker_url = Url::parse(config.broker.url.trim())
+                .context("broker.url must be a valid HTTP or HTTPS URL")?;
+            if !matches!(broker_url.scheme(), "http" | "https") {
+                bail!("broker.url must use http or https");
             }
 
-            if let Some(path) = &config.broker.ca_certificate
-                && !path.is_file()
-            {
+            if config.broker.heartbeat_interval == 0 {
+                bail!("broker.heartbeat-interval must be greater than zero");
+            }
+
+            if config.broker.reconnect_interval == 0 {
+                bail!("broker.reconnect-interval must be greater than zero");
+            }
+
+            if let Some(certificate) = &config.broker.ca_certificate {
+                if broker_url.scheme() != "https" {
+                    bail!("broker.ca-certificate requires an https broker.url");
+                }
+
+                if !certificate.is_file() {
+                    bail!(
+                        "broker.ca-certificate does not exist or is not a file: {}",
+                        certificate.display()
+                    );
+                }
+            }
+
+            if !config.agent_worker_executable.is_file() {
                 bail!(
-                    "broker.ca-certificate does not exist or is not a file: {}",
-                    path.display()
+                    "agent-worker-executable does not exist or is not a file: {}",
+                    config.agent_worker_executable.display()
                 );
             }
 
@@ -426,8 +373,37 @@ impl Config {
             {
                 bail!("capture.frame-rates must be between 1 and 1000");
             }
+
+            if config.streaming.codecs.is_empty() {
+                bail!("streaming.codecs must not be empty");
+            }
+
+            if config.streaming.codecs.iter().any(|codec| {
+                codec
+                    .encoder
+                    .as_deref()
+                    .is_some_and(|encoder| encoder.trim().is_empty())
+            }) {
+                bail!("streaming.codecs encoder names must not be empty");
+            }
         }
 
         Ok(config.into())
+    }
+
+    fn default_agent_worker_executable() -> PathBuf {
+        PathBuf::from("agent-worker.exe")
+    }
+
+    fn resolve_paths(&mut self, base: &Path) {
+        if self.agent_worker_executable.is_relative() {
+            self.agent_worker_executable = base.join(&self.agent_worker_executable);
+        }
+
+        if let Some(certificate) = &mut self.broker.ca_certificate
+            && certificate.is_relative()
+        {
+            *certificate = base.join(&*certificate);
+        }
     }
 }

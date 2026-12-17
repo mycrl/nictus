@@ -1,58 +1,71 @@
 # Agent
 
-> The Agent loads `agent.toml`, registers with a Broker, advertises validated capabilities, and runs each media session on a dedicated thread.
+> The Windows service owns configuration and supervises one long-running worker in each interactive user Session.
 
 ## Read This When
 
-Read this page before changing Agent configuration, startup, reconnects, capability advertisement, snapshots, or per-session runtime ownership.
+Read this page before changing Agent service startup, Session supervision, worker restart behavior, configuration loading, Broker connectivity, or media-session ownership.
 
 ## Responsibilities
 
-- Load and validate `agent.toml`.
-- Initialize `nictus-core` and create the shared `Nictus` graphics instance.
-- Validate configured codecs and encoders on the selected Graphics device.
-- Connect to the Broker control plane.
-- Register capabilities and send heartbeats.
-- Reconnect after Broker connection loss.
-- Upload optional desktop previews.
-- Run each Gateway media session on its own thread.
+`agent-service`:
+
+- Runs as the LocalSystem Windows service.
+- Loads one `agent.toml` selected by its startup `--config` argument.
+- Discovers interactive Sessions that are already active when the service starts.
+- Creates, stops, and restarts one `agent-worker` per interactive WTS Session.
+- Reacts to Session logon, unlock, connect, lock, disconnect, logoff, and termination.
+- Uses a Job Object so workers cannot outlive the service.
+
+`agent-worker`:
+
+- Runs inside one user Session on `winsta0\default`.
+- Does not read `agent.toml`; the service passes its runtime settings as command-line arguments.
+- Initializes `nictus-core` and its shared graphics instance.
+- Connects to the Broker, reconnects after failures, sends heartbeats, and uploads optional previews.
+- Runs capture, audio, input, and one thread per media Session.
 
 ## Source Map
 
-| Item                       | Path                                                |
-| -------------------------- | --------------------------------------------------- |
-| Process entry              | `apps/agent/src/main.rs`                            |
-| Registration and reconnect | `apps/agent/src/agent.rs`                           |
-| Session adapter            | `apps/agent/src/session.rs`                         |
-| Configuration              | `apps/agent/src/config.rs`, `apps/agent/agent.toml` |
-| WebSocket transport        | `apps/agent/src/transport.rs`                       |
-| Preview monitor            | `apps/agent/src/monitor.rs`                         |
-| Gateway/core conversion    | `apps/agent/src/bridge.rs`                          |
+| Item                               | Path                                                |
+| ---------------------------------- | --------------------------------------------------- |
+| Service entry                      | `app/agent/src/service/main.rs`                     |
+| Service lifecycle and Session map  | `app/agent/src/service/host.rs`                     |
+| Per-Session worker supervision     | `app/agent/src/service/session.rs`                  |
+| Token, desktop, Job, and process   | `app/agent/src/service/process/mod.rs`              |
+| Worker command-line construction   | `app/agent/src/service/process/worker.rs`           |
+| Worker entry                       | `app/agent/src/worker/main.rs`                      |
+| Broker registration and reconnect  | `app/agent/src/worker/broker.rs`                    |
+| Worker media Sessions              | `app/agent/src/worker/session.rs`                   |
+| Preview monitor                    | `app/agent/src/worker/monitor.rs`                   |
+| Configuration                      | `app/agent/src/config.rs`, `app/agent/agent.toml`   |
 
 ## Design
 
-### Configuration Source
+### Configuration
 
-The Agent reads one TOML file. Its default path is `./agent.toml`:
+The service receives the configuration path from its Windows service command line:
 
-```powershell
-agent --config ./agent.toml
+```text
+agent-service.exe --config C:\NictusAgent\agent.toml
 ```
 
-`--log-filter` overrides the default tracing filter.
+This is a service launch argument stored in the service `ImagePath` (`binPath` in `sc.exe`), not a per-start argument passed through `StartServiceW`.
 
-All relative file paths in the configuration are resolved from the Agent
-process working directory.
+The service loads and validates the file once at startup. It retains the parsed configuration and passes the selected runtime values to each worker through explicit command-line options. The worker does not resolve or reload the file.
 
-### Configuration Reference
+Relative paths in the file are resolved from the configuration file's directory. `agent-worker-executable` defaults to `agent-worker.exe` beside `agent.toml`.
 
 ```toml
-[broker]
-address = "http://127.0.0.1:8080"
-# ca-certificate = "./certs/broker-ca.pem"
+agent-worker-executable = "agent-worker.exe"
+
 name = "Nictus Agent"
-heartbeat-seconds = 10
-reconnect-seconds = 3
+
+[broker]
+url = "http://127.0.0.1:8080"
+# ca-certificate = "./certs/broker-ca.pem"
+heartbeat-interval = 10
+reconnect-interval = 3
 
 [graphics]
 adapter = "auto"
@@ -77,157 +90,100 @@ enabled = true
 
 [streaming]
 ice-candidate-pool-size = 4
-codecs = ["h264", "hevc", "av1"]
-
-[streaming.encoders]
-# h264 = "h264_nvenc"
-# hevc = "hevc_nvenc"
-# av1 = "av1_nvenc"
+codecs = [
+    { id = "avc", encoder = "h264_nvenc" },
+    { id = "hevc", encoder = "hevc_nvenc" },
+    { id = "av1", encoder = "av1_nvenc" },
+]
 ```
 
-### Broker Connection
+There is currently no service-to-worker IPC. The service only supplies startup arguments and observes process termination. This is sufficient for one-way startup configuration and process supervision. Typed IPC becomes useful only if a future feature requires bidirectional runtime control, dynamic configuration updates, or secure-desktop coordination.
 
-| Field               | Behavior                                                |
-| ------------------- | ------------------------------------------------------- |
-| `address`           | `http://` becomes `ws://`; `https://` becomes `wss://`  |
-| `ca-certificate`    | Optional private-CA PEM file; requires an HTTPS address |
-| `name`              | Human-readable name shown to Consoles                   |
-| `heartbeat-seconds` | Registration heartbeat interval                         |
-| `reconnect-seconds` | Delay before attempting another Broker connection       |
+### Session Ownership
 
-The Agent adds `/api/agent/stream` to the derived WebSocket URL.
+The service maps each WTS Session ID to one `SessionWorker`. Starting an already tracked Session is a no-op, so duplicate logon or unlock notifications cannot replace a running supervisor.
 
-### Graphics Selection
+On logon, unlock, console connect, or remote connect, the service ensures that a supervisor exists for that Session. On lock, disconnect, logoff, or termination, it removes and stops only that Session's supervisor. Other logged-in Sessions remain independent.
 
-`graphics.adapter` accepts:
+When the service starts, it enumerates active interactive Sessions and starts supervisors for them. This covers a service restart while users are already logged in.
 
-- `auto`: probe hardware adapters and prefer the best usable video encoders.
-- `default` or `system-default`: use the Windows default D3D11 device.
-- Any other text: case-insensitive DXGI adapter-name substring, such as
-  `NVIDIA` or `Intel`.
+### Worker Restart
 
-The selected device is shared by capture, conversion, and encoding for the
-entire Agent process.
+Each Session supervisor repeatedly:
 
-### Capture and Streaming
+1. Queries the user primary token for its Session.
+2. Starts `agent-worker` on `winsta0\default`.
+3. Assigns the process to the service Job Object.
+4. Waits for the process to exit.
+5. Logs the exit and starts another worker after three seconds.
 
-| Section                             | Purpose                                                           |
-| ----------------------------------- | ----------------------------------------------------------------- |
-| `capture.monitor`                   | Friendly or device monitor name; omitted uses the primary display |
-| `capture.cursor`                    | Include the Windows cursor in WGC output                          |
-| `capture.draw-border`               | Draw the WGC capture border                                       |
-| `capture.resolutions`               | Output resolutions advertised to Consoles                         |
-| `capture.frame-rates`               | Output frame rates advertised to Consoles                         |
-| `streaming.codecs`                  | Codecs advertised after encoder validation                        |
-| `streaming.encoders`                | Optional exact FFmpeg encoder override per codec                  |
-| `streaming.ice-candidate-pool-size` | Candidates gathered before local descriptions                     |
-
-Explicit encoder names must be available on the selected Graphics device.
-Configuring an encoder for a disabled codec is rejected.
-
-### Optional Services
-
-| Section    | Behavior                                                                                  |
-| ---------- | ----------------------------------------------------------------------------------------- |
-| `snapshot` | Periodically uploads previews; `interval` is in seconds and must be non-zero when enabled |
-| `audio`    | Enables WASAPI output-loopback capture and optional device selection                      |
-| `input`    | Enables Console keyboard and mouse injection through USB/IP                               |
-
-USB input requires usbip-win2 and its signed driver. Disable `input.enabled` when
-USB/IP is unavailable.
-
-### TLS
-
-For a Broker with a certificate from a private CA:
-
-```toml
-[broker]
-address = "https://127.0.0.1:8080"
-ca-certificate = "./certs/broker-ca.pem"
-```
-
-The certificate must be valid for the Broker host name. Public roots remain
-trusted; `ca-certificate` adds a private trust anchor.
-
-The staged Agent directory does not include a CA certificate. Place the CA
-certificate used by the private chain in the location referenced by
-`broker.ca-certificate`, for example:
-
-```text
-dist/agent/certs/broker-ca.pem
-```
+Both exit code zero and abnormal exits trigger a restart because a worker is expected to remain alive until its Session is stopped. If token lookup or process creation fails, the supervisor retries using the same three-second interval. An intentional Session stop cancels the wait or terminates the current worker and prevents another restart.
 
 ## Implementation
 
-### Startup
+### Service Lifecycle
 
 ```text
-parse CLI and tracing filter
-  -> load and validate agent.toml
-  -> nictus_core::initialize()
-  -> create Nictus
-  -> agent run loop
-  -> drop Nictus
-  -> nictus_core::shutdown()
+SCM starts agent-service --config PATH
+  -> register control handler
+  -> report StartPending
+  -> parse arguments and load agent.toml
+  -> create Job Object and Tokio runtime
+  -> report Running
+  -> enumerate active interactive Sessions
+  -> start one Session worker supervisor per Session
+  -> process Session-change and Stop controls
+  -> report StopPending
+  -> cancel all supervisors and terminate workers
+  -> report Stopped
 ```
 
-The high-performance NVIDIA Optimus and AMD PowerXpress preference symbols are
-exported by the executable, but explicit `graphics.adapter` selection still
-decides the DXGI device when it succeeds.
+The service control handler never performs process management directly. It sends a non-blocking command to the service runtime, which owns the Session map.
 
-### Capability Validation
+### Worker Command Line
 
-Before registration, the Agent checks:
+Worker settings are emitted as separate Clap arguments using hyphenated names, for example `--broker-url`, `--capture-cursor`, and `--stream-codecs`. Values are quoted using Windows command-line rules before `CreateProcessAsUserW` is called. This preserves spaces in names, paths, and audio-device names.
 
-- Codec list is non-empty and every codec has a usable encoder.
-- Resolutions are non-empty, positive, and even.
-- Frame rates are non-empty and within `1..=1000`.
-- Explicit encoder names match detected implementations.
-- Snapshot interval is valid when enabled.
-- A configured private CA exists and is used with HTTPS.
+The worker logs to the Windows Event Log because a service-started process has no usable console.
 
-The Agent deduplicates configured resolutions and frame rates before
-advertising them.
+### Media Sessions
 
-### Session Execution
-
-`AgentMediaSession::spawn` creates one thread and one current-thread Tokio
-runtime per session. The thread builds a `DesktopMediaSession`, consumes remote
-Gateway signals, and forwards local SDP/ICE through `SessionSignaling`.
-
-The shared `Nictus` instance remains outside the per-session runtime.
+Within one worker, `AgentMediaSession::spawn` creates one thread and one current-thread Tokio runtime per media Session. The shared `Nictus` instance remains outside those media-session runtimes.
 
 ## Collaborators
 
-| Collaborator  | Interaction                                                           |
-| ------------- | --------------------------------------------------------------------- |
-| Broker        | Registration, heartbeat, preview upload, session signaling            |
-| `nictus-core` | Shared Graphics, desktop capture, codecs, WebRTC, input               |
-| Gateway       | Capability and signaling types                                        |
-| Console       | Consumes advertised capabilities and connects to the selected session |
+| Collaborator      | Interaction                                                           |
+| ----------------- | --------------------------------------------------------------------- |
+| Windows SCM       | Starts and stops the service; delivers Session-change controls.       |
+| Broker            | Worker registration, heartbeat, preview upload, and session signaling. |
+| `nictus-core`     | Capture, conversion, encoding, audio, input, and WebRTC inside worker. |
+| Gateway           | Capability and signaling types used by worker.                        |
+| Console           | Selects advertised capabilities and connects to a media Session.      |
 
 ## Invariants and Failure Handling
 
-- Advertised codecs, resolutions, and frame rates must be usable by core.
-- The same shared Graphics device is used for every Agent session.
-- Capture-backed sessions require hardware encoding.
-- One session runtime does not serialize work for another session.
-- Broker connection failure triggers reconnect after the configured delay.
-- `nictus_core::shutdown()` runs only after `Nictus` is dropped.
+- Each WTS Session has at most one worker supervisor.
+- Session events affect only the Session ID carried by the notification.
+- A worker runs in its Session user's token and on `winsta0\default`.
+- Workers are assigned to the service Job Object.
+- Configuration is loaded from the service `--config` path and resolved from its directory.
+- Runtime worker configuration is passed explicitly on the command line.
+- An unexpected worker exit is restarted after three seconds.
+- An intentional Session stop prevents automatic restart.
+- Stopping the service stops every Session supervisor and worker.
+- Secure desktop and UAC capture are outside the current service/worker scope.
 
 ## Change Checklist
 
 ```powershell
-cargo build -p nictus-agent
-cargo clippy -p nictus-agent -p nictus-core --all-targets -- -D warnings
+cargo build -p nictus-agent --bins
+cargo clippy -p nictus-agent --bins --no-deps -- -D warnings
 ```
 
-Adapter selection, capture, audio, TLS trust, and USB/IP attachment require
-runtime validation by the user.
+Installing the service, verifying LocalSystem token rights, Session transitions, GPU capture, Broker connectivity, and media output require validation on a Windows machine with an interactive desktop.
 
 ## Related Documents
 
 - [Broker](broker.md)
-- [Native desktop media session](../../core/sender/sdk/desktop-session.md)
-- [End-to-end flows](../../architecture/flows.md)
 - [Gateway](../gateway.md)
+- [Architecture flows](../../architecture/flows.md)

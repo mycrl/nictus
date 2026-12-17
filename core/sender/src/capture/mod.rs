@@ -7,7 +7,7 @@
 pub mod audio;
 pub mod video;
 
-use crate::capture::video::MonitorId;
+use std::sync::OnceLock;
 
 use windows::Win32::{
     Foundation::S_FALSE,
@@ -19,8 +19,9 @@ use windows::Win32::{
     System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize},
 };
 
-static RUNTIME_INITIALIZED: std::sync::OnceLock<std::result::Result<(), String>> =
-    std::sync::OnceLock::new();
+use crate::capture::video::MonitorId;
+
+static RUNTIME_INITIALIZED: OnceLock<std::result::Result<(), String>> = OnceLock::new();
 
 /// Errors returned by display discovery, live capture, and snapshots.
 #[derive(Debug, thiserror::Error)]

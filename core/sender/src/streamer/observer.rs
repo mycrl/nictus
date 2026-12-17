@@ -20,7 +20,8 @@ struct ObserverContext {
     observer: Box<dyn RTCPeerConnectionObserver>,
 }
 
-/// Events for one [`RTCPeerConnection`](crate::streamer::connection::RTCPeerConnection).
+/// Events for one
+/// [`RTCPeerConnection`](crate::streamer::connection::RTCPeerConnection).
 ///
 /// Methods are called on WebRTC threads and must not block or call back into
 /// the connection. Move work onto the application runtime. Methods that are
@@ -35,7 +36,10 @@ struct ObserverContext {
 /// ```no_run
 /// use std::sync::mpsc::Sender;
 ///
-/// use nictus_core::streamer::{description::RTCIceCandidate, observer::RTCPeerConnectionObserver};
+/// use nictus_core::streamer::{
+///     description::RTCIceCandidate,
+///     observer::RTCPeerConnectionObserver,
+/// };
 ///
 /// struct App {
 ///     ice_tx: Sender<RTCIceCandidate>,

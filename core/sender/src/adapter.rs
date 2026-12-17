@@ -374,7 +374,8 @@ impl IVideoEncoder for NictusVideoEncoder {
                 "video encoder released with pending packet metadata"
             );
 
-            // Pending output metadata no longer has a backend that can consume it.
+            // Pending output metadata no longer has a backend that can consume
+            // it.
         }
 
         self.pending_metadata.clear();
@@ -392,7 +393,8 @@ impl Drop for NictusVideoEncoder {
                 "dropping live video encoder without explicit release"
             );
 
-            // The backend field is released immediately after this hook returns.
+            // The backend field is released immediately after this hook
+            // returns.
         }
     }
 }
@@ -453,15 +455,10 @@ impl VideoCodecCatalog {
     /// ```no_run
     /// use std::sync::Arc;
     ///
-    /// use nictus_core::{
-    ///     adapter::VideoCodecCatalog,
-    ///     codec::VideoCodecId,
-    ///     hal::Graphics,
-    /// };
+    /// use nictus_core::{adapter::VideoCodecCatalog, codec::VideoCodecId, hal::Graphics};
     ///
     /// fn list_h264(graphics: &Arc<Graphics>) {
-    ///     let encoders =
-    ///         VideoCodecCatalog::encoder_implementations(VideoCodecId::AVC, graphics);
+    ///     let encoders = VideoCodecCatalog::encoder_implementations(VideoCodecId::AVC, graphics);
     ///     println!("{} H.264 encoders", encoders.len());
     /// }
     /// ```

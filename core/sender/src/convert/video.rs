@@ -15,7 +15,6 @@ use ffmpeg_sys_next::{
     SwsContext, av_frame_get_buffer, sws_freeContext, sws_getContext, sws_scale,
 };
 
-// pub use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D};
 use windows::{
     Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D},
     core::Interface,
@@ -51,7 +50,8 @@ pub enum HardwareConverterError {
 /// need render-target binding.
 ///
 /// A converter may move between threads while idle, but it is intentionally
-/// not `Sync`. Call [`HardwareConverter::convert`] from only one thread at a time.
+/// not `Sync`. Call [`HardwareConverter::convert`] from only one thread at a
+/// time.
 ///
 /// # Example
 ///
@@ -166,8 +166,8 @@ pub enum SoftwareConverterError {
 /// The input is tightly arranged as one NV12 image:
 ///
 /// - the Y plane has `height` rows;
-/// - the interleaved U/V plane immediately follows the Y plane and has
-///   `height / 2` rows;
+/// - the interleaved U/V plane immediately follows the Y plane and has `height
+///   / 2` rows;
 /// - each row occupies `row_pitch` bytes, so the required source length is
 ///   `row_pitch * (height + height / 2)`;
 /// - `row_pitch` may exceed the visible width and is preserved while sampling.
@@ -246,8 +246,8 @@ impl SoftwareConverter {
     /// # Example
     ///
     /// ```no_run
-    /// use nictus_core::convert::video::SoftwareConverter;
     /// use ffmpeg_sys_next::AVFrame;
+    /// use nictus_core::convert::video::SoftwareConverter;
     ///
     /// fn convert_frame(
     ///     converter: &mut SoftwareConverter,

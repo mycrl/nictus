@@ -15,6 +15,9 @@ use std::{
     },
 };
 
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+
 use crate::{
     adapter::{NictusVideoEncoderFactory, VideoCodecCatalog},
     codec::{
@@ -24,7 +27,7 @@ use crate::{
     hal::{Graphics, GraphicsError},
     input::{HostCursorState, HostCursorStateMessage, InputMessage},
     streamer::{
-        VideoResolution as StreamerVideoResolution, VideoSettings as StreamerVideoSettings,
+        VideoSettings as StreamerVideoSettings,
         channel::{RTCDataChannel, Sink, SinkListener},
         codec::{IVideoEncoderFactory, RTCVideoCodecFactories},
         connection::{
@@ -43,107 +46,13 @@ use crate::{
     },
 };
 
-use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
-
 const MIN_VIDEO_BITRATE_BPS: u32 = 500_000;
 
-/// Video codec selected for a session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum VideoCodec {
-    /// H.264/AVC.
-    H264,
-    /// H.265/HEVC.
-    Hevc,
-    /// AV1.
-    Av1,
-}
-
-impl From<VideoCodec> for VideoCodecId {
-    fn from(codec: VideoCodec) -> Self {
-        match codec {
-            VideoCodec::H264 => Self::AVC,
-            VideoCodec::Hevc => Self::HEVC,
-            VideoCodec::Av1 => Self::AV1,
-        }
-    }
-}
-
-/// Encoded video dimensions.
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VideoResolution {
-    /// Visible width in pixels.
-    pub width: u32,
-    /// Visible height in pixels.
-    pub height: u32,
-}
-
-impl From<VideoResolution> for StreamerVideoResolution {
-    fn from(resolution: VideoResolution) -> Self {
-        Self {
-            width: resolution.width,
-            height: resolution.height,
-        }
-    }
-}
-
 /// Video settings for one session.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VideoSettings {
-    /// Codec used by the outgoing stream.
-    pub codec: VideoCodec,
-    /// Output resolution.
-    pub resolution: VideoResolution,
-    /// Maximum output frame rate.
-    pub fps: u32,
-    /// Maximum target bitrate in kilobits per second.
-    pub bitrate_kbps: u32,
-}
-
-impl From<VideoSettings> for StreamerVideoSettings {
-    fn from(settings: VideoSettings) -> Self {
-        Self {
-            codec: settings.codec.into(),
-            resolution: settings.resolution.into(),
-            fps: settings.fps,
-            bitrate_kbps: settings.bitrate_kbps,
-        }
-    }
-}
+pub type VideoSettings = StreamerVideoSettings;
 
 /// One STUN or TURN server used during ICE.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IceServer {
-    /// STUN or TURN URLs.
-    pub urls: Vec<String>,
-    /// Optional TURN username.
-    pub username: Option<String>,
-    /// Optional TURN credential.
-    pub credential: Option<String>,
-}
-
-impl From<IceServer> for RTCIceServer {
-    fn from(server: IceServer) -> Self {
-        Self {
-            urls: server.urls,
-            username: server.username,
-            credential: server.credential,
-        }
-    }
-}
-
-impl From<RTCIceServer> for IceServer {
-    fn from(server: RTCIceServer) -> Self {
-        Self {
-            urls: server.urls,
-            username: server.username,
-            credential: server.credential,
-        }
-    }
-}
+pub type IceServer = RTCIceServer;
 
 /// Application-supplied metadata and media configuration for one core session.
 ///
@@ -161,100 +70,13 @@ pub struct SessionInfo {
 }
 
 /// Which part of an offer/answer exchange a description represents.
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SessionDescriptionType {
-    /// Initial offer.
-    Offer,
-    /// Provisional answer.
-    #[serde(rename = "pranswer")]
-    PrAnswer,
-    /// Final answer.
-    Answer,
-    /// Return to the previous stable state.
-    Rollback,
-}
-
-impl From<SessionDescriptionType> for RTCSessionDescriptionType {
-    fn from(kind: SessionDescriptionType) -> Self {
-        match kind {
-            SessionDescriptionType::Offer => Self::Offer,
-            SessionDescriptionType::PrAnswer => Self::PrAnswer,
-            SessionDescriptionType::Answer => Self::Answer,
-            SessionDescriptionType::Rollback => Self::Rollback,
-        }
-    }
-}
-
-impl From<RTCSessionDescriptionType> for SessionDescriptionType {
-    fn from(kind: RTCSessionDescriptionType) -> Self {
-        match kind {
-            RTCSessionDescriptionType::Offer => Self::Offer,
-            RTCSessionDescriptionType::PrAnswer => Self::PrAnswer,
-            RTCSessionDescriptionType::Answer => Self::Answer,
-            RTCSessionDescriptionType::Rollback => Self::Rollback,
-        }
-    }
-}
+pub type SessionDescriptionType = RTCSessionDescriptionType;
 
 /// One SDP offer, answer, provisional answer, or rollback.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SessionDescription {
-    /// Description kind.
-    pub kind: SessionDescriptionType,
-    /// SDP text.
-    pub sdp: String,
-}
-
-impl From<SessionDescription> for RTCSessionDescription {
-    fn from(description: SessionDescription) -> Self {
-        Self {
-            kind: description.kind.into(),
-            sdp: description.sdp,
-        }
-    }
-}
-
-impl From<RTCSessionDescription> for SessionDescription {
-    fn from(description: RTCSessionDescription) -> Self {
-        Self {
-            kind: description.kind.into(),
-            sdp: description.sdp,
-        }
-    }
-}
+pub type SessionDescription = RTCSessionDescription;
 
 /// One ICE candidate.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IceCandidate {
-    /// SDP candidate attribute.
-    pub candidate: String,
-    /// Media-section identification tag.
-    pub sdp_mid: String,
-    /// Zero-based media-section index.
-    pub sdp_mline_index: u8,
-}
-
-impl From<IceCandidate> for RTCIceCandidate {
-    fn from(candidate: IceCandidate) -> Self {
-        Self {
-            candidate: candidate.candidate,
-            sdp_mid: candidate.sdp_mid,
-            sdp_mline_index: candidate.sdp_mline_index,
-        }
-    }
-}
-
-impl From<RTCIceCandidate> for IceCandidate {
-    fn from(candidate: RTCIceCandidate) -> Self {
-        Self {
-            candidate: candidate.candidate,
-            sdp_mid: candidate.sdp_mid,
-            sdp_mline_index: candidate.sdp_mline_index,
-        }
-    }
-}
+pub type IceCandidate = RTCIceCandidate;
 
 /// Signaling message emitted or accepted by a core media session.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -489,9 +311,9 @@ pub trait MediaSessionSignaling: Send + Sync + 'static {
     /// Receives a signaling message generated by the SDK.
     ///
     /// Deliver this message through the application's signaling transport. When
-    /// the SDK answers a remote offer, the callback receives [`Signal::Answer`].
-    /// Local ICE candidates produce [`Signal::IceCandidate`]. Callers must not
-    /// block this callback.
+    /// the SDK answers a remote offer, the callback receives
+    /// [`Signal::Answer`]. Local ICE candidates produce
+    /// [`Signal::IceCandidate`]. Callers must not block this callback.
     ///
     /// This is the output direction. Remote messages go to
     /// [`MediaSession::on_signal`], not back to this callback.
@@ -582,14 +404,11 @@ impl MediaSessionInput {
     ///
     /// Returns `true` when at least one open input channel accepted the
     /// MessagePack message. Periodic callers may ignore the result because a
-    /// later update will synchronize a newly attached or temporarily interrupted
-    /// channel. The callback does not block on the network.
+    /// later update will synchronize a newly attached or temporarily
+    /// interrupted channel. The callback does not block on the network.
     ///
     /// ```no_run
-    /// use nictus_core::{
-    ///     input::HostCursorState,
-    ///     session::MediaSessionInput,
-    /// };
+    /// use nictus_core::{input::HostCursorState, session::MediaSessionInput};
     ///
     /// fn report_hidden(input: &MediaSessionInput) {
     ///     input.publish_cursor_state(HostCursorState::new(false));
@@ -877,9 +696,7 @@ impl MediaSession {
     /// are delivered through [`MediaSessionSignaling::on_signal`].
     ///
     /// ```no_run
-    /// use nictus_core::session::{
-    ///     IceCandidate, MediaSession, MediaSessionError, Signal,
-    /// };
+    /// use nictus_core::session::{IceCandidate, MediaSession, MediaSessionError, Signal};
     ///
     /// async fn apply(session: &mut MediaSession) -> Result<(), MediaSessionError> {
     ///     session
@@ -1033,10 +850,14 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
 ///
 /// ```no_run
 /// use nictus_core::{
-///     session::{
-///         MediaSessionConfig, MediaSessionError, MediaSessionSignaling, SessionInfo, Signal,
-///     },
 ///     Nictus,
+///     session::{
+///         MediaSessionConfig,
+///         MediaSessionError,
+///         MediaSessionSignaling,
+///         SessionInfo,
+///         Signal,
+///     },
 /// };
 ///
 /// struct Signaling;
@@ -1051,8 +872,9 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
 /// # async fn run(session: SessionInfo) -> Result<(), MediaSessionError> {
 /// nictus_core::initialize();
 /// let nictus = Nictus::new()?;
-/// let mut media_session =
-///     nictus.create_media_session(MediaSessionConfig::new(), session, Signaling).await?;
+/// let mut media_session = nictus
+///     .create_media_session(MediaSessionConfig::new(), session, Signaling)
+///     .await?;
 /// let media = media_session.media();
 /// // Submit a [`VideoFrame`] through `media.submit_video`.
 /// // Call `media_session.start().await?` instead when this side is the offerer.

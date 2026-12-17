@@ -7,7 +7,7 @@ export class BuildPaths {
     constructor(root) {
         this.root = root;
         this.distRoot = path.join(root, "dist");
-        this.appsDir = path.join(root, "apps");
+        this.appsDir = path.join(root, "app");
         this.consoleDir = path.join(this.appsDir, "console");
         this.coreCxxDir = path.join(root, "core", "sender", "cxx");
         this.streamerCxxDir = path.join(this.coreCxxDir, "streamer");

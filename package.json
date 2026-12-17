@@ -9,7 +9,7 @@
         "build:console": "yarn workspace @nictus/console build"
     },
     "workspaces": [
-        "./apps/console",
+        "./app/console",
         "./gateway",
         "./core/receiver"
     ],

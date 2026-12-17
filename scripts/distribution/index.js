@@ -49,10 +49,12 @@ export class Distribution {
                 await writeFile(agentConfig, existingAgentConfig);
             }
 
-            await copyFile(
-                path.join(cargoOutput, this.filesystem.executableName("agent")),
-                path.join(agentOutput, this.filesystem.executableName("agent")),
-            );
+            for (const executable of ["agent-service", "agent-worker"]) {
+                await copyFile(
+                    path.join(cargoOutput, this.filesystem.executableName(executable)),
+                    path.join(agentOutput, this.filesystem.executableName(executable)),
+                );
+            }
         }
 
         await copyFile(

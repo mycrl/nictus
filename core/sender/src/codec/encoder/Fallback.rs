@@ -2,14 +2,6 @@
 
 use std::{ptr::null_mut, task::Poll};
 
-use crate::{
-    codec::{
-        AVOptions, PacketRef, VideoEncoderError, VideoEncoderOptions, VideoFrame,
-        VideoFramePayload, VideoFrameType,
-    },
-    convert::video::{SoftwareConverter, SoftwareConverterError},
-};
-
 use ffmpeg_sys_next::{
     AV_CODEC_FLAG_LOW_DELAY, AV_FRAME_FLAG_KEY, AV_PROFILE_AV1_MAIN, AV_PROFILE_H264_MAIN,
     AV_PROFILE_HEVC_MAIN, AVCodec, AVCodecContext,
@@ -20,6 +12,14 @@ use ffmpeg_sys_next::{
     EAGAIN, av_frame_alloc, av_frame_free, av_frame_get_buffer, av_frame_unref, av_image_copy,
     av_make_q, av_packet_alloc, av_packet_free, avcodec_alloc_context3, avcodec_free_context,
     avcodec_open2, avcodec_receive_packet, avcodec_send_frame,
+};
+
+use crate::{
+    codec::{
+        AVOptions, PacketRef, VideoEncoderError, VideoEncoderOptions, VideoFrame,
+        VideoFramePayload, VideoFrameType,
+    },
+    convert::video::{SoftwareConverter, SoftwareConverterError},
 };
 
 /// Software encoder state for one I420 or texture-backed stream.
@@ -160,12 +160,15 @@ impl Encoder {
                 let y_len = (strides[0] as usize)
                     .checked_mul(input.height as usize)
                     .ok_or(VideoEncoderError::InvalidSoftwareFrame)?;
+
                 let u_len = (strides[1] as usize)
                     .checked_mul(chroma_height)
                     .ok_or(VideoEncoderError::InvalidSoftwareFrame)?;
+
                 let v_offset = y_len
                     .checked_add(u_len)
                     .ok_or(VideoEncoderError::InvalidSoftwareFrame)?;
+
                 let required = v_offset
                     .checked_add(
                         (strides[2] as usize)

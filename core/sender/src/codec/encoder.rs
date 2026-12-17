@@ -136,7 +136,10 @@ pub enum VideoEncoderError {
 ///
 /// ```no_run
 /// use nictus_core::codec::{
-///     VideoCodec, VideoCodecId, VideoCodecType, encoder::VideoEncoderOptions,
+///     VideoCodec,
+///     VideoCodecId,
+///     VideoCodecType,
+///     encoder::VideoEncoderOptions,
 /// };
 ///
 /// let options = VideoEncoderOptions {
@@ -208,9 +211,7 @@ impl VideoCodec {
     /// ```
     /// use nictus_core::codec::{VideoCodec, VideoCodecId, VideoCodecType};
     ///
-    /// let codec = VideoCodec::Nvidia(
-    ///     VideoCodecType::Encoder(VideoCodecId::AVC),
-    /// );
+    /// let codec = VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC));
     /// let options = codec.encoder_options();
     ///
     /// assert!(
@@ -372,18 +373,22 @@ impl VideoEncoder {
     /// min_bitrate <= bitrate <= max_bitrate
     /// ```
     ///
-    /// Use [`RuntimeCodecProbe`](crate::codec::RuntimeCodecProbe) when the caller does
-    /// not know whether a hardware backend is available. Constructing an
-    /// unsupported implementation returns an error rather than silently
-    /// selecting another codec family.
+    /// Use [`RuntimeCodecProbe`](crate::codec::RuntimeCodecProbe) when the
+    /// caller does not know whether a hardware backend is available.
+    /// Constructing an unsupported implementation returns an error rather than
+    /// silently selecting another codec family.
     ///
     /// ```no_run
     /// use std::sync::Arc;
     ///
-    /// use nictus_core::hal::Graphics;
-    /// use nictus_core::codec::{
-    ///     VideoCodec, VideoCodecId, VideoCodecType,
-    ///     encoder::{VideoEncoder, VideoEncoderOptions},
+    /// use nictus_core::{
+    ///     codec::{
+    ///         VideoCodec,
+    ///         VideoCodecId,
+    ///         VideoCodecType,
+    ///         encoder::{VideoEncoder, VideoEncoderOptions},
+    ///     },
+    ///     hal::Graphics,
     /// };
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -425,11 +430,11 @@ impl VideoEncoder {
     /// the rejected frame as encoded.
     ///
     /// The frame dimensions must match the encoder configuration. Hardware
-    /// backends accept NV12 [`crate::codec::VideoFramePayload::D3D11Texture`] frames
-    /// and retain their texture owner through FFmpeg until encoding completes.
-    /// The software fallback accepts I420
-    /// [`crate::codec::VideoFramePayload::Software`] frames and can also download a
-    /// supported D3D11 texture into I420.
+    /// backends accept NV12 [`crate::codec::VideoFramePayload::D3D11Texture`]
+    /// frames and retain their texture owner through FFmpeg until encoding
+    /// completes. The software fallback accepts I420
+    /// [`crate::codec::VideoFramePayload::Software`] frames and can also
+    /// download a supported D3D11 texture into I420.
     ///
     /// ```no_run
     /// # use std::task::Poll;

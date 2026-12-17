@@ -163,9 +163,7 @@ impl DesktopMediaSession {
     /// ```no_run
     /// use nictus_core::desktop::{DesktopMediaSession, DesktopMediaSessionError};
     ///
-    /// async fn negotiate(
-    ///     session: &mut DesktopMediaSession,
-    /// ) -> Result<(), DesktopMediaSessionError> {
+    /// async fn negotiate(session: &mut DesktopMediaSession) -> Result<(), DesktopMediaSessionError> {
     ///     session.start().await?;
     ///     Ok(())
     /// }
@@ -182,9 +180,7 @@ impl DesktopMediaSession {
     ///     session::{IceCandidate, Signal},
     /// };
     ///
-    /// async fn apply(
-    ///     session: &mut DesktopMediaSession,
-    /// ) -> Result<(), DesktopMediaSessionError> {
+    /// async fn apply(session: &mut DesktopMediaSession) -> Result<(), DesktopMediaSessionError> {
     ///     session
     ///         .on_signal(Signal::IceCandidate(IceCandidate {
     ///             candidate: "candidate:1 1 udp 1 127.0.0.1 5000 typ host".to_owned(),

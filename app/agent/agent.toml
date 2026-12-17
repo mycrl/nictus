@@ -1,9 +1,11 @@
+agent-worker-executable = "agent-worker.exe"
+name = "Nictus Agent"
+
 [broker]
 # Use an https URL to connect with TLS. WebSocket wss is derived automatically.
-address = "http://127.0.0.1:8080"
+url = "http://127.0.0.1:8080"
 # Optional private CA used to verify a broker certificate.
 # ca-certificate = "./certs/broker-ca.pem"
-name = "Nictus Agent"
 heartbeat-interval = 10
 reconnect-interval = 3
 
@@ -33,12 +35,10 @@ enabled = true
 
 [streaming]
 ice-candidate-pool-size = 4
-# Codecs advertised to consoles. Valid values: "h264", "hevc", "av1".
-codecs = ["h264", "hevc", "av1"]
-
-[streaming.encoders]
-# Optional exact FFmpeg encoder overrides. Leave unset for automatic selection.
-# Valid values are limited to encoders detected on this machine.
-h264 = "h264_nvenc" # h264_nvenc, h264_qsv, libx264
-hevc = "hevc_nvenc" # hevc_nvenc, hevc_qsv, libx265
-av1 = "av1_nvenc"   # av1_nvenc, av1_qsv, librav1e
+# Codecs advertised to consoles. `encoder` is optional; omit it for automatic
+# selection. Explicit encoder names must be available on this machine.
+codecs = [
+    { id = "avc", encoder = "h264_nvenc" },
+    { id = "hevc", encoder = "hevc_nvenc" },
+    { id = "av1", encoder = "av1_nvenc" },
+]

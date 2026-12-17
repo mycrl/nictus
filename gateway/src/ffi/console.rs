@@ -5,20 +5,24 @@ use std::io;
 use futures_util::StreamExt;
 use js_sys::{Object, Reflect, Uint8Array};
 use protorpc::{request::Request, result::RpcError};
-
 use tokio::sync::{
     Mutex,
     mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
 };
-
 use tokio_stream::wrappers::UnboundedReceiverStream;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::*};
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{CustomEvent, CustomEventInit, Event, EventTarget};
 
 use crate::{
-    AgentTransport, ConsoleSessionMessage, GatewayConnection, SessionBrokerMessage, SessionParams,
-    Signal, proto, transport::Transport,
+    AgentTransport,
+    ConsoleSessionMessage,
+    GatewayConnection,
+    SessionBrokerMessage,
+    SessionParams,
+    Signal,
+    proto,
+    transport::Transport,
 };
 
 /// Console gateway client backed by yamux over a WebSocket byte bridge.

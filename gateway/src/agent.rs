@@ -3,7 +3,6 @@ use std::sync::Arc;
 use anyhow::{Result, anyhow};
 use futures_util::StreamExt;
 use protorpc::{request::Request, response::Response, result::RpcError};
-
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::{
