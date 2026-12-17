@@ -43,14 +43,13 @@
                     DisplayName="Nictus Agent Service"
                     Description="Supervises Nictus streaming workers in interactive user Sessions"
                     Type="ownProcess"
-                    Start="auto"
+                    Start="demand"
                     ErrorControl="normal"
                     Account="LocalSystem"
                     Arguments="--config &quot;[CONFIGFOLDER]agent.toml&quot;" />
                 <ServiceControl
                     Id="NictusAgentServiceControl"
                     Name="NictusAgentService"
-                    Start="install"
                     Stop="both"
                     Remove="uninstall"
                     Wait="yes" />

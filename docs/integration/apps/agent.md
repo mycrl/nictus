@@ -128,7 +128,13 @@ Installation:
 msiexec.exe /i .\nictus-agent-setup.msi
 ```
 
-The MSI registers `NictusAgentService` through Windows Installer's `ServiceInstall` and `ServiceControl` tables as a LocalSystem automatic service, starts it after installation, and adds the standard Apps & Features uninstall entry. `MajorUpgrade` stops the old service and replaces the runtime. The `agent.toml` component is permanent and marked never-overwrite so upgrades and repairs preserve user changes.
+The MSI registers `NictusAgentService` through Windows Installer's `ServiceInstall` and `ServiceControl` tables as a LocalSystem manual-start service and adds the standard Apps & Features uninstall entry. It does not start the service after installation. After reviewing `agent.toml`, start it from Windows Services or run:
+
+```powershell
+sc.exe start NictusAgentService
+```
+
+`MajorUpgrade` stops the old service and replaces the runtime without restarting the upgraded service. The `agent.toml` component is permanent and marked never-overwrite so upgrades and repairs preserve user changes.
 
 Uninstallation:
 
