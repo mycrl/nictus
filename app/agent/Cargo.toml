@@ -36,7 +36,7 @@ toml = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
-url = "2.5"
+url = { version = "2.5", features = ["serde"] }
 webpki-roots = "1.0"
 windows = { workspace = true, features = [
     "Win32_Foundation",

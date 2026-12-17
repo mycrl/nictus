@@ -14,7 +14,7 @@ use url::Url;
 #[serde(rename_all = "kebab-case")]
 pub struct Broker {
     /// Broker base URL, for example `http://127.0.0.1:8080`.
-    pub url: String,
+    pub url: Url,
     /// Optional PEM-encoded CA certificate used to verify the broker.
     ///
     /// Public roots are always trusted. Configure this field when the broker
@@ -300,9 +300,7 @@ impl Config {
                 bail!("name must not be empty");
             }
 
-            let broker_url = Url::parse(config.broker.url.trim())
-                .context("broker.url must be a valid HTTP or HTTPS URL")?;
-            if !matches!(broker_url.scheme(), "http" | "https") {
+            if !matches!(config.broker.url.scheme(), "http" | "https") {
                 bail!("broker.url must use http or https");
             }
 
@@ -315,7 +313,7 @@ impl Config {
             }
 
             if let Some(certificate) = &config.broker.ca_certificate {
-                if broker_url.scheme() != "https" {
+                if config.broker.url.scheme() != "https" {
                     bail!("broker.ca-certificate requires an https broker.url");
                 }
 

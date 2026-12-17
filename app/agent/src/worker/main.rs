@@ -10,6 +10,7 @@ use nictus_agent::config::VideoCodec;
 use nictus_core::{AdapterSelection, Nictus, streamer::VideoResolution};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
+use url::Url;
 
 use crate::broker::BrokerService;
 
@@ -52,8 +53,12 @@ pub struct Args {
     #[arg(long, default_value = "info", value_parser = |value: &str| LevelFilter::from_str(value))]
     pub log_filter: LevelFilter,
     /// Broker base URL, for example `http://127.0.0.1:8080`.
-    #[arg(long, default_value = "http://localhost:8080")]
-    pub broker_url: String,
+    #[arg(
+        long,
+        value_parser = |value: &str| Url::parse(value),
+        default_value = "http://localhost:8080"
+    )]
+    pub broker_url: Url,
     /// Optional PEM-encoded CA certificate used to verify the broker.
     ///
     /// Public roots are always trusted. Configure this field when the broker

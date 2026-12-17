@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use futures_util::{SinkExt, StreamExt, stream::BoxStream};
 use nictus_core::Nictus;
 use nictus_gateway::{
@@ -26,7 +26,6 @@ use tokio::{
 };
 
 use tokio_tungstenite::{Connector, connect_async_tls_with_config, tungstenite::Message};
-use url::Url;
 use webpki_roots::TLS_SERVER_ROOTS;
 
 use crate::{
@@ -70,8 +69,7 @@ impl BrokerService {
         }
 
         let websocket_url = {
-            let mut url = Url::parse(args.broker_url.trim())
-                .context("broker.address must be a valid HTTP or HTTPS URL")?;
+            let mut url = args.broker_url.clone();
 
             url.set_path("/api/agent/stream");
             url.set_query(None);
@@ -79,7 +77,7 @@ impl BrokerService {
             url.set_scheme(match url.scheme() {
                 "http" => "ws",
                 "https" => "wss",
-                value => bail!("broker.address must use http or https, not {value}"),
+                value => bail!("broker URL must use http or https, not {value}"),
             })
             .map_err(|_| anyhow!("failed to derive WebSocket scheme"))?;
 

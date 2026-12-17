@@ -36,7 +36,7 @@ impl WorkerProcess {
         command.option("name", &config.name);
         command.option("log-output", "eventlog");
         command.option("log-filter", "info");
-        command.option("broker-url", &config.broker.url);
+        command.option("broker-url", config.broker.url.as_str());
 
         if let Some(certificate) = &config.broker.ca_certificate {
             command.option("broker-ca-certificate", certificate.display());
