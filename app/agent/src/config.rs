@@ -259,7 +259,9 @@ impl Default for Streaming {
 pub struct Config {
     /// Worker executable launched inside each interactive user Session.
     ///
-    /// Relative paths are resolved from the directory containing `agent.toml`.
+    /// When omitted, the worker is resolved beside `agent-service.exe`.
+    /// An explicitly configured relative path is resolved from the directory
+    /// containing `agent.toml`.
     #[serde(default = "Config::default_agent_worker_executable")]
     pub agent_worker_executable: PathBuf,
     /// Name shown to consoles.
@@ -390,7 +392,14 @@ impl Config {
     }
 
     fn default_agent_worker_executable() -> PathBuf {
-        PathBuf::from("agent-worker.exe")
+        std::env::current_exe()
+            .ok()
+            .and_then(|executable| {
+                executable
+                    .parent()
+                    .map(|directory| directory.join("agent-worker.exe"))
+            })
+            .unwrap_or_else(|| PathBuf::from("agent-worker.exe"))
     }
 
     fn resolve_paths(&mut self, base: &Path) {

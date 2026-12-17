@@ -39,26 +39,26 @@ Read this page before changing Agent service startup, Session supervision, worke
 | Worker media Sessions              | `app/agent/src/worker/session.rs`                   |
 | Preview monitor                    | `app/agent/src/worker/monitor.rs`                   |
 | Configuration                      | `app/agent/src/config.rs`, `app/agent/agent.toml`   |
+| WiX installer definition           | `app/agent/msi/Product.wxs`                         |
+| MSI build orchestration            | `scripts/agent-installer.js`                        |
 
 ## Design
 
 ### Configuration
 
-The service receives the configuration path from its Windows service command line:
+The installer registers the service with machine-wide configuration stored in `ProgramData`:
 
 ```text
-agent-service.exe --config C:\NictusAgent\agent.toml
+agent-service.exe --config C:\ProgramData\Nictus\Agent\agent.toml
 ```
 
 This is a service launch argument stored in the service `ImagePath` (`binPath` in `sc.exe`), not a per-start argument passed through `StartServiceW`.
 
 The service loads and validates the file once at startup. It retains the parsed configuration and passes the selected runtime values to each worker through explicit command-line options. The worker does not resolve or reload the file.
 
-Relative paths in the file are resolved from the configuration file's directory. `agent-worker-executable` defaults to `agent-worker.exe` beside `agent.toml`.
+Relative paths in the file are resolved from the configuration file's directory. When `agent-worker-executable` is omitted, it defaults to `agent-worker.exe` beside `agent-service.exe`.
 
 ```toml
-agent-worker-executable = "agent-worker.exe"
-
 name = "Nictus Agent"
 
 [broker]
@@ -98,6 +98,45 @@ codecs = [
 ```
 
 There is currently no service-to-worker IPC. The service only supplies startup arguments and observes process termination. This is sufficient for one-way startup configuration and process supervision. Typed IPC becomes useful only if a future feature requires bidirectional runtime control, dynamic configuration updates, or secure-desktop coordination.
+
+### Single-file MSI
+
+`node build.js build` requires WiX Toolset v5 and produces one Agent MSI:
+
+```text
+dist/agent/nictus-agent-setup.msi
+```
+
+WiX embeds the CAB payload inside the MSI. It contains `agent-service.exe`, `agent-worker.exe`, runtime DLLs, and the default `agent.toml`.
+
+The installed layout separates runtime files from machine-wide configuration:
+
+```text
+C:\Program Files\Nictus\Agent\
+    agent-service.exe
+    agent-worker.exe
+    runtime DLLs
+
+C:\ProgramData\Nictus\Agent\
+    agent.toml
+    certs\...
+```
+
+Installation:
+
+```powershell
+msiexec.exe /i .\nictus-agent-setup.msi
+```
+
+The MSI registers `NictusAgentService` through Windows Installer's `ServiceInstall` and `ServiceControl` tables as a LocalSystem automatic service, starts it after installation, and adds the standard Apps & Features uninstall entry. `MajorUpgrade` stops the old service and replaces the runtime. The `agent.toml` component is permanent and marked never-overwrite so upgrades and repairs preserve user changes.
+
+Uninstallation:
+
+```powershell
+msiexec.exe /x .\nictus-agent-setup.msi
+```
+
+Uninstallation can also be started from Windows Apps & Features. It stops and removes the service and removes runtime files. `C:\ProgramData\Nictus\Agent\agent.toml` is preserved by design and must be deleted manually if it is no longer wanted.
 
 ### Session Ownership
 
@@ -168,6 +207,8 @@ Within one worker, `AgentMediaSession::spawn` creates one thread and one current
 - Workers are assigned to the service Job Object.
 - Configuration is loaded from the service `--config` path and resolved from its directory.
 - Runtime worker configuration is passed explicitly on the command line.
+- The MSI embeds its CAB; service and worker do not run from inside the package.
+- Installation preserves an existing `ProgramData` configuration during updates.
 - An unexpected worker exit is restarted after three seconds.
 - An intentional Session stop prevents automatic restart.
 - Stopping the service stops every Session supervisor and worker.
@@ -178,6 +219,7 @@ Within one worker, `AgentMediaSession::spawn` creates one thread and one current
 ```powershell
 cargo build -p nictus-agent --bins
 cargo clippy -p nictus-agent --bins --no-deps -- -D warnings
+node build.js build --debug --skip-console
 ```
 
 Installing the service, verifying LocalSystem token rights, Session transitions, GPU capture, Broker connectivity, and media output require validation on a Windows machine with an interactive desktop.

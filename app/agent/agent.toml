@@ -1,4 +1,3 @@
-agent-worker-executable = "agent-worker.exe"
 name = "Nictus Agent"
 
 [broker]

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
@@ -20,12 +20,11 @@ export class Distribution {
 
     async stage(hasAgent) {
         const agentOutput = path.join(this.paths.distRoot, "agent");
+        const agentSetupName = "nictus-agent-setup.msi";
+        const agentSetup = path.join(agentOutput, agentSetupName);
         const brokerOutput = path.join(this.paths.distRoot, "broker");
         const consoleOutput = path.join(this.paths.distRoot, "console");
         const libraryOutput = path.join(this.paths.distRoot, "lib");
-        const agentConfig = path.join(agentOutput, "agent.toml");
-        const existingAgentConfig =
-            hasAgent && existsSync(agentConfig) ? await readFile(agentConfig) : undefined;
 
         await this.filesystem.removeDirectory(this.paths.distRoot, this.paths.root);
 
@@ -38,23 +37,7 @@ export class Distribution {
 
         const cargoOutput = path.join(this.paths.root, "target", this.cargoProfile);
         if (hasAgent) {
-            // Treat the staged configuration as user-owned after the first
-            // build. Rebuilding should never discard local Agent settings.
-            if (existingAgentConfig === undefined) {
-                await copyFile(
-                    path.join(this.paths.appsDir, "agent", "agent.toml"),
-                    agentConfig,
-                );
-            } else {
-                await writeFile(agentConfig, existingAgentConfig);
-            }
-
-            for (const executable of ["agent-service", "agent-worker"]) {
-                await copyFile(
-                    path.join(cargoOutput, this.filesystem.executableName(executable)),
-                    path.join(agentOutput, this.filesystem.executableName(executable)),
-                );
-            }
+            await copyFile(path.join(cargoOutput, agentSetupName), agentSetup);
         }
 
         await copyFile(
@@ -68,9 +51,6 @@ export class Distribution {
 
         for (const [name, source] of runtimeFiles) {
             await copyFile(source, path.join(libraryOutput, name));
-            if (hasAgent) {
-                await copyFile(source, path.join(agentOutput, name));
-            }
         }
 
         await cp(path.join(this.paths.consoleDir, "dist"), consoleOutput, {
@@ -93,7 +73,7 @@ export class Distribution {
             profile: this.profile,
             platform: process.platform,
             architecture: process.arch,
-            agent: hasAgent ? this.paths.relative(agentOutput) : undefined,
+            agent: hasAgent ? this.paths.relative(agentSetup) : undefined,
             broker: this.paths.relative(brokerOutput),
             console: this.paths.relative(consoleOutput),
             libraries: this.paths.relative(libraryOutput),
@@ -109,8 +89,8 @@ export class Distribution {
 
     async collectRuntimeFiles(directories) {
         // Format, filter, device, shader, and CRT libraries are linked into the
-        // host. Only DLLs needed beside the agent or in the shared library
-        // namespace are staged.
+        // host. Only DLLs needed by the embedded Agent payload or shared
+        // library namespace are collected.
         const wanted = /^(rtc|av(?:codec|util)|sw(?:resample|scale)).*\.dll$/i;
         const result = new Map();
 

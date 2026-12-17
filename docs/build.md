@@ -211,15 +211,22 @@ The complete distribution is written to `dist/`:
 ```text
 dist/
   agent/
+    nictus-agent-setup.msi
   broker/
   console/
   lib/
   manifest.json
 ```
 
-An existing `dist/agent/agent.toml` is preserved across builds. Delete it
-manually when the staged Agent configuration should be regenerated from
-`apps/agent/agent.toml`.
+The Agent directory contains one MSI built with WiX Toolset v5. Its embedded
+CAB includes the service, worker, and runtime DLLs. The default configuration
+comes from `app/agent/agent.toml`.
+
+The build locates `wix.exe` on `PATH`, under `C:\Program Files\WiX Toolset v5.0\bin`,
+or through `WIX_EXE`.
+
+Installed configuration lives in `C:\ProgramData\Nictus\Agent\agent.toml` and
+is marked permanent and never-overwrite so upgrades preserve user changes.
 
 ## Common build options
 
@@ -293,6 +300,7 @@ $env:USBIP_EXE = "C:\Program Files\USBip\usbip.exe"
 Confirm usbip-win2 and its UDE driver are installed, reboot after driver
 installation, and run the agent with the privileges required by `usbip.exe`.
 
-### Staging fails because a file under `dist/agent` is in use
+### Staging fails because `dist/agent/nictus-agent-setup.msi` is in use
 
-Stop any running `agent.exe` copied into `dist/agent`, then rerun the build.
+Close any process reading the MSI, then rerun the build. Running Agent services
+use the installed files under `Program Files`, not the MSI in `dist`.

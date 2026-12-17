@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+    <Package
+        Name="Nictus Agent"
+        Manufacturer="Nictus"
+        Version="$(var.ProductVersion)"
+        UpgradeCode="C9136E56-CA5E-40B5-B675-94C99C7B2102"
+        Scope="perMachine"
+        InstallerVersion="500"
+        Compressed="yes">
+
+        <MajorUpgrade
+            AllowSameVersionUpgrades="yes"
+            DowngradeErrorMessage="A newer version of Nictus Agent is already installed." />
+        <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+        <StandardDirectory Id="ProgramFiles64Folder">
+            <Directory Id="NICTUSDIR" Name="Nictus">
+                <Directory Id="INSTALLFOLDER" Name="Agent" />
+            </Directory>
+        </StandardDirectory>
+        <StandardDirectory Id="CommonAppDataFolder">
+            <Directory Id="NICTUSCONFIGDIR" Name="Nictus">
+                <Directory Id="CONFIGFOLDER" Name="Agent" />
+            </Directory>
+        </StandardDirectory>
+
+        <Property Id="ARPNOMODIFY" Value="1" />
+        <Property Id="ARPNOREPAIR" Value="1" />
+
+        <DirectoryRef Id="INSTALLFOLDER">
+            <Component
+                Id="AgentServiceComponent"
+                Guid="ED9A3102-6F82-42D4-9ECC-7CD0071C2A4E"
+                Bitness="always64">
+                <File
+                    Id="AgentServiceExecutable"
+                    Source="$(var.AgentServiceExe)"
+                    KeyPath="yes" />
+                <ServiceInstall
+                    Id="NictusAgentServiceInstall"
+                    Name="NictusAgentService"
+                    DisplayName="Nictus Agent Service"
+                    Description="Supervises Nictus streaming workers in interactive user Sessions"
+                    Type="ownProcess"
+                    Start="auto"
+                    ErrorControl="normal"
+                    Account="LocalSystem"
+                    Arguments="--config &quot;[CONFIGFOLDER]agent.toml&quot;" />
+                <ServiceControl
+                    Id="NictusAgentServiceControl"
+                    Name="NictusAgentService"
+                    Start="install"
+                    Stop="both"
+                    Remove="uninstall"
+                    Wait="yes" />
+            </Component>
+        </DirectoryRef>
+
+        <DirectoryRef Id="CONFIGFOLDER">
+            <Component
+                Id="AgentConfigComponent"
+                Guid="488BC227-E3EA-4D3F-BB69-8CFDAA1167CF"
+                Bitness="always64"
+                Permanent="yes"
+                NeverOverwrite="yes">
+                <File
+                    Id="AgentConfigFile"
+                    Source="$(var.ConfigSource)"
+                    KeyPath="yes" />
+            </Component>
+        </DirectoryRef>
+
+        <Feature
+            Id="ProductFeature"
+            Title="Nictus Agent"
+            Level="1">
+            <ComponentGroupRef Id="AgentRuntimeComponents" />
+            <ComponentRef Id="AgentServiceComponent" />
+            <ComponentRef Id="AgentConfigComponent" />
+        </Feature>
+    </Package>
+</Wix>

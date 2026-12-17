@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { AgentInstaller } from "./scripts/agent-installer.js";
 import { BuildPaths } from "./scripts/build-paths.js";
 import { parseCommandLine } from "./scripts/cli.js";
 import { Distribution } from "./scripts/distribution/index.js";
@@ -28,6 +29,13 @@ class BuildApplication {
             this.toolchain,
             this.filesystem,
             this.profile,
+            this.cargoProfile,
+        );
+        this.agentInstaller = new AgentInstaller(
+            this.paths,
+            this.toolchain,
+            this.filesystem,
+            this.distribution,
             this.cargoProfile,
         );
     }
@@ -94,6 +102,12 @@ class BuildApplication {
             await this.toolchain.phase("Rust media and control services", () =>
                 this.buildRust(buildHost),
             );
+
+            if (buildHost) {
+                await this.toolchain.phase("Single-file Agent installer", () =>
+                    this.agentInstaller.build(),
+                );
+            }
         }
 
         await this.toolchain.phase("Stage distribution", () => this.distribution.stage(buildHost));
