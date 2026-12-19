@@ -31,13 +31,13 @@ fn map_error(error: VideoDecoderError) -> ICodecError {
     }
 }
 
-pub(crate) struct NictusVideoDecoderFactory {
+pub struct NictusVideoDecoderFactory {
     graphics: Arc<Graphics>,
     backends: Vec<(VideoCodecId, VideoDecoderBackend)>,
 }
 
 impl NictusVideoDecoderFactory {
-    pub(crate) fn new(
+    pub fn new(
         graphics: Arc<Graphics>,
         codecs: impl IntoIterator<Item = VideoCodecId>,
         allow_software: bool,
@@ -71,7 +71,7 @@ impl NictusVideoDecoderFactory {
         Self { graphics, backends }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.backends.is_empty()
     }
 }

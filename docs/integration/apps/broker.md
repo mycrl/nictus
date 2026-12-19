@@ -1,105 +1,86 @@
 # Broker
 
-> The Broker serves the Console application, terminates optional TLS, coordinates Agent discovery, and bridges control-plane signaling without carrying media.
+> The Broker terminates optional TLS, serves the tonic gRPC gateway, coordinates discovery, and bridges control-plane signaling without carrying media.
 
 ## Read This When
 
-Read this page before changing Broker startup arguments, HTTP/WebSocket routes, TLS, ICE servers, Agent timeouts, session validation, or preview storage.
+Read this page before changing Broker startup arguments, gRPC endpoints, TLS,
+ICE servers, Agent timeouts, session validation, or preview storage.
 
 ## Responsibilities
 
-- Serve Console static files and application routes.
-- Expose Console and Agent WebSocket endpoints.
+- Serve the Agent and Console tonic gRPC services.
 - Maintain in-memory Agent, session, preview, and Console event state.
 - Validate Agent capabilities and session requests.
-- Bridge Gateway signaling between Console and Agent.
+- Route signaling between each Console session stream and an Agent relay.
 - Remove disconnected or timed-out Agents.
-- Optionally terminate HTTPS/WSS.
+- Optionally terminate TLS for HTTPS gRPC endpoints.
 
 ## Source Map
 
-| Item                         | Path                           |
-| ---------------------------- | ------------------------------ |
-| Process and HTTP server      | `app/broker/src/main.rs`      |
-| Agent/session registry       | `app/broker/src/service.rs`   |
-| WebSocket connection manager | `app/broker/src/transport.rs` |
-| Axum-to-Gateway transport    | `app/broker/src/socket.rs`    |
-| Gateway services             | `gateway/src/broker.rs`       |
-| Container image definition   | `app/broker/Dockerfile`       |
+| Item                       | Path                          |
+| -------------------------- | ----------------------------- |
+| Process and TLS loading    | `app/broker/src/main.rs`      |
+| Agent/session registry     | `app/broker/src/service.rs`   |
+| Tonic server and services  | `gateway/src/broker.rs`       |
+| Container image definition | `app/broker/Dockerfile`       |
 
 ## Design
 
 ### Configuration
 
-The Broker is configured from command-line arguments:
-
-| Argument          | Default          | Purpose                                     |
-| ----------------- | ---------------- | ------------------------------------------- |
-| `--bind`          | `127.0.0.1:8080` | HTTP/HTTPS listen address                   |
-| `--console-dir`   | Required         | Built Console directory                     |
-| `--ice-servers`   | `[]`             | JSON array shared by both peers             |
-| `--tls-cert`      | None             | PEM certificate chain; requires `--tls-key` |
-| `--tls-key`       | None             | PEM private key; requires `--tls-cert`      |
-| `--log-filter`    | `broker=info`    | Tracing filter                              |
-| `--agent-timeout` | `35`             | Seconds before an inactive Agent is removed |
+| Argument          | Default          | Purpose                                      |
+| ----------------- | ---------------- | -------------------------------------------- |
+| `--bind`          | `127.0.0.1:8080` | gRPC listen address                          |
+| `--ice-servers`   | `[]`             | JSON array shared by both peers              |
+| `--tls-cert`      | None             | PEM certificate chain; requires `--tls-key`  |
+| `--tls-key`       | None             | PEM private key; requires `--tls-cert`       |
+| `--log-filter`    | `broker=info`    | Tracing filter                               |
+| `--agent-timeout` | `35`             | Seconds before an inactive Agent is removed  |
 
 ### Basic Startup
 
 ```powershell
-broker --console-dir ./dist/broker/console
+broker
 ```
+
+Agent endpoints then use `--broker-url http://127.0.0.1:8080` or the configured
+host and port. Console uses the same URL scheme with its `--broker-url` option.
 
 ### Container Image
 
-The normal distribution build copies `app/broker/Dockerfile` into
-`dist/broker` during staging and then runs `docker build` from that directory:
+The normal distribution build copies `app/broker/Dockerfile` into `dist/broker`
+during staging. It does not run Docker. Build the image manually from the
+staged directory:
 
 ```powershell
-yarn build
-```
-
-The Docker build context remains the repository root because the image compiles
-the Linux Broker in its `rust` builder stage. To stage the distribution without
-building an image, or to run the same build manually:
-
-```powershell
-node build.js build --skip-docker
 Set-Location dist/broker
 docker build --file "$PWD/Dockerfile" --tag nictus-broker:latest ../..
 ```
 
-Mount the compiled Console directory and run without TLS:
+Run without TLS:
 
 ```bash
-docker run --rm --publish 8080:8080 \
-  --volume "$PWD/dist/broker/console:/app/console:ro" \
-  nictus-broker
+docker run --rm --publish 8080:8080 nictus-broker
 ```
 
-Mount certificates read-only and append the normal TLS arguments:
+Mount certificates read-only and append the TLS arguments:
 
 ```bash
 docker run --rm --publish 8443:8443 \
-  --volume "$PWD/dist/broker/console:/app/console:ro" \
   --volume "$PWD/certs:/certs:ro" \
   nictus-broker \
   --bind 0.0.0.0:8443 \
-  --console-dir /app/console \
   --tls-cert /certs/broker.pem \
   --tls-key /certs/broker-key.pem
 ```
-
-ICE servers are passed with the same `--ice-servers` JSON argument used by the
-native executable.
 
 ### ICE Server Configuration
 
 `--ice-servers` accepts a JSON array using the Gateway `RTCIceServer` fields:
 
 ```powershell
-broker `
-  --console-dir ./dist/broker/console `
-  --ice-servers '[{"urls":["stun:stun.example.com:3478"]}]'
+broker --ice-servers '[{"urls":["stun:stun.example.com:3478"]}]'
 ```
 
 For TURN:
@@ -119,45 +100,40 @@ configuration for both Console and Agent.
 
 ### TLS
 
-HTTPS and WSS are enabled when both certificate and key are supplied:
+TLS is enabled when both certificate and key are supplied:
 
 ```powershell
 broker `
-  --console-dir ./dist/broker/console `
   --tls-cert ./certs/broker.pem `
   --tls-key ./certs/broker-key.pem
 ```
 
-The certificate must cover the host name used by both the browser and Agent.
-Browser trust and Agent CA trust are separate concerns: the Browser trusts the
-certificate chain, while the Agent trusts public roots or its configured
-`broker.ca-certificate`.
+The certificate must cover the host name used by both Console and Agent. TLS is
+configured on the tonic server; clients configure trust through tonic's
+`ClientTlsConfig`. Agent and Console add an optional private CA certificate to
+the web PKI roots.
 
-### Distributing Certificates
+### Tonic Services
 
-The build does not generate development certificates. Provide the certificate
-chain and private key separately when starting the Broker, and configure the
-Agent with the private CA certificate when the chain is not signed by a public
-root. The Browser must also trust the chain before it stops showing a
-certificate warning.
+| gRPC service                  | Purpose                                                  |
+| ----------------------------- | -------------------------------------------------------- |
+| `nictus.gateway.AgentControl` | Register, heartbeat, and snapshot upload                 |
+| `nictus.gateway.ConsoleControl` | Discovery, previews, event stream, and Console sessions |
+| `nictus.gateway.AgentSession` | Long-lived per-Agent session relay                       |
 
-### HTTP and WebSocket Routes
-
-| Route                   | Purpose                          |
-| ----------------------- | -------------------------------- |
-| `GET /`                 | Console entry                    |
-| `GET /stream/{session}` | Console stream application route |
-| `/assets/*`             | Built Console assets             |
-| `/api/console/stream`   | Console Gateway WebSocket        |
-| `/api/agent/stream`     | Agent Gateway WebSocket          |
+There are no HTTP or WebSocket route paths. HTTP/2 multiplexing replaces the
+previous yamux stream layer.
 
 ## Implementation
 
 ### Server Composition
 
-The Broker builds one Axum router and nests the Gateway API under `/api`.
-Without TLS it uses `axum::serve`; with TLS it uses `axum_server` and graceful
-shutdown.
+`GatewayBroker::new` receives the in-memory application `Service`. Its `serve`
+method creates one tonic `Server`, optionally applies `ServerTlsConfig`,
+registers the generated Agent and Console services, and runs maintenance on a
+five-second interval.
+
+Shutdown is driven by tonic's `serve_with_shutdown` using Ctrl+C.
 
 ### Registry
 
@@ -168,7 +144,8 @@ shutdown.
 - Sessions by assigned UUID.
 - Cached JPEG previews and revisions.
 
-Agent liveness is updated by heartbeats and snapshot uploads. A five-second
+An Agent becomes discoverable only after its tonic `AgentSession.Serve` stream
+attaches an `AgentLink`. Heartbeats and snapshot uploads update liveness. The
 maintenance loop removes Agents whose `last_seen` exceeds `--agent-timeout`.
 
 ### Session Validation
@@ -176,44 +153,47 @@ maintenance loop removes Agents whose `last_seen` exceeds `--agent-timeout`.
 The Broker rejects a session when:
 
 - FPS, bitrate, width, or height is zero.
-- The Agent is unknown or has no attached transport.
+- The Agent is unknown or has no attached relay.
 - The Agent already has an active session.
 - Codec, resolution, or FPS is outside advertised capabilities.
 
-Valid sessions receive the Broker ICE list and are bridged to the Agent Gateway
-stream.
+Valid sessions receive the Broker ICE list and are routed through the Agent's
+relay using a session ID.
 
 ### Media Boundary
 
 Video and audio do not pass through the Broker. Only discovery, previews, SDP,
-ICE, and control-plane events use HTTP/WebSocket.
+ICE, and control-plane events use gRPC.
 
 ## Collaborators
 
-| Collaborator | Interaction                                                |
-| ------------ | ---------------------------------------------------------- |
-| Agent        | Registration, heartbeat, preview upload, session signaling |
-| Console      | Asset delivery, discovery events, session signaling        |
-| Gateway      | Protorpc services, yamux streams, public protocol types    |
+| Collaborator  | Interaction                                                |
+| ------------- | ---------------------------------------------------------- |
+| Agent         | Registration, heartbeat, previews, and session relay       |
+| Console       | Discovery events and session signaling over tonic          |
+| Gateway       | Tonic services, generated protobuf types, and routing      |
+| `nictus-core` | Used indirectly by applications; Broker does not depend on it |
 
 ## Invariants and Failure Handling
 
 - TLS certificate and key must be supplied together.
+- The Broker serves gRPC control-plane services only; no static web application
+  is hosted.
 - The reference Broker allows one active session per Agent.
 - Session requests cannot bypass advertised capabilities.
-- Agent disconnect or timeout removes associated sessions.
+- Agent relay disconnection removes associated sessions.
 - Preview snapshots are cached in memory and revisioned.
 - Media remains peer-to-peer.
 
 ## Change Checklist
 
 ```powershell
+cargo check -p nictus-broker -p nictus-gateway
 cargo clippy -p nictus-broker -p nictus-gateway --all-targets -- -D warnings
-yarn build:console
 ```
 
-Certificate trust, WebSocket connectivity, and multi-process runtime behavior
-require validation by the user.
+Certificate trust, gRPC connectivity, and multi-process runtime behavior require
+validation by the user.
 
 ## Related Documents
 

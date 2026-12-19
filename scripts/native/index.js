@@ -13,14 +13,14 @@ export class NativeDependencies {
         this.webRtc = new WebRtcDependency(paths, toolchain);
     }
 
-    async setupNative() {
+    async setup() {
         await this.webRtc.setup();
         await this.ffmpeg.setup();
         await this.rtxVideo.setup();
     }
 
-    async assertPrepared() {
-        if (!this.webRtc.isPrepared()) {
+    async verify() {
+        if (!(await this.webRtc.isPrepared())) {
             throw new Error("WebRTC is not prepared; run `node build.js setup`");
         }
 

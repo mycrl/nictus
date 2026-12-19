@@ -1,24 +1,21 @@
-//! Transport-neutral gateway protocol used by Nictus agents, the broker, and
-//! consoles.
+//! Tonic gRPC gateway protocol used by Nictus agents, the broker, and consoles.
 //!
-//! Applications own the physical connection and implement the gateway byte
-//! [`Transport`]. Gateway owns yamux multiplexing and adapts it to protorpc
-//! internally.
+//! Gateway owns the tonic client and server adaptation. HTTP/2 multiplexing
+//! carries control RPCs and long-lived signaling streams directly; there is no
+//! application-supplied byte transport or custom stream multiplexer.
 //!
 //! Protocol buffer types are private implementation details. Public APIs use
 //! the Rust types in this module.
 
-mod ffi;
+mod connection;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod agent;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod broker;
 
-pub mod transport;
+pub mod console;
 
-pub use transport::{AgentTransport, GatewayConnection, Transport};
+pub use connection::GatewayConnection;
 
 mod proto {
     #![allow(
@@ -33,18 +30,13 @@ mod proto {
     include!(concat!(env!("OUT_DIR"), "/nictus.gateway.rs"));
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::pin::Pin;
 
 use std::str::FromStr;
 
-#[cfg(target_arch = "wasm32")]
-pub use ffi::console::Gateway;
-
-#[cfg(not(target_arch = "wasm32"))]
 use futures_util::Stream;
 
-pub use protorpc::async_trait;
+pub use tonic::async_trait;
 
 use serde::{Deserialize, Serialize};
 
@@ -584,7 +576,7 @@ pub struct SessionParams {
     pub settings: VideoSettings,
 }
 
-pub(crate) enum ConsoleSessionMessage {
+pub enum ConsoleSessionMessage {
     Open(SessionParams),
     Signal(Signal),
 }
@@ -624,12 +616,6 @@ impl TryFrom<proto::ConsoleSessionMessage> for ConsoleSessionMessage {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) enum AgentSessionMessage {
-    Open(Session),
-    Signal(Signal),
-}
-
 impl From<SessionParams> for proto::SessionParams {
     fn from(params: SessionParams) -> Self {
         Self {
@@ -654,47 +640,19 @@ impl TryFrom<proto::SessionParams> for SessionParams {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-impl From<AgentSessionMessage> for proto::AgentSessionMessage {
-    fn from(message: AgentSessionMessage) -> Self {
-        let message = match message {
-            AgentSessionMessage::Open(session) => {
-                proto::agent_session_message::Message::Open(session.into())
-            }
-            AgentSessionMessage::Signal(signal) => {
-                proto::agent_session_message::Message::Signal(signal.into())
-            }
-        };
-
-        Self {
-            message: Some(message),
-        }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl TryFrom<proto::AgentSessionMessage> for AgentSessionMessage {
-    type Error = String;
-
-    fn try_from(message: proto::AgentSessionMessage) -> Result<Self, Self::Error> {
-        match message
-            .message
-            .ok_or_else(|| "agent session payload is missing".to_owned())?
-        {
-            proto::agent_session_message::Message::Open(session) => {
-                Ok(Self::Open(session.try_into()?))
-            }
-            proto::agent_session_message::Message::Signal(signal) => {
-                Ok(Self::Signal(signal.try_into()?))
-            }
-        }
-    }
-}
-
-pub(crate) enum SessionBrokerMessage {
+pub enum SessionBrokerMessage {
     #[allow(dead_code)]
     Opened(Session),
     Signal(Signal),
+}
+
+impl From<SessionBrokerMessage> for proto::SessionBrokerMessage {
+    fn from(message: SessionBrokerMessage) -> Self {
+        match message {
+            SessionBrokerMessage::Opened(session) => session.into(),
+            SessionBrokerMessage::Signal(signal) => signal.into(),
+        }
+    }
 }
 
 impl TryFrom<proto::SessionBrokerMessage> for SessionBrokerMessage {
@@ -864,15 +822,12 @@ impl std::error::Error for GatewayFault {}
 /// Boxed signals written into a session.
 ///
 /// Closing this stream closes the associated session.
-#[cfg(not(target_arch = "wasm32"))]
 pub type SignalInput = Pin<Box<dyn Stream<Item = Signal> + Send + 'static>>;
 
 /// Boxed signals read from a session.
-#[cfg(not(target_arch = "wasm32"))]
 pub type SignalOutput = Pin<Box<dyn Stream<Item = Result<Signal, GatewayFault>> + Send + 'static>>;
 
 /// Output future returned by an agent [`SessionHandler`].
-#[cfg(not(target_arch = "wasm32"))]
 pub type SessionFuture =
     Pin<Box<dyn std::future::Future<Output = Result<SignalOutput, GatewayFault>> + Send + 'static>>;
 
@@ -893,7 +848,6 @@ pub type SessionFuture =
 ///     }
 /// }
 /// ```
-#[cfg(not(target_arch = "wasm32"))]
 pub trait SessionHandler: Send + Sync + 'static {
     /// Starts one session and returns its output signal stream.
     fn on_session(&self, session: Session, input: SignalInput) -> SessionFuture;

@@ -69,7 +69,7 @@ const REPORT_DESCRIPTOR: &[u8] = &[
 
 type SharedHidHandler = Arc<Mutex<Box<dyn UsbInterfaceHandler + Send>>>;
 
-pub(super) struct UsbIp {
+pub struct UsbIp {
     handler: SharedHidHandler,
     executable: PathBuf,
     attached_port: Option<u16>,
@@ -88,7 +88,7 @@ impl fmt::Debug for UsbIp {
 }
 
 impl UsbIp {
-    pub(super) fn start() -> Result<Self> {
+    pub fn start() -> Result<Self> {
         let executable = env::var_os("USBIP_EXE")
             .map(PathBuf::from)
             .filter(|path| path.is_file())
@@ -177,7 +177,7 @@ impl UsbIp {
         Ok(input)
     }
 
-    pub(super) fn send(&mut self, message: &InputMessage) -> Result<()> {
+    pub fn send(&mut self, message: &InputMessage) -> Result<()> {
         self.handler
             .lock()
             .map_err(|error| InputError::UsbIp(error.to_string()))?

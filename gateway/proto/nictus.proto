@@ -95,7 +95,8 @@ message Snapshot {
 }
 
 message SnapshotUpload {
-    bytes jpeg = 1;
+    string agent = 1;
+    bytes jpeg = 2;
 }
 
 message SnapshotAck {
@@ -142,10 +143,32 @@ message ConsoleSessionMessage {
     }
 }
 
-message AgentSessionMessage {
+message AgentRelayHello {
+    string agent = 1;
+}
+
+message SessionSignal {
+    string session = 1;
+    Signal signal = 2;
+}
+
+message SessionClose {
+    string session = 1;
+}
+
+message AgentSessionRequest {
+    oneof message {
+        AgentRelayHello hello = 1;
+        SessionSignal signal = 2;
+        SessionClose close = 3;
+    }
+}
+
+message BrokerSessionMessage {
     oneof message {
         Session open = 1;
-        Signal signal = 2;
+        SessionSignal signal = 2;
+        SessionClose close = 3;
     }
 }
 
@@ -171,5 +194,5 @@ service ConsoleControl {
 }
 
 service AgentSession {
-    rpc Open(stream AgentSessionMessage) returns (stream SessionBrokerMessage);
+    rpc Serve(stream AgentSessionRequest) returns (stream BrokerSessionMessage);
 }

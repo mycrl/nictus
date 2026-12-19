@@ -104,25 +104,20 @@ struct FrameTimestamp {
 }
 
 /// Associates codec timestamps with the original RTP and capture timestamps.
-pub(crate) struct FrameTimestampTracker {
+pub struct FrameTimestampTracker {
     pending: HashMap<i64, FrameTimestamp>,
     last: Option<FrameTimestamp>,
 }
 
 impl FrameTimestampTracker {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             pending: HashMap::new(),
             last: None,
         }
     }
 
-    pub(crate) fn insert(
-        &mut self,
-        codec_timestamp: i64,
-        rtp_timestamp: u32,
-        capture_timestamp_us: i64,
-    ) {
+    pub fn insert(&mut self, codec_timestamp: i64, rtp_timestamp: u32, capture_timestamp_us: i64) {
         let timestamp = FrameTimestamp {
             rtp_timestamp,
             capture_timestamp_us,
@@ -131,7 +126,7 @@ impl FrameTimestampTracker {
         self.last = Some(timestamp);
     }
 
-    pub(crate) fn resolve(&mut self, codec_timestamp: i64) -> (u32, i64) {
+    pub fn resolve(&mut self, codec_timestamp: i64) -> (u32, i64) {
         let timestamp = self
             .pending
             .remove(&codec_timestamp)
@@ -144,7 +139,7 @@ impl FrameTimestampTracker {
         (timestamp.rtp_timestamp, timestamp.capture_timestamp_us)
     }
 
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.pending.clear();
         self.last = None;
     }
@@ -580,7 +575,7 @@ pub struct PacketRef<'a> {
 }
 
 impl<'a> PacketRef<'a> {
-    pub(crate) fn from_raw(ptr: *mut AVPacket) -> Self {
+    pub fn from_raw(ptr: *mut AVPacket) -> Self {
         assert!(!ptr.is_null());
 
         Self {

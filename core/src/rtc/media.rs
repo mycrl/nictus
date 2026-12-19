@@ -19,7 +19,7 @@ pub enum MediaConversionError {
     InvalidVideoFrame,
 }
 
-pub(crate) fn decoded_frame_to_raw(
+pub fn decoded_frame_to_raw(
     frame: DecodedVideoFrame,
 ) -> Result<crate::cxx::streamer::IVideoFrame, MediaConversionError> {
     match frame.payload.clone() {
@@ -110,7 +110,7 @@ pub(crate) fn decoded_frame_to_raw(
     }
 }
 
-pub(crate) fn decoded_frame_from_raw(
+pub fn decoded_frame_from_raw(
     raw: &mut crate::cxx::streamer::IVideoFrame,
 ) -> Result<DecodedVideoFrame, MediaConversionError> {
     if raw.width == 0 || raw.height == 0 || raw.timestamp < 0 {
@@ -166,22 +166,20 @@ impl fmt::Display for MediaConversionError {
 impl std::error::Error for MediaConversionError {}
 
 /// Owns the C frame wrapper while WebRTC consumes it.
-pub(crate) struct RawVideoFrame {
-    pub(crate) raw: crate::cxx::streamer::IVideoFrame,
+pub struct RawVideoFrame {
+    pub raw: crate::cxx::streamer::IVideoFrame,
     owner: *mut c_void,
     release: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
 impl RawVideoFrame {
-    pub(crate) fn disarm(&mut self) {
+    pub fn disarm(&mut self) {
         self.owner = ptr::null_mut();
     }
 }
 
 /// Converts one codec frame into a borrowed C frame.
-pub(crate) fn video_frame_to_raw(
-    frame: &VideoFrame,
-) -> Result<RawVideoFrame, MediaConversionError> {
+pub fn video_frame_to_raw(frame: &VideoFrame) -> Result<RawVideoFrame, MediaConversionError> {
     if frame.width == 0 || frame.height == 0 || frame.timestamp_us > i64::MAX as u64 {
         return Err(MediaConversionError::InvalidVideoFrame);
     }
@@ -272,7 +270,7 @@ pub(crate) fn video_frame_to_raw(
 }
 
 /// Converts one borrowed C frame into an owned codec frame.
-pub(crate) fn video_frame_from_raw(
+pub fn video_frame_from_raw(
     raw: &mut crate::cxx::streamer::IVideoFrame,
     ty: VideoFrameType,
 ) -> Result<VideoFrame, MediaConversionError> {
@@ -442,7 +440,7 @@ impl From<&AudioFrame> for crate::cxx::streamer::IAudioFrame {
     }
 }
 
-pub(crate) trait MediaFrame: Send + Sync + 'static {
+pub trait MediaFrame: Send + Sync + 'static {
     type Raw;
 
     unsafe fn from_raw(raw: *mut Self::Raw) -> Option<Self>

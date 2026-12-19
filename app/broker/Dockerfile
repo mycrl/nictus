@@ -18,8 +18,7 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 nictus \
-    && useradd --system --uid 10001 --gid nictus --no-create-home nictus \
-    && mkdir --parents /app/console
+    && useradd --system --uid 10001 --gid nictus --no-create-home nictus
 
 WORKDIR /app
 
@@ -31,4 +30,4 @@ EXPOSE 80
 STOPSIGNAL SIGINT
 
 ENTRYPOINT ["broker"]
-CMD ["--bind", "0.0.0.0:80", "--console-dir", "/app/console"]
+CMD ["--bind", "0.0.0.0:80"]

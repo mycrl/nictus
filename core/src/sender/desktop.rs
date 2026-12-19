@@ -194,7 +194,7 @@ impl DesktopSender {
         self.media.on_signal(signal).await.map_err(Into::into)
     }
 
-    pub(crate) fn attach(
+    pub fn attach(
         media: SenderSession,
         desktop: DesktopSenderConfig,
         graphics: Arc<Graphics>,
@@ -518,7 +518,7 @@ fn start_screen_capture(
     Ok(capture)
 }
 
-pub(crate) fn select_hardware_encoder(
+pub fn select_hardware_encoder(
     config: &mut SenderSessionConfig,
     codec: VideoCodecId,
     graphics: &Arc<Graphics>,

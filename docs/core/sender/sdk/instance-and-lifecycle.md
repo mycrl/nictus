@@ -10,7 +10,7 @@ Read this page before changing SDK startup, adapter selection, GPU ownership, mu
 
 | Type or function   | Responsibility                                           |
 | ------------------ | -------------------------------------------------------- |
-| `Runtime`          | Initialize WinRT/librtc once and release them on final drop |
+| `Runtime`          | Initialize librtc once and release it on final drop         |
 | `RuntimeError`     | Report duplicate, closed, or initialization failures        |
 | `AdapterSelection` | Choose how D3D11 device placement is decided                |
 | `Nictus`           | Own the shared `Arc<Graphics>` and create sender/receiver sessions |
@@ -20,7 +20,6 @@ Read this page before changing SDK startup, adapter selection, GPU ownership, mu
 | Item                                | Path                              |
 | ----------------------------------- | --------------------------------- |
 | Public lifecycle                    | `core/src/lib.rs`          |
-| WinRT runtime setup                 | `core/src/sender/capture/mod.rs`  |
 | librtc initialization and ABI check | `core/src/rtc/mod.rs` |
 | Adapter selection                   | `core/src/graphics/adapter.rs` |
 | Encoder catalog                     | `core/src/codec/catalog.rs` |
@@ -33,10 +32,11 @@ Read this page before changing SDK startup, adapter selection, GPU ownership, mu
 `Runtime` uses a three-state process-wide `AtomicU8` (`uninitialized`, `active`, `closed`):
 
 1. `Runtime::new()` transitions `uninitialized -> active`.
-2. It retains one process-wide WinRT MTA initialization.
-3. It validates the librtc ABI and initializes librtc.
-4. It installs FFmpeg and WebRTC log handlers.
-5. Dropping the final runtime owner transitions `active -> closed`, removes log hooks, and shuts librtc down.
+2. It validates the librtc ABI and initializes librtc.
+3. It installs FFmpeg and WebRTC log handlers.
+4. Dropping the final runtime owner transitions `active -> closed`, removes log hooks, and shuts librtc down.
+
+WinRT is initialized per live WGC capture thread rather than by `Runtime::new()`. This keeps the caller's COM apartment unchanged and allows UI event loops to initialize an STA.
 
 Initialization failures return `RuntimeError` and leave the process runtime closed. A second live runtime returns `RuntimeError::AlreadyActive`; creation after shutdown returns `RuntimeError::Closed`, because librtc is not safe to reinitialize.
 

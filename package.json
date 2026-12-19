@@ -3,13 +3,9 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "setup": "node build.js setup",
-        "build": "node build.js build",
-        "build:gateway": "node build.js gateway"
+        "setup": "yarn install --frozen-lockfile && node build.js setup",
+        "build": "node build.js build"
     },
-    "workspaces": [
-        "./gateway"
-    ],
     "devDependencies": {
         "commander": "15.1.0"
     }

@@ -12,6 +12,7 @@ use windows::Win32::Graphics::{
         DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_FORMAT_R8G8B8A8_UNORM,
     },
 };
+
 use windows::core::Interface;
 
 use crate::graphics::Graphics;
@@ -39,12 +40,12 @@ impl From<TextureFormat> for DXGI_FORMAT {
 
 /// Immutable geometry and pixel-format metadata for one texture slice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TextureDesc {
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) format: TextureFormat,
-    pub(crate) array_index: u32,
-    pub(crate) array_layers: u32,
+pub struct TextureDesc {
+    pub width: u32,
+    pub height: u32,
+    pub format: TextureFormat,
+    pub array_index: u32,
+    pub array_layers: u32,
 }
 
 /// One CPU-readable, row-pitch-aligned NV12 frame buffer produced from a
@@ -65,7 +66,7 @@ pub struct FrameBuffer {
 ///
 /// Implementations belong to the resource producer. The value must keep the
 /// underlying D3D11 texture valid for the duration of its `Drop`.
-pub(crate) trait TextureStorage: Send + Sync {
+pub trait TextureStorage: Send + Sync {
     /// Returns the shared device that owns the texture.
     fn graphics(&self) -> &Arc<Graphics>;
 
@@ -87,7 +88,7 @@ pub struct Texture {
 }
 
 impl Texture {
-    pub(crate) fn from_storage(storage: Arc<dyn TextureStorage>) -> Self {
+    pub fn from_storage(storage: Arc<dyn TextureStorage>) -> Self {
         Self { storage }
     }
 

@@ -1,9 +1,11 @@
 //! NVIDIA RTX Video Super Resolution stage for the receiver renderer.
 
-use std::{fmt, mem::ManuallyDrop, sync::Arc};
-
-#[cfg(nictus_rtx_video)]
-use std::path::{Path, PathBuf};
+use std::{
+    fmt,
+    mem::ManuallyDrop,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use thiserror::Error;
 use windows::{
@@ -53,24 +55,24 @@ struct RgbaTexture {
 }
 
 /// One enhanced RGBA frame produced by the VSR stage.
-pub(super) struct EnhancedFrame {
-    pub(super) texture: ID3D11Texture2D,
-    pub(super) width: u32,
-    pub(super) height: u32,
+pub struct EnhancedFrame {
+    pub texture: ID3D11Texture2D,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// Decoded texture and geometry passed into the VSR stage.
-pub(super) struct EnhancementSource<'a> {
-    pub(super) texture: &'a ID3D11Texture2D,
-    pub(super) array_index: u32,
-    pub(super) width: u32,
-    pub(super) height: u32,
-    pub(super) color_space: DXGI_COLOR_SPACE_TYPE,
+pub struct EnhancementSource<'a> {
+    pub texture: &'a ID3D11Texture2D,
+    pub array_index: u32,
+    pub width: u32,
+    pub height: u32,
+    pub color_space: DXGI_COLOR_SPACE_TYPE,
 }
 
 /// Failure while initializing or evaluating NVIDIA RTX Video enhancement.
 #[derive(Debug, Error)]
-pub(super) enum EnhancementError {
+pub enum EnhancementError {
     #[error(transparent)]
     Windows(#[from] windows::core::Error),
     #[error("video enhancement dimensions are invalid")]
@@ -79,9 +81,9 @@ pub(super) enum EnhancementError {
     Native(#[from] NativeError),
 }
 
-/// Error reported by the optional NVIDIA native bridge.
+/// Error reported by the NVIDIA native bridge.
 #[derive(Debug)]
-pub(super) struct NativeError {
+pub struct NativeError {
     code: i32,
     message: String,
 }
@@ -104,7 +106,7 @@ impl fmt::Display for NativeError {
 impl std::error::Error for NativeError {}
 
 /// Optional NVIDIA RTX Video Super Resolution stage.
-pub(super) struct RtxVideoEnhancer {
+pub struct RtxVideoEnhancer {
     native: native::Session,
     graphics: Arc<Graphics>,
     video_device: ID3D11VideoDevice,
@@ -117,7 +119,7 @@ pub(super) struct RtxVideoEnhancer {
 
 impl RtxVideoEnhancer {
     /// Creates the enhancement session on the receiver's shared graphics device.
-    pub(super) fn new(graphics: Arc<Graphics>) -> Result<Self, EnhancementError> {
+    pub fn new(graphics: Arc<Graphics>) -> Result<Self, EnhancementError> {
         let native = native::Session::new(&graphics)?;
         let video_device = graphics.device().cast::<ID3D11VideoDevice>()?;
         let video_context = graphics.context().cast::<ID3D11VideoContext>()?;
@@ -136,7 +138,7 @@ impl RtxVideoEnhancer {
     }
 
     /// Converts one decoded frame to RGBA and applies VSR to the target size.
-    pub(super) fn evaluate(
+    pub fn evaluate(
         &mut self,
         source: EnhancementSource<'_>,
         target_size: (u32, u32),
@@ -417,7 +419,6 @@ impl RtxVideoEnhancer {
     }
 }
 
-#[cfg(nictus_rtx_video)]
 fn wide_null(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
 
@@ -427,21 +428,18 @@ fn wide_null(path: &Path) -> Vec<u16> {
         .collect()
 }
 
-#[cfg(nictus_rtx_video)]
 fn app_data_path() -> PathBuf {
     let path = std::env::temp_dir().join("Nictus").join("rtx-video");
     let _ = std::fs::create_dir_all(&path);
     path
 }
 
-#[cfg(nictus_rtx_video)]
 fn configured_runtime_dir() -> Option<PathBuf> {
     std::env::var_os("NICTUS_RTX_VIDEO_RUNTIME_DIR")
         .map(PathBuf::from)
         .or_else(|| option_env!("NICTUS_RTX_VIDEO_RUNTIME_DIR").map(PathBuf::from))
 }
 
-#[cfg(nictus_rtx_video)]
 mod native {
     use std::{
         ffi::{CStr, c_char, c_int, c_void},
@@ -473,7 +471,7 @@ mod native {
     }
 
     /// One native NVIDIA VSR session.
-    pub(super) struct Session {
+    pub struct Session {
         raw: *mut c_void,
     }
 
@@ -482,7 +480,7 @@ mod native {
     unsafe impl Send for Session {}
 
     impl Session {
-        pub(super) fn new(graphics: &Graphics) -> Result<Self, EnhancementError> {
+        pub fn new(graphics: &Graphics) -> Result<Self, EnhancementError> {
             let app_path = wide_null(&app_data_path());
             let runtime_dir = configured_runtime_dir();
             let runtime_path = runtime_dir.as_deref().map(wide_null);
@@ -506,7 +504,7 @@ mod native {
             Ok(Self { raw })
         }
 
-        pub(super) fn evaluate(
+        pub fn evaluate(
             &mut self,
             input: &ID3D11Texture2D,
             output: &ID3D11Texture2D,
@@ -558,35 +556,5 @@ mod native {
             code,
             message.unwrap_or_else(|| "unknown NVIDIA RTX Video error".to_owned()),
         )
-    }
-}
-
-#[cfg(not(nictus_rtx_video))]
-mod native {
-    use super::*;
-
-    pub(super) struct Session;
-
-    impl Session {
-        pub(super) fn new(_graphics: &Graphics) -> Result<Self, EnhancementError> {
-            Err(EnhancementError::Native(NativeError::new(
-                1,
-                "NVIDIA RTX Video SDK was not enabled at build time; set NV_RTX_VIDEO_SDK",
-            )))
-        }
-
-        pub(super) fn evaluate(
-            &mut self,
-            _input: &ID3D11Texture2D,
-            _output: &ID3D11Texture2D,
-            _input_size: (u32, u32),
-            _output_size: (u32, u32),
-            _quality: VideoEnhancementQuality,
-        ) -> Result<(), EnhancementError> {
-            Err(EnhancementError::Native(NativeError::new(
-                1,
-                "NVIDIA RTX Video SDK was not enabled at build time",
-            )))
-        }
     }
 }

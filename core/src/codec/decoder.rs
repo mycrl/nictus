@@ -206,12 +206,12 @@ impl VideoDecoder {
 mod private {
     use super::*;
 
-    pub(super) enum DecoderBackend {
+    pub enum DecoderBackend {
         D3d11(parking_lot::Mutex<FfmpegDecoder>),
         Software(parking_lot::Mutex<FfmpegDecoder>),
     }
 
-    pub(super) struct FfmpegDecoder {
+    pub struct FfmpegDecoder {
         context: *mut AVCodecContext,
         device: *mut AVBufferRef,
         packet: *mut AVPacket,
@@ -223,7 +223,7 @@ mod private {
     unsafe impl Send for FfmpegDecoder {}
 
     impl FfmpegDecoder {
-        pub(super) fn new(
+        pub fn new(
             codec: VideoCodecId,
             graphics: Option<Arc<Graphics>>,
         ) -> Result<Self, VideoDecoderError> {
@@ -299,10 +299,7 @@ mod private {
             Ok(this)
         }
 
-        pub(super) fn submit(
-            &mut self,
-            frame: EncodedVideoFrame<'_>,
-        ) -> Result<(), VideoDecoderError> {
+        pub fn submit(&mut self, frame: EncodedVideoFrame<'_>) -> Result<(), VideoDecoderError> {
             if frame.data.is_empty() || frame.data.len() > i32::MAX as usize {
                 return Err(VideoDecoderError::SendPacket);
             }
@@ -354,7 +351,7 @@ mod private {
             Ok(())
         }
 
-        pub(super) fn drain(&mut self) -> Result<Vec<DecodedVideoFrame>, VideoDecoderError> {
+        pub fn drain(&mut self) -> Result<Vec<DecodedVideoFrame>, VideoDecoderError> {
             let mut frames = Vec::new();
 
             loop {
@@ -381,7 +378,7 @@ mod private {
             Ok(frames)
         }
 
-        pub(super) fn flush(&mut self) -> Result<Vec<DecodedVideoFrame>, VideoDecoderError> {
+        pub fn flush(&mut self) -> Result<Vec<DecodedVideoFrame>, VideoDecoderError> {
             if unsafe { avcodec_send_packet(self.context, null_mut()) } < 0 {
                 return Err(VideoDecoderError::SendPacket);
             }

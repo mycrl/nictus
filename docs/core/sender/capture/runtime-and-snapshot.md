@@ -1,14 +1,13 @@
 # Capture Runtime and Snapshots
 
-> The capture module keeps one process-wide WinRT MTA reference alive and provides an infrequent GDI-based BGRA snapshot path that is separate from the live WGC pipeline.
+> Each live WGC capture worker manages its own WinRT MTA, while the capture module also provides an infrequent GDI-based BGRA snapshot path separate from the live pipeline.
 
 ## Read This When
 
-Read this page before changing WinRT initialization, monitor enumeration support, capture error types, or preview snapshot generation.
+Read this page before changing capture-owned WinRT initialization, monitor enumeration support, capture error types, or preview snapshot generation.
 
 ## Responsibilities
 
-- Initialize and retain process-wide Windows Runtime state.
 - Expose capture error types shared by live capture and snapshots.
 - Capture one display image for infrequent previews or thumbnails.
 
@@ -23,11 +22,11 @@ Read this page before changing WinRT initialization, monitor enumeration support
 
 ## Design
 
-### Process WinRT Reference
+### Worker WinRT Initialization
 
-`windows-capture` initializes and releases WinRT on each capture worker. `Runtime::new()` calls the internal capture initializer, which keeps one `RO_INIT_MULTITHREADED` reference for the process lifetime. This prevents repeated capture sessions from racing process-wide WinRT teardown.
+Each WGC capture worker initializes an `RO_INIT_MULTITHREADED` apartment on its own thread and releases that reference when the worker exits. `Runtime::new()` deliberately does not call `RoInitialize`: WinRT apartment state is thread-local, and initializing it on the caller would prevent UI threads from using an STA.
 
-Initialization is cached in a `OnceLock<Result<(), String>>`, so later calls return the original result.
+Initialization failure is reported by `VideoCapture::start()` as a capture startup error after the worker exits.
 
 ### Snapshot Versus Live Capture
 
@@ -41,16 +40,6 @@ Initialization is cached in a `OnceLock<Result<(), String>>`, so later calls ret
 Live media uses WGC and the HAL path described in [Video capture](video.md).
 
 ## Implementation
-
-### Runtime Initialization
-
-```text
-RO_INIT_MULTITHREADED
-  -> Ok(()) or S_FALSE => initialized
-  -> other error       => CaptureError::WindowsRuntime
-```
-
-`S_FALSE` is treated as success because it indicates that the thread's COM apartment was already initialized with a compatible model.
 
 ### Snapshot Flow
 
@@ -75,7 +64,7 @@ The function releases GDI resources on every failure after acquisition.
 - Snapshot geometry and allocation size are checked for overflow.
 - GDI objects are released before returning, including failure paths.
 - Continuous media must not use `snapshot()`.
-- The persistent runtime reference is process-wide and not reference-counted.
+- WinRT apartment ownership is scoped to one WGC worker thread.
 
 ## Change Checklist
 

@@ -48,14 +48,14 @@ fn encoder_error(error: VideoEncoderError) -> ICodecError {
     }
 }
 
-pub(crate) struct NictusVideoEncoderFactory {
+pub struct NictusVideoEncoderFactory {
     codec: VideoCodec,
     codec_id: VideoCodecId,
     graphics: Arc<Graphics>,
 }
 
 impl NictusVideoEncoderFactory {
-    pub(crate) fn new(codec: VideoCodec, codec_id: VideoCodecId, graphics: Arc<Graphics>) -> Self {
+    pub fn new(codec: VideoCodec, codec_id: VideoCodecId, graphics: Arc<Graphics>) -> Self {
         Self {
             codec,
             codec_id,

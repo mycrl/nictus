@@ -11,6 +11,7 @@ use crate::{
     input::{HostCursorState, HostCursorStateMessage, INPUT_CHANNEL_LABEL, InputMessage},
     receiver::{
         NictusVideoDecoderFactory,
+        input::ReceiverInputSender,
         stats::{ReceiverStats, ReceiverStatsError, ReceiverStatsReader},
     },
     rtc::{
@@ -129,7 +130,9 @@ type CursorHandler = dyn Fn(HostCursorState) + Send + Sync;
 struct ReceiverHandlers {
     video: Vec<Arc<VideoHandler>>,
     audio: Vec<Arc<AudioHandler>>,
+    playback: Option<Arc<AudioHandler>>,
     cursor: Vec<Arc<CursorHandler>>,
+    host_cursor: Option<Arc<CursorHandler>>,
 }
 
 struct ReceiverShared {
@@ -232,9 +235,16 @@ impl MediaStreamTrackSink for AudioSink {
     type Frame = AudioFrame;
 
     fn sink(&self, frame: Self::Frame) -> bool {
-        let handlers = self.shared.handlers.lock().audio.clone();
-        if handlers.is_empty() {
+        let (playback, handlers) = {
+            let handlers = self.shared.handlers.lock();
+            (handlers.playback.clone(), handlers.audio.clone())
+        };
+        if playback.is_none() && handlers.is_empty() {
             return false;
+        }
+
+        if let Some(playback) = playback {
+            playback(frame.clone());
         }
 
         for handler in handlers {
@@ -255,7 +265,16 @@ impl Sink for CursorSink {
             return false;
         };
 
-        for handler in self.shared.handlers.lock().cursor.clone() {
+        let (host_cursor, handlers) = {
+            let handlers = self.shared.handlers.lock();
+            (handlers.host_cursor.clone(), handlers.cursor.clone())
+        };
+
+        if let Some(handler) = host_cursor {
+            handler(message.cursor());
+        }
+
+        for handler in handlers {
             handler(message.cursor());
         }
 
@@ -477,6 +496,24 @@ impl ReceiverSession {
         self.shared.handlers.lock().cursor = vec![Arc::new(handler)];
     }
 
+    pub fn set_audio_playback_handler<F>(&self, handler: F)
+    where
+        F: Fn(AudioFrame) + Send + Sync + 'static,
+    {
+        self.shared.handlers.lock().playback = Some(Arc::new(handler));
+    }
+
+    pub fn set_host_cursor_handler<F>(&self, handler: F)
+    where
+        F: Fn(HostCursorState) + Send + Sync + 'static,
+    {
+        self.shared.handlers.lock().host_cursor = Some(Arc::new(handler));
+    }
+
+    pub fn input_sender(&self) -> ReceiverInputSender {
+        ReceiverInputSender::new(Arc::clone(&self.input_channel))
+    }
+
     /// Starts negotiation by creating and publishing the local offer.
     pub async fn start(&mut self) -> ReceiverSessionResult<()> {
         let offer = self.peer.create_offer().await?;
@@ -567,8 +604,11 @@ impl ReceiverSession {
 impl Drop for ReceiverSession {
     fn drop(&mut self) {
         self.shared.listeners.lock().clear();
-        self.shared.handlers.lock().video.clear();
-        self.shared.handlers.lock().audio.clear();
-        self.shared.handlers.lock().cursor.clear();
+        let mut handlers = self.shared.handlers.lock();
+        handlers.video.clear();
+        handlers.audio.clear();
+        handlers.playback = None;
+        handlers.cursor.clear();
+        handlers.host_cursor = None;
     }
 }

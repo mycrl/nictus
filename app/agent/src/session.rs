@@ -5,8 +5,9 @@ use futures_channel::mpsc::Sender;
 use futures_util::StreamExt;
 use nictus_core::{
     Nictus,
-    codec::VideoCodecCatalog,
-    codec::{VideoCodec as VideoCodecImplementation, VideoCodecId, VideoCodecType},
+    codec::{
+        VideoCodec as VideoCodecImplementation, VideoCodecCatalog, VideoCodecId, VideoCodecType,
+    },
     graphics::Graphics,
     rtc::VideoResolution,
     sender::capture::audio::{AudioCaptureOptions, list_audio_devices},
@@ -24,7 +25,7 @@ use nictus_gateway::{
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::{Args, monitor::Monitor};
+use crate::{Args, monitor::MonitorCatalog};
 
 pub trait Convert<T>: Sized {
     /// Converts this type into the (usually inferred) input type.
@@ -175,11 +176,11 @@ impl Args {
         codec_id: VideoCodecId,
         graphics: &Arc<Graphics>,
     ) -> Result<Option<VideoCodecImplementation>> {
-        let Some(selected) = self.stream_codecs.iter().find(|it| it.id == codec_id) else {
+        let Some(selected) = self.stream_codecs.iter().find(|codec| codec.id == codec_id) else {
             return Err(anyhow!("codec {codec_id:?} is disabled in stream_codecs"));
         };
 
-        let Some(ref name) = selected.encoder else {
+        let Some(name) = selected.encoder.as_deref() else {
             return Ok(None);
         };
 
@@ -260,7 +261,7 @@ impl AgentMediaSession {
         codec: gateway::VideoCodec,
         graphics: &Arc<Graphics>,
     ) -> Result<(SenderSessionConfig, DesktopSenderConfig)> {
-        let monitor = Monitor::find(args.capture_monitor.as_deref())?;
+        let monitor = MonitorCatalog::find(args.capture_monitor.as_deref())?;
         let audio = if args.audio {
             let device = match (args.audio_device.as_deref(), list_audio_devices()) {
                 (Some(requested), Ok(devices))

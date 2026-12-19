@@ -10,7 +10,7 @@ Read this page before changing crate-level responsibilities, adding a module, or
 
 The crate provides:
 
-- RAII `Runtime` ownership for WinRT, librtc, and logging.
+- RAII `Runtime` ownership for librtc and logging; WGC workers manage their own WinRT apartments.
 - One shared D3D11 Graphics device per `Nictus` instance.
 - A source-agnostic `SenderSession` that accepts native video and audio frames.
 - A desktop adapter that attaches WGC video, WASAPI audio, and browser input.
@@ -95,11 +95,11 @@ Engines can bypass `desktop` and retain `SenderSession::media()`, then submit th
 
 ## Invariants and Failure Handling
 
-- The crate does not depend on Gateway, protorpc, Broker state, or Console UI.
+- The crate does not depend on Gateway, tonic, Broker state, or Console UI.
 - One Nictus instance uses one Graphics device for capture, conversion, and encoding.
 - Capture-backed video refuses a software encoder because WGC frames originate as D3D11 textures.
 - Hardware and software encoder implementations do not silently fall back into each other.
-- Public operations return typed errors; `Runtime::new()` reports capture or librtc initialization failures.
+- Public operations return typed errors; `Runtime::new()` reports librtc initialization failures.
 - Every WebRTC object must be destroyed before the final runtime owner is released.
 
 ## Change Checklist

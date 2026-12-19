@@ -10,19 +10,15 @@ export function parseCommandLine(argv) {
     const cli = new Command()
         .name("build.js")
         .description(
-            "Build the gateway everywhere and prepare Windows SDK distribution artifacts",
+            "Build Nictus native applications and prepare Windows SDK distribution artifacts",
         )
         .usage("[command] [options]")
         .addArgument(
             new Argument("[command]", "operation to run")
-                .choices(["setup", "build", "gateway"])
+                .choices(["setup", "build"])
                 .default("build"),
         )
         .option("--debug", "build Rust artifacts with the Debug profile")
-        .option("--skip-install", "reuse the installed JavaScript dependencies")
-        .option("--skip-native", "skip native host dependencies and artifacts")
-        .option("--skip-rust", "skip all Rust host builds")
-        .option("--skip-docker", "skip building the Broker container image")
         .option("--clean", "remove generated distribution and native build output first")
         .showSuggestionAfterError()
         .addHelpText(
@@ -31,9 +27,7 @@ export function parseCommandLine(argv) {
 Examples:
   node build.js
   node build.js build --debug
-  node build.js setup --skip-install
-  node build.js gateway
-  bash -lc "yarn install --frozen-lockfile && node build.js gateway"
+  node build.js setup
 `,
         )
         .parse(argv);
@@ -43,10 +37,6 @@ Examples:
         options: {
             clean: cli.opts().clean,
             debug: cli.opts().debug,
-            skipDocker: cli.opts().skipDocker,
-            skipInstall: cli.opts().skipInstall,
-            skipNative: cli.opts().skipNative,
-            skipRust: cli.opts().skipRust,
         },
     };
 }

@@ -5,6 +5,3 @@ WEBRTC_DIR = { value = "third_party/webrtc/src", relative = true }
 
 [target.'cfg(windows)']
 rustflags = ["-C", "target-feature=+crt-static"]
-
-[target.wasm32-unknown-unknown]
-rustflags = ["--cfg", "getrandom_backend=\"wasm_js\""]

@@ -1,15 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
 /**
- * Runs external build tools and resolves host-specific toolchain paths.
+ * Runs external build tools and resolves Windows toolchain paths.
  *
- * Windows builds use PowerShell so `.cmd` and `.bat` launchers and Visual
- * Studio environment scripts behave consistently. Unix hosts execute commands
- * directly, which keeps gateway builds usable from Bash on Linux and macOS.
+ * Batch and command shims are executed through Windows PowerShell so `.cmd`
+ * and `.bat` launchers resolve consistently. Native executables run directly.
  */
 export class Toolchain {
     constructor(root) {
@@ -25,27 +24,8 @@ export class Toolchain {
         return await task();
     }
 
-    runYarn(commandArgs) {
-        this.runCmd("yarn", commandArgs);
-    }
-
-    runCmd(file, commandArgs, options = {}) {
-        console.log(`> ${file} ${commandArgs.join(" ")}`);
-        if (this.isWindows()) {
-            this.runPowerShellScript(this.powershellCommand(file, commandArgs), {
-                ...options,
-                log: false,
-            });
-        } else {
-            this.run(file, commandArgs, {
-                ...options,
-                log: false,
-            });
-        }
-    }
-
     run(file, commandArgs, options = {}) {
-        if (options.log !== false) {
+        if (!options.quiet) {
             console.log(`> ${file} ${commandArgs.join(" ")}`);
         }
 
@@ -64,12 +44,11 @@ export class Toolchain {
         }
     }
 
-    capture(file, commandArgs, options = {}) {
-        return spawnSync(file, commandArgs, {
-            cwd: options.cwd ?? this.root,
-            encoding: options.encoding,
-            env: options.env ?? process.env,
-            stdio: options.stdio,
+    runCmd(command, commandArgs, options = {}) {
+        console.log(`> ${command} ${commandArgs.join(" ")}`);
+        this.runPowerShellScript(this.powershellCommand(command, commandArgs), {
+            ...options,
+            quiet: true,
         });
     }
 
@@ -81,12 +60,8 @@ export class Toolchain {
         );
     }
 
-    findExecutable(name, versionArgs = ["--version"], fallbackArgs) {
-        const candidates = this.executableCandidates(name);
-        if (fallbackArgs) {
-            candidates.push(...this.executableCandidates(fallbackArgs[0]));
-        }
-
+    findExecutable(name, versionArgs = ["--version"]) {
+        const candidates = path.extname(name) ? [name] : [name, `${name}.exe`];
         for (const candidate of candidates) {
             const result = spawnSync(candidate, versionArgs, { stdio: "ignore" });
             if (!result.error && result.status === 0) {
@@ -105,60 +80,19 @@ export class Toolchain {
         return undefined;
     }
 
-    async findNinja() {
-        const executable = this.findExecutable("ninja");
-        if (executable) {
-            return {
-                command: executable,
-                paths: [],
-            };
-        }
-
-        if (!this.isWindows()) {
-            return undefined;
-        }
-
-        const programFiles = process.env.ProgramFiles ?? "C:/Program Files";
-        const script = [
-            `$patterns = @(`,
-            `    '${programFiles.replaceAll("'", "''")}\\Microsoft Visual Studio\\*\\*\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\Ninja\\ninja.exe',`,
-            `    '${programFiles.replaceAll("'", "''")}\\Microsoft Visual Studio\\*\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\Ninja\\ninja.exe'`,
-            `)`,
-            `$match = Get-ChildItem -Path $patterns -ErrorAction SilentlyContinue | Select-Object -First 1`,
-            `if ($match) { $match.FullName }`,
-        ].join("\n");
-
-        const result = spawnSync(
-            this.powershellExecutable(),
-            ["-NoProfile", "-NonInteractive", "-Command", script],
-            { encoding: "utf8" },
-        );
-
-        const executablePath = result.status === 0 ? result.stdout.trim() : "";
-        if (!executablePath) {
-            return undefined;
-        }
-
-        return {
-            command: path.basename(executablePath),
-            paths: [path.dirname(executablePath)],
-        };
-    }
-
     findExecutablePath(name) {
-        const extensions =
-            this.isWindows() && !path.extname(name)
-                ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD")
-                      .split(";")
-                      .filter(Boolean)
-                : [""];
-        const directories = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+        const extensions = path.extname(name)
+            ? [""]
+            : (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+        const directories = (process.env.PATH ?? "")
+            .split(path.delimiter)
+            .filter(Boolean);
 
         for (const directory of directories) {
             const directoryPath = directory.replace(/^"(.*)"$/, "$1");
             for (const extension of extensions) {
-                const candidate = path.join(directoryPath, `${name}${extension.toLowerCase()}`);
-                if (this.isExecutable(candidate)) {
+                const candidate = path.join(directoryPath, `${name}${extension}`);
+                if (existsSync(candidate)) {
                     return candidate;
                 }
             }
@@ -172,13 +106,12 @@ export class Toolchain {
             ...process.env,
             ...overrides,
         };
-
         const searchPaths = [
             ...directories,
             ...(environment.PATH ?? "").split(path.delimiter),
         ].filter(Boolean);
-
         environment.PATH = Array.from(new Set(searchPaths)).join(path.delimiter);
+
         return environment;
     }
 
@@ -206,7 +139,6 @@ export class Toolchain {
             "Windows Kits",
             "10",
         );
-
         const libRoot = path.join(windowsKits, "Lib");
         const versions = (await readdir(libRoot, { withFileTypes: true }))
             .filter((entry) => entry.isDirectory())
@@ -241,7 +173,6 @@ export class Toolchain {
                 ],
                 ";",
             );
-
             this.appendGeneratedEnvironmentPaths(
                 entries,
                 "PATH",
@@ -259,29 +190,13 @@ export class Toolchain {
         }
 
         if (process.env.CARGO_HOME) {
-            const candidate = path.join(
-                process.env.CARGO_HOME,
-                "bin",
-                process.platform === "win32" ? "cargo.exe" : "cargo",
-            );
-
+            const candidate = path.join(process.env.CARGO_HOME, "bin", "cargo.exe");
             if (existsSync(candidate)) {
                 return candidate;
             }
         }
 
         return "cargo";
-    }
-
-    rustEnvironment() {
-        const rustFlags = [process.env.RUSTFLAGS, "-C target-feature=+crt-static"]
-            .filter(Boolean)
-            .join(" ");
-
-        return {
-            ...process.env,
-            RUSTFLAGS: rustFlags,
-        };
     }
 
     powershellExecutable() {
@@ -292,33 +207,6 @@ export class Toolchain {
             "v1.0",
             "powershell.exe",
         );
-    }
-
-    isWindows() {
-        return process.platform === "win32";
-    }
-
-    executableCandidates(name) {
-        const candidates = [name];
-        if (this.isWindows() && !path.extname(name)) {
-            candidates.unshift(`${name}.exe`);
-        }
-
-        return candidates;
-    }
-
-    isExecutable(candidate) {
-        try {
-            if (this.isWindows()) {
-                return existsSync(candidate);
-            }
-
-            accessSync(candidate, constants.X_OK);
-
-            return true;
-        } catch {
-            return false;
-        }
     }
 
     powershellCommand(file, commandArgs) {

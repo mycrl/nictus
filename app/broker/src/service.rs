@@ -6,7 +6,7 @@ use std::{
 
 use nictus_gateway::{
     self, Agent, AgentEvent, AgentOfflineReason, GatewayFault, RTCIceServer, Session, SessionInfo,
-    SessionParams, Snapshot, VideoCapabilities, async_trait, broker::AgentTransport,
+    SessionParams, Snapshot, VideoCapabilities, async_trait, broker::AgentLink,
 };
 
 use parking_lot::RwLock;
@@ -19,7 +19,7 @@ struct AgentEntry {
     last_seen: Instant,
     snapshot: Option<Vec<u8>>,
     snapshot_revision: u64,
-    transport: Option<AgentTransport>,
+    link: Option<AgentLink>,
 }
 
 struct ConsoleEntry {
@@ -100,7 +100,7 @@ impl nictus_gateway::broker::Service for Service {
                 last_seen: Instant::now(),
                 snapshot: None,
                 snapshot_revision: 0,
-                transport: None,
+                link: None,
             },
         );
 
@@ -153,7 +153,7 @@ impl nictus_gateway::broker::Service for Service {
         let mut agents = registry
             .agents
             .iter()
-            .filter(|(_, agent)| agent.transport.is_some())
+            .filter(|(_, agent)| agent.link.is_some())
             .map(|(id, agent)| Self::public_agent(id, agent))
             .collect::<Vec<_>>();
 
@@ -175,11 +175,7 @@ impl nictus_gateway::broker::Service for Service {
         Ok(sessions)
     }
 
-    async fn attach_agent(
-        &self,
-        agent: String,
-        transport: AgentTransport,
-    ) -> Result<(), GatewayFault> {
+    async fn attach_agent(&self, agent: String, link: AgentLink) -> Result<(), GatewayFault> {
         let public = {
             let mut registry = self.registry.write();
             let entry = registry
@@ -187,7 +183,7 @@ impl nictus_gateway::broker::Service for Service {
                 .get_mut(&agent)
                 .ok_or_else(|| GatewayFault::new("agent not found"))?;
 
-            entry.transport = Some(transport);
+            entry.link = Some(link);
 
             Self::public_agent(&agent, entry)
         };
@@ -236,7 +232,7 @@ impl nictus_gateway::broker::Service for Service {
     async fn open_session(
         &self,
         params: SessionParams,
-    ) -> Result<(Session, AgentTransport), GatewayFault> {
+    ) -> Result<(Session, AgentLink), GatewayFault> {
         {
             if params.settings.fps == 0 {
                 return Err(GatewayFault::new("frame rate must be greater than zero"));
@@ -257,10 +253,10 @@ impl nictus_gateway::broker::Service for Service {
             .get(&params.agent)
             .ok_or_else(|| GatewayFault::new("agent not found"))?;
 
-        let transport = agent
-            .transport
+        let link = agent
+            .link
             .clone()
-            .ok_or_else(|| GatewayFault::new("agent transport is not attached"))?;
+            .ok_or_else(|| GatewayFault::new("agent relay is not attached"))?;
 
         if registry
             .sessions
@@ -305,7 +301,7 @@ impl nictus_gateway::broker::Service for Service {
             .sessions
             .insert(session.id.clone(), session.clone());
 
-        Ok((session, transport))
+        Ok((session, link))
     }
 
     async fn session_finished(&self, session: &str) {

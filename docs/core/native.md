@@ -18,7 +18,7 @@
 
 ## Design
 
-- `Runtime::new()` owns process-wide WinRT/librtc/log initialization; dropping the final runtime owner shuts it down.
+- `Runtime::new()` owns process-wide librtc/log initialization; dropping the final runtime owner shuts it down. WGC capture workers manage their own WinRT apartments.
 - `Nictus::create_sender_session` and `Nictus::create_desktop_sender` own the sender API.
 - `Nictus::create_receiver_session` creates a headless receiver session on the shared `Graphics` device.
 - `Nictus::create_receiver` adds the core D3D11 renderer to a receiver session.

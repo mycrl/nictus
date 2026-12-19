@@ -18,7 +18,7 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 | WGC thread                   | `core/src/sender/capture/video.rs`                                           |
 | Desktop capture worker       | `core/src/sender/desktop.rs`                                                 |
 | WebRTC object release        | `core/src/rtc/connection.rs`                                     |
-| Agent session thread         | `apps/agent/src/session.rs`                                                  |
+| Agent session thread         | `app/agent/src/session.rs`                                                   |
 | Broker connection management | `apps/broker/src/transport.rs`                                               |
 | Browser shutdown             | `core/receiver/src/media/session.ts`, `core/receiver/src/session/backend.ts` |
 
@@ -28,11 +28,12 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 
 `nictus_core::Runtime::new()` is process-wide and one-shot:
 
-1. It keeps one WinRT MTA reference alive for the process lifetime.
-2. It checks the librtc ABI version and initializes librtc.
-3. It installs FFmpeg and WebRTC log bridges.
+1. It checks the librtc ABI version and initializes librtc.
+2. It installs FFmpeg and WebRTC log bridges.
 
 `Runtime` is explicitly owned rather than a pair of free functions. Creating it initializes the native services; dropping its final owner shuts them down. `Nictus` retains a private runtime guard, so dropping a `Runtime` variable while a `Nictus` value still exists defers shutdown until that `Nictus` is dropped. The application must still drop all sessions, tracks, channels, and frames before the last `Nictus`/runtime owner is released.
+
+`Runtime::new()` does not initialize WinRT or COM on the calling thread. Each WGC capture worker owns and releases its multithreaded apartment, which keeps UI hosts such as winit free to use an STA.
 
 ### Instance Resources
 
@@ -108,7 +109,7 @@ The explicit `Drop` stops input first. The capture controller then stops and joi
 - A panicking frame sink is caught and converted to a capture-handler error.
 - `SenderMediaHandle` accepts frames only while the WebRTC state is `Connected`.
 - Close paths are idempotent.
-- `Runtime::new()` can fail with a capture or librtc initialization error; the application must not continue.
+- `Runtime::new()` can fail with a librtc initialization error; the application must not continue.
 - Only one active `Runtime` is allowed. A second creation returns `RuntimeError::AlreadyActive`.
 - Once the runtime has shut down, creating another returns `RuntimeError::Closed`; librtc is not reinitialized.
 

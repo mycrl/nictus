@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import process from "node:process";
 
 /**
  * Filesystem operations shared by dependency setup and distribution staging.
@@ -40,18 +39,12 @@ export class FileSystem {
     }
 
     async extractArchive(archive, destination) {
-        if (process.platform === "win32") {
-            this.toolchain.runPowerShellScript(
-                `Add-Type -AssemblyName System.IO.Compression.FileSystem; ` +
-                    `[System.IO.Compression.ZipFile]::ExtractToDirectory(` +
-                    `'${archive.replaceAll("'", "''")}', ` +
-                    `'${destination.replaceAll("'", "''")}')`,
-            );
-
-            return;
-        }
-
-        this.toolchain.run("tar", ["-xf", archive, "-C", destination]);
+        const source = archive.replaceAll("'", "''");
+        const target = destination.replaceAll("'", "''");
+        this.toolchain.runPowerShellScript(
+            `Add-Type -AssemblyName System.IO.Compression.FileSystem; ` +
+                `[System.IO.Compression.ZipFile]::ExtractToDirectory('${source}', '${target}')`,
+        );
     }
 
     async listFiles(directory) {
@@ -96,13 +89,5 @@ export class FileSystem {
         }
 
         await rm(target, { recursive: true, force: true });
-    }
-
-    importLibraryName(name) {
-        return process.platform === "win32" ? `${name}.lib` : `lib${name}.a`;
-    }
-
-    executableName(name) {
-        return process.platform === "win32" ? `${name}.exe` : name;
     }
 }

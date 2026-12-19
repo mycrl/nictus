@@ -3,44 +3,19 @@ name = "nictus-gateway"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Transport-neutral gateway protocol for Nictus"
-
-[lib]
-crate-type = ["cdylib", "rlib"]
+description = "Tonic gRPC control-plane gateway for Nictus"
 
 [dependencies]
-futures-util = { workspace = true }
-prost = { workspace = true }
-protorpc = { workspace = true }
-serde = { workspace = true }
-tokio-stream = "0.1"
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 anyhow = { workspace = true }
+futures-util = { workspace = true }
 parking_lot = { workspace = true }
-serde_json = { workspace = true }
+prost = { workspace = true }
+serde = { workspace = true }
 tokio = { workspace = true }
-tokio-yamux = { workspace = true }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom-04 = { package = "getrandom", version = "0.4", features = [
-    "wasm_js",
-] }
-js-sys = "0.3"
-serde-wasm-bindgen = "0.6"
-tokio = { version = "1", default-features = false, features = ["io-util"] }
-tokio-yamux = { workspace = true, default-features = false, features = [
-    "wasm",
-] }
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = [
-    "CustomEvent",
-    "CustomEventInit",
-    "Event",
-    "EventInit",
-    "EventTarget",
-] }
+tokio-stream = "0.1"
+tonic = { workspace = true }
+tonic-prost = { workspace = true }
+tracing = { workspace = true }
 
 [build-dependencies]
-protorpc-build = { workspace = true }
+tonic-prost-build = { workspace = true }

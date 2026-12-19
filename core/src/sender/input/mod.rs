@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-pub(crate) use cursor::CursorStateMonitor;
+pub use cursor::CursorStateMonitor;
 
 use crate::input::{HostCursorState, InputMessage};
 
@@ -22,14 +22,14 @@ const INPUT_WORKER_STOP_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Cloneable dispatcher for one bounded input worker queue.
 #[derive(Clone)]
-pub(crate) struct InputDispatcher {
+pub struct InputDispatcher {
     sender: SyncSender<InputMessage>,
     stopped: Arc<AtomicBool>,
 }
 
 impl InputDispatcher {
     /// Queues one input event without blocking the WebRTC callback.
-    pub(crate) fn send(&self, message: InputMessage) {
+    pub fn send(&self, message: InputMessage) {
         match self.sender.try_send(message) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
@@ -46,14 +46,14 @@ impl InputDispatcher {
 }
 
 /// Owns keyboard/mouse injection and host cursor visibility monitoring.
-pub(crate) struct InputWorker {
+pub struct InputWorker {
     dispatcher: InputDispatcher,
     _cursor: CursorStateMonitor,
 }
 
 impl InputWorker {
     /// Starts HID injection and host cursor visibility monitoring.
-    pub(crate) fn start<F>(publish_cursor: F) -> Result<Self>
+    pub fn start<F>(publish_cursor: F) -> Result<Self>
     where
         F: Fn(HostCursorState) -> bool + Send + Sync + 'static,
     {
@@ -87,12 +87,12 @@ impl InputWorker {
     }
 
     /// Returns a cloneable handle for queuing browser input.
-    pub(crate) fn dispatcher(&self) -> InputDispatcher {
+    pub fn dispatcher(&self) -> InputDispatcher {
         self.dispatcher.clone()
     }
 
     /// Stops accepting and injecting browser input.
-    pub(crate) fn stop(&mut self) {
+    pub fn stop(&mut self) {
         self.dispatcher.stopped.store(true, Ordering::Release);
     }
 }

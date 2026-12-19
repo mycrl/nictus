@@ -14,10 +14,10 @@ This is a cross-module sequence map. It does not replace module pages for detail
 
 | Stage                          | Path                                                |
 | ------------------------------ | --------------------------------------------------- |
-| Agent startup and registration | `apps/agent/src/main.rs`, `apps/agent/src/agent.rs` |
-| Broker session validation      | `apps/broker/src/service.rs`                        |
+| Agent startup and registration | `app/agent/src/main.rs`, `app/agent/src/broker.rs`  |
+| Broker session validation      | `app/broker/src/service.rs`                         |
 | Gateway session bridge         | `gateway/src/broker.rs`, `gateway/src/agent.rs`     |
-| Agent session adaptation       | `apps/agent/src/session.rs`                         |
+| Agent session adaptation       | `app/agent/src/session.rs`                          |
 | Native desktop session         | `core/src/sender/desktop.rs`                        |
 | Browser session facade         | `core/receiver/src/media/session.ts`                |
 | Browser signaling              | `core/receiver/src/session/signaling.ts`            |
@@ -43,22 +43,22 @@ The native `SenderSession::start()` API still supports a native offerer, but the
 
 ### 1. Initialization
 
-The Agent loads `agent.toml`, creates `nictus_core::Runtime`, and calls `runtime.create_nictus_with_adapter_selection(...)` with the configured adapter policy. `AdapterSelector` chooses one DXGI adapter and fixes one shared D3D11 device for the instance.
+The Agent parses its command-line options, creates `nictus_core::Runtime`, and calls `runtime.create_nictus_with_adapter_selection(...)` with the selected adapter policy. `AdapterSelector` chooses one DXGI adapter and fixes one shared D3D11 device for the instance.
 
 ### 2. Registration and Capabilities
 
-The Agent converts enabled codecs and deduplicated configured resolutions and frame rates into Gateway `VideoCapabilities`. The Broker allocates an Agent UUID and broadcasts `AgentOnline` after the Agent transport is attached.
+The Agent converts enabled codecs and deduplicated configured resolutions and frame rates into Gateway `VideoCapabilities`. The Broker allocates an Agent UUID, then broadcasts `AgentOnline` after the Agent opens its tonic session relay and that relay is attached.
 
 ### 3. Session Creation
 
 The Console selects settings supported by the Agent. The Broker validates:
 
 - Non-zero FPS, bitrate, width, and height.
-- A registered Agent with an attached transport.
+- A registered Agent with an attached relay.
 - No existing active session for that Agent.
 - Codec, resolution, and FPS are present in the Agent capability lists.
 
-The Broker creates the immutable session record, attaches the shared ICE server list, and sends an `Open` message through the Agent transport.
+The Broker creates the immutable session record, attaches the shared ICE server list, and sends an `Open` message through the Agent relay.
 
 ### 4. Signaling
 

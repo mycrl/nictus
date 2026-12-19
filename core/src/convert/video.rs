@@ -109,9 +109,9 @@ struct ProcessorState {
 /// ```
 pub struct HardwareConverter {
     graphics: Arc<Graphics>,
-    video_device: ID3D11VideoDevice,
-    video_context: ID3D11VideoContext,
-    video_context1: ID3D11VideoContext1,
+    device: ID3D11VideoDevice,
+    context: ID3D11VideoContext,
+    context1: ID3D11VideoContext1,
     processor: Option<ProcessorState>,
 }
 
@@ -122,24 +122,26 @@ unsafe impl Send for HardwareConverter {}
 impl HardwareConverter {
     /// Creates a reusable converter on the shared [`Graphics`] device.
     pub fn new(graphics: Arc<Graphics>) -> Result<Self, HardwareConverterError> {
-        let video_device = graphics
+        let device = graphics
             .device()
             .cast::<ID3D11VideoDevice>()
             .map_err(|_| HardwareConverterError::Create("D3D11 video device is unavailable"))?;
-        let video_context = graphics
+
+        let context = graphics
             .context()
             .cast::<ID3D11VideoContext>()
             .map_err(|_| HardwareConverterError::Create("D3D11 video context is unavailable"))?;
-        let video_context1 = graphics
+
+        let context1 = graphics
             .context()
             .cast::<ID3D11VideoContext1>()
             .map_err(|_| HardwareConverterError::Create("D3D11.1 video context is unavailable"))?;
 
         Ok(Self {
             graphics,
-            video_device,
-            video_context,
-            video_context1,
+            device,
+            context,
+            context1,
             processor: None,
         })
     }
@@ -163,11 +165,13 @@ impl HardwareConverter {
             source.GetDesc(&mut description);
             description
         };
+
         let target_desc = unsafe {
             let mut description = D3D11_TEXTURE2D_DESC::default();
             target.GetDesc(&mut description);
             description
         };
+
         Self::validate_textures(&source_desc, &target_desc)?;
         self.ensure_processor(
             source_desc.Width,
@@ -181,6 +185,7 @@ impl HardwareConverter {
             DXGI_FORMAT_NV12 => DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
             _ => DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
         };
+
         let processor = self
             .processor
             .as_ref()
@@ -193,11 +198,13 @@ impl HardwareConverter {
             source_desc.Format,
             D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT,
         )?;
+
         Self::check_format(
             &processor.enumerator,
             target_desc.Format,
             D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT,
         )?;
+
         let supported = unsafe {
             processor.enumerator.CheckVideoProcessorFormatConversion(
                 source_desc.Format,
@@ -213,37 +220,39 @@ impl HardwareConverter {
             ));
         }
 
-        let input_view =
-            Self::create_input_view(&self.video_device, &processor.enumerator, source)?;
-        let output_view =
-            Self::create_output_view(&self.video_device, &processor.enumerator, target)?;
+        let input_view = Self::create_input_view(&self.device, &processor.enumerator, source)?;
+        let output_view = Self::create_output_view(&self.device, &processor.enumerator, target)?;
 
         let source_rect = Self::texture_rect(source_desc.Width, source_desc.Height)?;
         let target_rect = Self::texture_rect(target_desc.Width, target_desc.Height)?;
         unsafe {
-            self.video_context.VideoProcessorSetStreamFrameFormat(
+            self.context.VideoProcessorSetStreamFrameFormat(
                 &processor.processor,
                 0,
                 D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
             );
-            self.video_context.VideoProcessorSetStreamSourceRect(
+
+            self.context.VideoProcessorSetStreamSourceRect(
                 &processor.processor,
                 0,
                 true,
                 Some(&source_rect),
             );
-            self.video_context.VideoProcessorSetStreamDestRect(
+
+            self.context.VideoProcessorSetStreamDestRect(
                 &processor.processor,
                 0,
                 true,
                 Some(&target_rect),
             );
-            self.video_context1.VideoProcessorSetStreamColorSpace1(
+
+            self.context1.VideoProcessorSetStreamColorSpace1(
                 &processor.processor,
                 0,
                 input_color_space,
             );
-            self.video_context1
+
+            self.context1
                 .VideoProcessorSetOutputColorSpace1(&processor.processor, output_color_space);
         }
 
@@ -252,16 +261,19 @@ impl HardwareConverter {
             pInputSurface: ManuallyDrop::new(Some(input_view)),
             ..Default::default()
         };
+
         let result = unsafe {
-            self.video_context.VideoProcessorBlt(
+            self.context.VideoProcessorBlt(
                 &processor.processor,
                 &output_view,
                 0,
                 std::slice::from_ref(&stream),
             )
         };
+
         let input_view = ManuallyDrop::into_inner(stream.pInputSurface);
         drop(input_view);
+
         result.map_err(|_| HardwareConverterError::Convert("video processor blit failed"))
     }
 
@@ -330,17 +342,19 @@ impl HardwareConverter {
             OutputHeight: output_height,
             Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
         };
-        let enumerator = unsafe {
-            self.video_device
-                .CreateVideoProcessorEnumerator(&description)
-        }
-        .map_err(|_| HardwareConverterError::Create("video processor enumerator is unavailable"))?;
+
+        let enumerator = unsafe { self.device.CreateVideoProcessorEnumerator(&description) }
+            .map_err(|_| {
+                HardwareConverterError::Create("video processor enumerator is unavailable")
+            })?;
+
         let enumerator1 = enumerator
             .cast::<ID3D11VideoProcessorEnumerator1>()
             .map_err(|_| {
                 HardwareConverterError::Create("D3D11.1 video processor enumerator is unavailable")
             })?;
-        let processor = unsafe { self.video_device.CreateVideoProcessor(&enumerator1, 0) }
+
+        let processor = unsafe { self.device.CreateVideoProcessor(&enumerator1, 0) }
             .map_err(|_| HardwareConverterError::Create("video processor is unavailable"))?;
 
         self.processor = Some(ProcessorState {
@@ -386,6 +400,7 @@ impl HardwareConverter {
                 },
             },
         };
+
         let mut view = None;
         unsafe {
             video_device.CreateVideoProcessorInputView(
@@ -415,6 +430,7 @@ impl HardwareConverter {
                 Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
             },
         };
+
         let mut view = None;
         unsafe {
             video_device.CreateVideoProcessorOutputView(
@@ -437,6 +453,7 @@ impl HardwareConverter {
         let width = i32::try_from(width).map_err(|_| {
             HardwareConverterError::Convert("texture width exceeds processor range")
         })?;
+
         let height = i32::try_from(height).map_err(|_| {
             HardwareConverterError::Convert("texture height exceeds processor range")
         })?;
@@ -451,7 +468,7 @@ impl HardwareConverter {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum TextureDownloadError {
+pub enum TextureDownloadError {
     #[error(transparent)]
     Windows(#[from] windows::core::Error),
 
@@ -469,13 +486,13 @@ pub(crate) enum TextureDownloadError {
 }
 
 /// Converts one producer-independent texture into a CPU-readable NV12 buffer.
-pub(crate) struct TextureDownloader {
+pub struct TextureDownloader {
     graphics: Arc<Graphics>,
     converter: HardwareConverter,
 }
 
 impl TextureDownloader {
-    pub(crate) fn new(graphics: Arc<Graphics>) -> Result<Self, HardwareConverterError> {
+    pub fn new(graphics: Arc<Graphics>) -> Result<Self, HardwareConverterError> {
         let converter = HardwareConverter::new(graphics.clone())?;
 
         Ok(Self {
@@ -484,7 +501,7 @@ impl TextureDownloader {
         })
     }
 
-    pub(crate) fn download_nv12(
+    pub fn download_nv12(
         &mut self,
         texture: &Texture,
         width: u32,

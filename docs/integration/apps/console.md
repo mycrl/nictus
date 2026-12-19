@@ -1,176 +1,117 @@
 # Console
 
-> The Console is a browser application that discovers Agents through Gateway, opens SDK-managed sessions, supplies application-owned output elements, and presents real media and statistics.
+> The Console is a native Rust command-line application that discovers Agents through Gateway, drives a terminal UI, and opens a separate resizable Windows video window through the native receiver SDK.
 
 ## Read This When
 
-Read this page before changing Console routes, stream URL parameters, Gateway reconnect behavior, output ownership, controls, or session UI.
+Read this page before changing Console discovery, TUI controls, session creation, audio playback, remote input, the video window event loop, or Console distribution staging.
 
 ## Responsibilities
 
-- Display live Agents from Gateway.
-- Respect Agent codec, resolution, and frame-rate capabilities.
-- Navigate to a stream session with explicit settings.
-- Create Gateway and `@nictus/core` runtime objects.
-- Supply the canvas or video element requested by the SDK.
-- Attach input, audio, fullscreen, and statistics controls.
-- Close sessions and transport resources when leaving the page.
+- Connect to the Broker tonic endpoint and display online Agents.
+- Let the user choose codec, resolution, frame rate, and bitrate advertised by the selected Agent.
+- Create native Gateway sessions and drive `nictus-core` receiver signaling.
+- Create an independent resizable Win32 window and forward its winit events into
+  the core receiver.
+- Toggle audio playback, remote control, and RTX Video enhancement at runtime.
+- Display live WebRTC statistics and Console errors in the terminal UI.
 
 ## Source Map
 
-| Item                          | Path                                             |
-| ----------------------------- | ------------------------------------------------ |
-| Application routes            | `apps/console/src/App.tsx`                       |
-| Gateway runtime and reconnect | `apps/console/src/services/gateway.ts`           |
-| Agent discovery page          | `apps/console/src/pages/Agents.tsx`              |
-| Stream page                   | `apps/console/src/pages/Stream.tsx`              |
-| Stream controls               | `apps/console/src/components/StreamControls.tsx` |
-| Statistics overlay            | `apps/console/src/components/StreamStats.tsx`    |
+| Item                    | Path                                   |
+| ----------------------- | -------------------------------------- |
+| Startup and arguments   | `app/console/src/main.rs`              |
+| Shared UI model         | `app/console/src/model.rs`             |
+| Gateway/controller loop | `app/console/src/controller.rs`        |
+| Broker tonic connection | `app/console/src/broker.rs`            |
+| Terminal UI             | `app/console/src/tui.rs`               |
+| Winit window handler    | `app/console/src/window.rs`            |
+| Session worker          | `app/console/src/session/mod.rs`       |
+| Core/gateway signaling  | `app/console/src/session/signaling.rs` |
+| Native Console Gateway  | `gateway/src/console.rs`               |
+| Core audio playback     | `core/src/receiver/audio.rs`           |
+| Core remote input       | `core/src/receiver/input.rs`           |
 
 ## Design
 
-### Configuration Model
+### Process Structure
 
-The Console has no persistent server-side configuration file. Configuration is
-split between:
+- The main thread runs the winit event loop and owns created video windows.
+- A terminal UI thread renders with `ratatui` and reads keyboard commands with `crossterm`.
+- A Tokio controller owns the tonic Channel, Agent event stream, and session lifecycle.
+- Each open session runs on a dedicated worker thread with a current-thread Tokio runtime. The worker owns the `Receiver` and gateway session stream; decoding, D3D11 rendering, audio playback, and remote input behavior stay inside `nictus-core`.
 
-- The Broker origin that served the application.
-- Agent capabilities returned by Gateway.
-- Stream URL query parameters.
-- In-page controls.
+The model is shared through a small mutex-protected façade. The TUI reads snapshots; the controller and session worker publish state and statistics through model methods.
 
-### Browser Endpoints
+### Broker Connection
 
-The browser uses the same origin as the Broker:
-
-```text
-HTTP  /api/console/stream -> WS
-HTTPS /api/console/stream -> WSS
-```
-
-No separate Console signaling endpoint is required.
-
-### Stream URL Parameters
-
-| Parameter  | Values or meaning                |
-| ---------- | -------------------------------- |
-| `agent`    | Selected Agent ID                |
-| `codec`    | `h264`, `hevc`, or `av1`         |
-| `renderer` | `auto`, `webgpu`, or `video`     |
-| `width`    | Positive output width            |
-| `height`   | Positive output height           |
-| `fps`      | Positive frame rate              |
-| `bitrate`  | Positive bitrate ceiling in kbps |
-
-Example:
+`broker::connect` passes `--broker-url` directly to a tonic Endpoint:
 
 ```text
-/stream?agent=<id>&codec=h264&renderer=auto&width=1920&height=1080&fps=60&bitrate=12000
+http://host:port  -> cleartext HTTP/2
+https://host:port -> tonic TLS
 ```
 
-The Agent page generates this URL only from capabilities advertised by the
-selected Agent.
+Private Brokers can be verified with `--broker-ca-certificate`. Public roots remain trusted. The controller watches Agent discovery events and retries a lost connection after three seconds.
 
-### Runtime Settings
+### Session Creation
 
-The Stream page sets:
+1. The user selects an online Agent and presses Enter in the TUI.
+2. The controller calls `ConsoleClient::open_session` with the selected `VideoSettings`.
+3. The winit application creates a separate resizable video window.
+4. The session worker creates `Receiver` through `Nictus::create_receiver` and starts negotiation.
+5. Core signaling callbacks become Gateway signals; remote answers and ICE candidates are applied with `Receiver::on_signal`.
+6. The worker forwards winit window and device events into the core receiver and polls statistics once per second.
 
-```ts
-new MediaSessionConfig({
-    audioEnabled: true,
-    output,
-    inputElement: outputContainer,
-    renderBackend: request.renderBackend,
-});
-```
+### Runtime Controls
 
-The SDK owns media binding, WebRTC, input behavior, jitter buffering, and
-statistics. The React page owns DOM mounting and lifecycle.
+- `a` calls the core audio playback toggle. The audio section is always negotiated so audio can be enabled after connection without renegotiating.
+- `m` calls the core remote-control toggle. Core owns keyboard/mouse mapping, held-key cleanup, and pointer capture.
+- `e` cycles core RTX Video Super Resolution off, Low, Medium, High, and Ultra.
+- `d` or Esc disconnects the active session; `q` or Ctrl+C exits.
+- Core uses absolute pointer coordinates while the host cursor is visible and locks the window for relative movement while the host cursor is hidden.
+- Core maps pointer input to the aspect-fitted video rectangle inside the resizable window.
 
-## Implementation
+### Window Lifecycle
 
-### Gateway Connection
+The native window is created by `WindowApplication` on the main winit thread. Raw winit `WindowEvent` and `DeviceEvent` values are forwarded to the session worker through `SessionCommand`, which calls `Receiver::handle_window_event` and `Receiver::handle_device_event`. Core handles resize, redraw, focus, keyboard, pointer, wheel, host-cursor lock state, and presentation; Console does not translate input or touch renderer state.
 
-`GatewayRuntime`:
-
-- Creates the Console WebSocket transport.
-- Creates the WASM Gateway and `Nictus` SDK instance.
-- Subscribes to Agent events while discovery listeners exist.
-- Reconnects with bounded exponential backoff.
-- Replaces stale Gateway and session-service instances if the transport closes.
-
-Local outbound WebSocket bytes are queued until the socket opens.
-
-### Agent Discovery
-
-The Agents page consumes `AgentList`, `AgentOnline`, `AgentUpdated`,
-`AgentOffline`, and `SnapshotUpdated` events. It also queries active sessions to
-prevent connecting to an already occupied Agent.
-
-Snapshot bytes are displayed through object URLs, and previous URLs are revoked
-when Agents disappear or snapshots are replaced.
-
-### Stream Creation
-
-The Stream page:
-
-1. Parses and validates query parameters.
-2. Creates the output provider.
-3. Opens a `MediaSession`.
-4. Calls `session.start()`.
-5. Attaches state, host-cursor, pointer-capture, audio, error, and close
-   listeners.
-6. Subscribes to real `StreamStats`.
-7. Closes the session and removes generated elements on unmount.
-
-### Renderer Selection
-
-The `renderer` query value becomes `renderBackend`:
-
-- `auto`: WebGPU when available, native video otherwise.
-- `webgpu`: require a canvas and WebGPU.
-- `video`: use the native video path.
-
-The output provider creates only the element requested by the SDK.
-
-### Browser Input
-
-The Console attaches input to its output container. Remote control starts only
-after the user enables it. The SDK presents host cursor visibility and Pointer
-Lock state through media events.
+Closing the video window ends its session and returns the TUI to node selection. Quitting the TUI sends a close command, waits briefly for the worker, and exits the event loop.
 
 ## Collaborators
 
-| Collaborator      | Interaction                                                   |
-| ----------------- | ------------------------------------------------------------- |
-| Broker            | Serves assets and Console Gateway WebSocket                   |
-| `@nictus/gateway` | Discovery, session parameters, signaling stream, Agent events |
-| `@nictus/core`    | Media session, renderer, input, audio, statistics, jitter     |
-| Agent             | Sends media and receives Console input over WebRTC            |
+| Collaborator          | Interaction                                                    |
+| --------------------- | -------------------------------------------------------------- |
+| Broker                | Tonic Channel, discovery events, session signaling bridge       |
+| `nictus-gateway`      | Native `ConsoleClient`, event stream, and session stream       |
+| `nictus-core`         | Decoding, rendering, audio playback, input, and window events  |
+| `winit`               | Native resizable window creation and event forwarding          |
+| `ratatui`/`crossterm` | Terminal UI rendering and keyboard controls                    |
 
 ## Invariants and Failure Handling
 
-- Discovery and stream choices use real Agent capabilities.
-- The Console does not invent codecs, resolutions, frame rates, or statistics.
-- The application owns output DOM lifecycle; the SDK owns media binding.
-- Input remains disabled until explicitly enabled by the user.
-- Session creation failure removes generated output elements.
-- Reconnect stops when there are no discovery listeners or the runtime closes.
-- HTTPS automatically selects WSS for the Console signaling socket.
+- Session choices come from Agent capabilities; the Console does not invent codec, resolution, or frame-rate values.
+- Only one Console session is active at a time.
+- The video window never exposes D3D11 or swap-chain objects to the TUI thread.
+- Input remains disabled until the user enables Control.
+- Core releases every held remote key and mouse button when Control is disabled, focus is lost, the window closes, or `Receiver::shutdown` runs.
+- Core reports audio device failure through `AudioPlaybackState::Unavailable`; playback failure does not close the media session.
+- RTX Video enhancement failure falls back inside core rendering and is shown as `unavailable`.
+- A Broker disconnect closes the active gRPC streams and retries discovery automatically.
+- Console logs go to `nictus-console.log` (or `--log-file`) so tracing never corrupts the terminal UI.
 
 ## Change Checklist
 
 ```powershell
-yarn workspace @nictus/core typecheck
-yarn build:console
+cargo clippy -p nictus-console --all-targets -- -D warnings
+cargo build -p nictus-console
 ```
 
-Browser rendering, Pointer Lock, audio autoplay, reconnect, and codec behavior
-require validation by the user.
+Audio devices, real video decode/presentation, resize behavior, input injection, and TUI interaction require validation by the user.
 
 ## Related Documents
 
 - [Broker](broker.md)
-- [Browser MediaSession](../../core/receiver/sdk/session.md)
-- [Browser render backends](../../core/receiver/render/backend.md)
-- [Browser input](../../core/receiver/input/input.md)
+- [Gateway](../gateway.md)
+- [Native receiver](../../core/receiver.md)
+- [Core renderer](../../core/render.md)

@@ -6,13 +6,14 @@ use std::{path::PathBuf, str::FromStr, sync::Arc};
 
 use anyhow::Result;
 use clap::{ArgAction, Parser, builder::PossibleValuesParser};
-use nictus_agent::config::VideoCodec;
-use nictus_core::{Runtime, graphics::adapter::AdapterSelection, rtc::VideoResolution};
+use nictus_core::{
+    Runtime, codec::VideoCodecId, graphics::adapter::AdapterSelection, rtc::VideoResolution,
+};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
 use url::Url;
 
-use crate::broker::BrokerService;
+use crate::broker::AgentRunner;
 
 /// Requests the high-performance NVIDIA GPU through the NVIDIA Optimus driver
 /// convention. The driver reads this exported data symbol from the executable.
@@ -31,11 +32,7 @@ pub static NvOptimusEnablement: u32 = 1;
 pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 
 #[derive(Debug, Parser, Clone)]
-#[command(
-    name = "agent-worker",
-    version,
-    about = "Nictus headless streaming agent"
-)]
+#[command(name = "agent", version, about = "Nictus headless streaming agent")]
 pub struct Args {
     #[arg(long)]
     pub id: String,
@@ -121,6 +118,34 @@ pub struct Args {
     pub stream_codecs: Vec<VideoCodec>,
 }
 
+#[derive(Debug, Clone)]
+pub struct VideoCodec {
+    pub id: VideoCodecId,
+    pub encoder: Option<String>,
+}
+
+impl FromStr for VideoCodec {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let (id, encoder) = match value.split_once('=') {
+            Some((id, encoder)) => (id, Some(encoder)),
+            None => (value, None),
+        };
+
+        let id = id
+            .parse::<VideoCodecId>()
+            .map_err(|error| format!("Invalid video codec: {error}"))?;
+        let encoder = encoder.map(str::to_owned);
+
+        if encoder.as_deref() == Some("") {
+            return Err("Encoder name cannot be empty".to_owned());
+        }
+
+        Ok(Self { id, encoder })
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
@@ -151,7 +176,7 @@ async fn main() -> Result<()> {
     let nictus =
         Arc::new(runtime.create_nictus_with_adapter_selection(args.graphics_adapter.clone())?);
 
-    let result = BrokerService::run(args, nictus).await;
+    let result = AgentRunner::run(args, nictus).await;
 
     drop(runtime);
 

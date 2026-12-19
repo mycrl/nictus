@@ -7,30 +7,18 @@
 pub mod audio;
 pub mod video;
 
-use std::sync::OnceLock;
-
-use windows::Win32::{
-    Foundation::S_FALSE,
-    Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
-        CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
-        GetMonitorInfoW, HMONITOR, MONITORINFO, ReleaseDC, SRCCOPY, SelectObject,
-    },
-    System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize},
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
+    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW,
+    HMONITOR, MONITORINFO, ReleaseDC, SRCCOPY, SelectObject,
 };
 
 use crate::sender::capture::video::MonitorId;
-
-static WINRT_INITIALIZED: OnceLock<std::result::Result<(), String>> = OnceLock::new();
 
 /// Errors returned by display discovery, live capture, and snapshots.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum CaptureError {
-    /// The Windows Runtime could not be initialized for capture.
-    #[error("Windows Runtime initialization failed: {0}")]
-    WindowsRuntime(String),
-
     /// Monitor discovery failed.
     #[error("monitor discovery failed: {0}")]
     Monitor(#[from] windows_capture::monitor::Error),
@@ -58,23 +46,6 @@ pub enum CaptureError {
 
 /// Result type used by this crate.
 pub type Result<T> = std::result::Result<T, CaptureError>;
-
-/// Initializes the process-wide Windows Runtime apartment used by graphics
-/// capture.
-///
-/// `windows-capture` initializes WinRT on every capture worker and releases its
-/// thread initialization when that worker exits. Keep one MTA reference alive
-/// for the process lifetime so capture threads can be created repeatedly.
-pub(crate) fn initialize_runtime() -> Result<()> {
-    match WINRT_INITIALIZED.get_or_init(|| match unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {
-        Ok(()) => Ok(()),
-        Err(error) if error.code() == S_FALSE => Ok(()),
-        Err(error) => Err(error.to_string()),
-    }) {
-        Ok(()) => Ok(()),
-        Err(error) => Err(CaptureError::WindowsRuntime(error.clone())),
-    }
-}
 
 /// One CPU-readable screen snapshot.
 ///

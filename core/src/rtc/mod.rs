@@ -173,7 +173,7 @@ pub enum InitializeError {
 /// Returns [`InitializeError::InitializeFailed`] when `rtc_initialize` fails.
 /// The log hook is already installed then.
 ///
-pub(crate) fn initialize() -> Result<(), InitializeError> {
+pub fn initialize() -> Result<(), InitializeError> {
     let abi_version = unsafe { crate::cxx::streamer::rtc_get_abi_version() };
     if abi_version != crate::rtc::ABI_VERSION {
         return Err(InitializeError::AbiMismatch {
@@ -199,7 +199,7 @@ pub(crate) fn initialize() -> Result<(), InitializeError> {
 /// another librtc object after this returns is not supported. WebRTC writes
 /// later logs to stderr again.
 ///
-pub(crate) fn shutdown() {
+pub fn shutdown() {
     unsafe {
         crate::cxx::streamer::rtc_shutdown();
     }

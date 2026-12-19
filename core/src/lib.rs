@@ -28,7 +28,6 @@ use crate::{
     },
     rtc::{InitializeError, initialize as initialize_streamer, shutdown as shutdown_streamer},
     sender::{
-        capture::{CaptureError, initialize_runtime},
         desktop::{
             DesktopSender, DesktopSenderConfig, DesktopSenderResult, select_hardware_encoder,
         },
@@ -80,9 +79,6 @@ pub enum RuntimeError {
     /// The one-shot runtime was already shut down.
     #[error("the Nictus runtime has already been shut down")]
     Closed,
-    /// Windows Runtime initialization failed.
-    #[error("capture runtime initialization failed: {0}")]
-    Capture(#[from] CaptureError),
     /// WebRTC or ABI initialization failed.
     #[error(transparent)]
     Rtc(#[from] InitializeError),
@@ -106,10 +102,12 @@ impl Drop for RuntimeInner {
 
 /// Owns the process-wide Nictus capture and WebRTC lifecycle.
 ///
-/// Creating a runtime initializes WinRT, librtc, and log handlers. The runtime
-/// can be created once per process. Dropping the final runtime owner shuts
-/// those process-wide services down; [`Nictus`] values created from this
-/// runtime keep it alive until they are dropped.
+/// Creating a runtime initializes librtc and log handlers. The runtime can be
+/// created once per process. Dropping the final runtime owner shuts those
+/// process-wide services down; [`Nictus`] values created from this runtime keep
+/// it alive until they are dropped. Capture workers initialize their own WinRT
+/// apartments, so creating a runtime does not change the calling thread's COM
+/// apartment.
 ///
 /// ```no_run
 /// use nictus_core::Runtime;
@@ -143,13 +141,6 @@ impl Runtime {
             Ok(_) => {}
             Err(RUNTIME_ACTIVE) => return Err(RuntimeError::AlreadyActive),
             Err(RUNTIME_CLOSED) | Err(_) => return Err(RuntimeError::Closed),
-        }
-
-        if let Err(error) = initialize_runtime() {
-            RUNTIME_STATE.store(RUNTIME_CLOSED, Ordering::Release);
-            tracing::error!(target: "nictus", %error, "capture runtime initialization failed");
-
-            return Err(error.into());
         }
 
         if let Err(error) = initialize_streamer() {

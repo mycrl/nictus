@@ -1,10 +1,7 @@
-import { existsSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { AgentInstaller } from "./scripts/agent-installer.js";
-import { BrokerImage } from "./scripts/broker-image.js";
 import { BuildPaths } from "./scripts/build-paths.js";
 import { parseCommandLine } from "./scripts/cli.js";
 import { Distribution } from "./scripts/distribution/index.js";
@@ -13,7 +10,7 @@ import { NativeDependencies } from "./scripts/native/index.js";
 import { Toolchain } from "./scripts/toolchain.js";
 
 /**
- * Orchestrates dependency setup, host builds, and distribution staging.
+ * Orchestrates dependency setup, Rust builds, and distribution staging.
  */
 class BuildApplication {
     constructor(root, selection) {
@@ -27,27 +24,15 @@ class BuildApplication {
         this.cargoProfile = this.options.debug ? "debug" : "release";
         this.distribution = new Distribution(
             this.paths,
-            this.toolchain,
             this.filesystem,
             this.profile,
             this.cargoProfile,
         );
-        this.agentInstaller = new AgentInstaller(
-            this.paths,
-            this.toolchain,
-            this.filesystem,
-            this.distribution,
-            this.cargoProfile,
-        );
-        this.brokerImage = new BrokerImage(this.paths, this.toolchain);
     }
 
     async run() {
-        if (this.command !== "gateway" && process.platform !== "win32") {
-            throw new Error(
-                "Full SDK, agent, and distribution builds require Windows. " +
-                    "Run `node build.js gateway` on this host.",
-            );
+        if (process.platform !== "win32") {
+            throw new Error("Nictus SDK, application, and distribution builds require Windows.");
         }
 
         if (this.options.clean) {
@@ -56,84 +41,32 @@ class BuildApplication {
 
         if (this.command === "setup") {
             await this.setup();
-        } else if (this.command === "build") {
-            await this.build();
         } else {
-            await this.toolchain.phase("WebAssembly Gateway", () => this.buildGatewayWasm());
+            await this.build();
         }
     }
 
     async setup() {
-        if (!this.options.skipInstall) {
-            await this.toolchain.phase("JavaScript dependencies", () =>
-                this.toolchain.runYarn(["install", "--frozen-lockfile"]),
-            );
-        }
-
-        await this.toolchain.phase("Native dependencies", () =>
-            this.native.setupNative(),
-        );
+        await this.toolchain.phase("Native dependencies", () => this.native.setup());
 
         console.log("\nSetup complete.");
     }
 
     async build() {
-        if (!this.options.skipInstall && !existsSync(path.join(this.paths.root, "node_modules"))) {
-            await this.toolchain.phase("JavaScript dependencies", () =>
-                this.toolchain.runYarn(["install", "--frozen-lockfile"]),
-            );
-        }
-
-        const buildHost = !this.options.skipNative && !this.options.skipRust;
-        if (buildHost) {
-            await this.native.assertPrepared();
-        }
-
-        if (!this.options.skipRust) {
-            await this.toolchain.phase("Rust media and control services", () =>
-                this.buildRust(buildHost),
-            );
-
-            if (buildHost) {
-                await this.toolchain.phase("Single-file Agent installer", () =>
-                    this.agentInstaller.build(),
-                );
-            }
-        }
-
-        await this.toolchain.phase("Stage distribution", () => this.distribution.stage(buildHost));
-
-        if (!this.options.skipDocker) {
-            await this.toolchain.phase("Broker container image", () => this.brokerImage.build());
-        }
+        await this.toolchain.phase("Verify native dependencies", () => this.native.verify());
+        await this.toolchain.phase("Rust workspace", () => this.buildRust());
+        await this.toolchain.phase("Stage distribution", () => this.distribution.stage());
 
         console.log(`\nArtifacts: ${this.paths.distRoot}`);
     }
 
-    buildGatewayWasm() {
-        const wasmPack = this.toolchain.findExecutable("wasm-pack", ["--version"]);
-        if (!wasmPack) {
-            this.toolchain.run(this.toolchain.cargoExecutable(), [
-                "install",
-                "wasm-pack",
-                "--locked",
-            ]);
-        }
-
-        this.toolchain.runYarn(["workspace", "@nictus/gateway", "build"]);
-    }
-
-    buildRust(buildHost) {
-        const packages = ["-p", "nictus-gateway", "-p", "nictus-broker", "-p", "nictus-core"];
-        if (buildHost) {
-            packages.push("-p", "nictus-agent");
-        }
-
-        this.toolchain.run(
-            this.toolchain.cargoExecutable(),
-            ["build", "--profile", this.cargoProfile, ...packages],
-            { env: this.toolchain.rustEnvironment() },
-        );
+    buildRust() {
+        this.toolchain.run(this.toolchain.cargoExecutable(), [
+            "build",
+            "--workspace",
+            "--profile",
+            this.cargoProfile,
+        ]);
     }
 
     async cleanOutputs() {

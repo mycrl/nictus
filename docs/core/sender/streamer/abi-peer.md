@@ -118,7 +118,8 @@ cargo clippy -p nictus-core --all-targets -- -D warnings
 cargo test -p nictus-core --doc
 ```
 
-If `rtc.h` changes, update both ABI versions, rebuild librtc, and rebuild `gateway/dist` when the public bridge changes.
+If `rtc.h` changes, update both ABI versions, rebuild librtc, and rebuild
+affected native consumers when the public bridge changes.
 
 ## Related Documents
 

@@ -29,14 +29,14 @@ use crate::{
     },
 };
 
-pub(super) struct IBridgeStatus;
+pub struct IBridgeStatus;
 
 impl IBridgeStatus {
-    pub(super) fn guard(callback: impl FnOnce() -> ICodecStatus) -> ICodecStatus {
+    pub fn guard(callback: impl FnOnce() -> ICodecStatus) -> ICodecStatus {
         catch_unwind(AssertUnwindSafe(callback)).unwrap_or(ICodecStatusInternal as ICodecStatus)
     }
 
-    pub(super) fn from_error(error: &ICodecError) -> ICodecStatus {
+    pub fn from_error(error: &ICodecError) -> ICodecStatus {
         match error {
             ICodecError::InvalidArgument(_) => ICodecStatusInvalidArgument as ICodecStatus,
             ICodecError::Unsupported(_) => ICodecStatusUnsupported as ICodecStatus,
@@ -47,11 +47,11 @@ impl IBridgeStatus {
 }
 
 impl IVideoFrame {
-    pub(super) fn from_decoded_frame(frame: DecodedVideoFrame) -> CodecResult<Self> {
+    pub fn from_decoded_frame(frame: DecodedVideoFrame) -> CodecResult<Self> {
         crate::rtc::media::decoded_frame_to_raw(frame)
             .map_err(|_| ICodecError::InvalidArgument("invalid decoded video frame"))
     }
-    pub(super) unsafe fn release_decoded(frame: *mut Self) {
+    pub unsafe fn release_decoded(frame: *mut Self) {
         let Some(frame) = (unsafe { frame.as_mut() }) else {
             return;
         };
@@ -113,7 +113,7 @@ static ENCODER_METHODS: ICodecVideoEncoderMethods = ICodecVideoEncoderMethods {
 };
 
 #[repr(C)]
-pub(crate) struct IEncoderFactoryHandle {
+pub struct IEncoderFactoryHandle {
     interface: ICodecVideoEncoderFactory,
     factory: Box<dyn IVideoEncoderFactory>,
 }
@@ -218,7 +218,7 @@ unsafe extern "C" fn encoder_destroy(interface: *mut ICodecVideoEncoder) {
 }
 
 impl IEncoderFactoryHandle {
-    pub(crate) fn create(factory: Box<dyn IVideoEncoderFactory>) -> *mut ICodecVideoEncoderFactory {
+    pub fn create(factory: Box<dyn IVideoEncoderFactory>) -> *mut ICodecVideoEncoderFactory {
         let mut handle = Box::new(Self {
             interface: ICodecVideoEncoderFactory {
                 abi_version: crate::rtc::ABI_VERSION,
@@ -578,7 +578,7 @@ static DECODER_METHODS: ICodecVideoDecoderMethods = ICodecVideoDecoderMethods {
 };
 
 #[repr(C)]
-pub(crate) struct IDecoderFactoryHandle {
+pub struct IDecoderFactoryHandle {
     interface: ICodecVideoDecoderFactory,
     factory: Box<dyn IVideoDecoderFactory>,
 }
@@ -590,7 +590,7 @@ struct IDecoderHandle {
 }
 
 impl IDecoderFactoryHandle {
-    pub(crate) fn create(factory: Box<dyn IVideoDecoderFactory>) -> *mut ICodecVideoDecoderFactory {
+    pub fn create(factory: Box<dyn IVideoDecoderFactory>) -> *mut ICodecVideoDecoderFactory {
         let mut handle = Box::new(Self {
             interface: ICodecVideoDecoderFactory {
                 abi_version: crate::rtc::ABI_VERSION,

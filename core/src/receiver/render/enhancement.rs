@@ -17,8 +17,7 @@ pub enum VideoEnhancementQuality {
 }
 
 impl VideoEnhancementQuality {
-    #[cfg(nictus_rtx_video)]
-    pub(super) const fn ngx_level(self) -> u32 {
+    pub const fn ngx_level(self) -> u32 {
         match self {
             Self::Low => 1,
             Self::Medium => 2,
@@ -58,6 +57,6 @@ pub enum VideoEnhancementState {
     Disabled,
     /// Enhancement is ready and will be used for eligible frames.
     Active,
-    /// The SDK was not built in, or this GPU, driver, or evaluation failed.
+    /// This GPU or driver does not support VSR, or initialization or evaluation failed.
     Unavailable,
 }

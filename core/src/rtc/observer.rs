@@ -315,7 +315,7 @@ unsafe extern "C" fn on_track_callback(
     }
 }
 
-pub(crate) struct Observer(*const crate::cxx::streamer::RTCObserver);
+pub struct Observer(*const crate::cxx::streamer::RTCObserver);
 
 unsafe impl Send for Observer {}
 unsafe impl Sync for Observer {}

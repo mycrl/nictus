@@ -12,7 +12,7 @@ Read this page to understand the boundary between `nictus-core`, Gateway, Broker
 | ---------- | ------------------------------------------------ | -------------------------------------------------------------- |
 | Core       | `nictus-core`                                    | Sending, receiving, decoding, rendering, statistics, and input |
 | Control    | Agent, Broker, Console                           | Registration, discovery, session creation, and presence        |
-| Signaling  | Gateway and application WebSocket transports     | SDP and ICE forwarding; media never crosses the Broker         |
+| Signaling  | Gateway over tonic gRPC                         | SDP and ICE forwarding; media never crosses the Broker         |
 | Reference  | `app/agent`, `app/broker`, future native Console | Composes core and Gateway without adding product services      |
 
 ## Source Map
@@ -34,7 +34,7 @@ Read this page to understand the boundary between `nictus-core`, Gateway, Broker
 
 ### SDK First
 
-`nictus-core` does not depend on Gateway, Broker, Console, or protorpc. Applications provide signaling transports and feed remote descriptions back into a sender or receiver session.
+`nictus-core` does not depend on Gateway, Broker, Console, or tonic. Applications provide signaling transports and feed remote descriptions back into a sender or receiver session.
 
 ### Unified D3D11 Graphics
 

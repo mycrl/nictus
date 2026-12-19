@@ -6,6 +6,6 @@
 
 | Document              | Description                                                                                  | Keywords                 |
 | --------------------- | -------------------------------------------------------------------------------------------- | ------------------------ |
-| [Agent](agent.md)     | `agent.toml`, startup, graphics selection, capture, streaming, TLS, and session isolation.   | agent.toml, TLS, codec   |
-| [Broker](broker.md)   | HTTP/HTTPS server, WebSocket endpoints, TLS, ICE servers, discovery, and session routing.    | broker, TLS, ICE         |
-| [Console](console.md) | Browser routes, session URL parameters, discovery UI, output ownership, and SDK integration. | console, renderer, query |
+| [Agent](agent.md)     | Command-line startup, graphics selection, capture, streaming, TLS, and session isolation.    | command line, TLS, codec |
+| [Broker](broker.md)   | Tonic gRPC endpoints, TLS, ICE servers, discovery, and session routing.                      | broker, gRPC, TLS        |
+| [Console](console.md) | Native TUI discovery, session controls, audio/input toggles, and resizable video window.     | console, TUI, renderer    |

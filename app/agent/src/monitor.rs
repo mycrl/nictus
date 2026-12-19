@@ -17,16 +17,45 @@ use tokio::{task::spawn_blocking, time::sleep};
 
 use crate::Args;
 
-pub struct Monitor;
+/// Finds the configured display with a deterministic fallback order.
+pub struct MonitorCatalog;
 
-impl Monitor {
+impl MonitorCatalog {
+    /// Resolves a configured device or friendly name to one active display.
+    pub fn find(wanted: Option<&str>) -> Result<MonitorInfo> {
+        let monitors = list_monitors().context("failed to enumerate displays")?;
+
+        if let Some(wanted) = wanted
+            && !monitors
+                .iter()
+                .any(|monitor| monitor.device_name == wanted || monitor.name == wanted)
+        {
+            tracing::warn!(%wanted, "configured monitor is unavailable; using a fallback");
+        }
+
+        wanted
+            .and_then(|wanted| {
+                monitors
+                    .iter()
+                    .find(|monitor| monitor.device_name == wanted || monitor.name == wanted)
+            })
+            .or_else(|| monitors.iter().find(|monitor| monitor.primary))
+            .or_else(|| monitors.first())
+            .cloned()
+            .context("no active display is available")
+    }
+}
+
+pub struct SnapshotMonitor;
+
+impl SnapshotMonitor {
     pub const PREVIEW_MAX_WIDTH: u32 = 480;
     pub const PREVIEW_MAX_HEIGHT: u32 = 300;
     pub const PREVIEW_JPEG_QUALITY: u8 = 80;
 
     /// Periodically captures and uploads one console preview.
     pub async fn run(client: AgentClient, args: Args) -> Result<()> {
-        let monitor = Self::find(args.capture_monitor.as_deref())?;
+        let monitor = MonitorCatalog::find(args.capture_monitor.as_deref())?;
 
         loop {
             match Self::snapshot(monitor.clone()).await {
@@ -97,28 +126,5 @@ impl Monitor {
             Ok(jpeg)
         })
         .await?
-    }
-
-    pub fn find(wanted: Option<&str>) -> Result<MonitorInfo> {
-        let monitors = list_monitors().context("failed to enumerate displays")?;
-
-        if let Some(wanted) = wanted
-            && !monitors
-                .iter()
-                .any(|monitor| monitor.device_name == wanted || monitor.name == wanted)
-        {
-            tracing::warn!(%wanted, "configured monitor is unavailable; using a fallback");
-        }
-
-        wanted
-            .and_then(|wanted| {
-                monitors
-                    .iter()
-                    .find(|monitor| monitor.device_name == wanted || monitor.name == wanted)
-            })
-            .or_else(|| monitors.iter().find(|monitor| monitor.primary))
-            .or_else(|| monitors.first())
-            .cloned()
-            .context("no active display is available")
     }
 }

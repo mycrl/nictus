@@ -423,7 +423,7 @@ impl RTCDataChannel {
     }
 
     /// Create data channel from raw type ptr.
-    pub(crate) fn from_raw(raw: *const crate::cxx::streamer::RTCDataChannel) -> Option<Self> {
+    pub fn from_raw(raw: *const crate::cxx::streamer::RTCDataChannel) -> Option<Self> {
         if !raw.is_null() {
             let label = unsafe { (*raw).label };
             if !label.is_null() {

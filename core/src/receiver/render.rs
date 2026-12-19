@@ -33,15 +33,14 @@ use windows::{
                 },
                 DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
                 DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice,
-                IDXGIFactory2, IDXGIOutput, IDXGISwapChain1, IDXGISwapChain2,
+                IDXGIFactory2, IDXGIOutput, IDXGISwapChain1,
             },
         },
     },
     core::{BOOL, Interface},
 };
 use winit::{
-    dpi::PhysicalSize,
-    raw_window_handle::{HasWindowHandle, RawWindowHandle},
+    dpi::PhysicalSize, platform::windows::WindowExtWindows, raw_window_handle::RawWindowHandle,
     window::Window,
 };
 
@@ -170,11 +169,6 @@ impl ReceiverRenderer {
         let width = size.width.max(1);
         let height = size.height.max(1);
         let swap_chain = Self::create_swap_chain(&graphics, &window, width, height)?;
-        unsafe {
-            swap_chain
-                .cast::<IDXGISwapChain2>()?
-                .SetMaximumFrameLatency(1)?;
-        }
         let backbuffer_view = Self::create_backbuffer_view(&graphics, &swap_chain)?;
 
         Ok(Self {
@@ -281,9 +275,9 @@ impl ReceiverRenderer {
     /// Enabling is lazy: the NVIDIA SDK is initialized the first time this
     /// method is called with an enabled configuration. Disabling stops applying
     /// enhancement without reconstructing the receiver or decoder. If the SDK
-    /// was not built in or the GPU and driver do not support VSR, the state is
-    /// [`VideoEnhancementState::Unavailable`] and rendering continues through
-    /// the normal D3D11 video processor path.
+    /// cannot be initialized, or the GPU and driver do not support VSR, the
+    /// state is [`VideoEnhancementState::Unavailable`] and rendering continues
+    /// through the normal D3D11 video processor path.
     ///
     /// ```no_run
     /// use nictus_core::receiver::render::{
@@ -338,8 +332,10 @@ impl ReceiverRenderer {
         width: u32,
         height: u32,
     ) -> Result<IDXGISwapChain1> {
-        let raw_handle = window
-            .window_handle()
+        // SAFETY: The renderer retains `Arc<Window>` until the swap chain is
+        // released, and DXGI is allowed to create and present the swap chain
+        // from the session worker while that HWND remains alive.
+        let raw_handle = unsafe { window.window_handle_any_thread() }
             .map_err(|_| RenderError::WindowHandleUnavailable)?
             .as_raw();
         let RawWindowHandle::Win32(handle) = raw_handle else {

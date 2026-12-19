@@ -1,41 +1,21 @@
 # Building Nictus
 
-> This guide covers cross-platform gateway builds, the Windows native
-> toolchain, dependency preparation, and common failures.
+> This guide covers the Windows native toolchain, dependency preparation, and
+> common failures.
 
 Nictus desktop capture, the native receiver, and the distributed SDK target
-Windows x64. The WebAssembly gateway can be built from Bash on Linux, macOS, or
-WSL. A complete Windows build produces:
+Windows x64. A complete build produces:
 
-- the Rust agent and broker;
-- the native receiver renderer and WebAssembly gateway;
+- the Rust agent, broker, and native console;
+- the native receiver renderer;
 - the shared native runtime libraries.
 
 The first build is large because WebRTC, FFmpeg, and their dependencies are
 prepared under `third_party/`.
 
-## Build the gateway on Linux, macOS, or WSL
-
-Gateway-only builds have no Windows native dependency and work from Bash:
-
-```bash
-node --version
-yarn --version
-rustup target add wasm32-unknown-unknown
-yarn install --frozen-lockfile
-yarn build:gateway
-```
-
-`wasm-pack` is installed with Cargo automatically when it is missing. The
-equivalent direct command is:
-
-```bash
-node build.js gateway
-```
-
-Full `setup` and `build` commands are intentionally rejected outside Windows
-because they produce the native D3D11 sender, receiver, rendering SDK, agent,
-native libraries, and Windows distribution layout.
+`setup` and `build` commands are rejected outside Windows because they produce
+the native D3D11 sender, receiver, rendering SDK, agent, native libraries, and
+Windows distribution layout.
 
 ## Requirements
 
@@ -55,15 +35,13 @@ native libraries, and Windows distribution layout.
 | --------------------------------------------------- | ---------------------------------------------------------------------- |
 | Git for Windows                                     | Sources, WebRTC `depot_tools`, and FFmpeg preparation                  |
 | Visual Studio with **Desktop development with C++** | MSVC x64 compiler, Windows SDK, MSBuild, native headers, and libraries |
-| Rust stable MSVC toolchain                          | Rust applications, native SDK, and WebAssembly gateway                 |
-| `wasm32-unknown-unknown` Rust target                | Console gateway WebAssembly                                            |
+| Rust stable MSVC toolchain                          | Rust applications and native SDK                                       |
 | Node.js 22 or newer                                 | Build orchestration and console tooling                                |
-| Yarn 1.22                                           | Workspace installation and renderer builds                             |
+| Yarn 1.22                                           | Build tool dependency installation                                     |
 | Python 3                                            | WebRTC build tooling                                                   |
 | Windows SDK                                         | Windows APIs and native libraries                                      |
 
-The build script can clone `depot_tools` automatically. It can also install the
-`wasm-bindgen-cli` Cargo tool if it is not already available.
+The build script can clone `depot_tools` automatically.
 
 ### NVIDIA RTX Video support
 
@@ -89,11 +67,10 @@ SDK license. NVIDIA's SDK terms apply; SDK files remain under ignored
 
 When console input is enabled, the
 [usbip-win2](https://github.com/vadimgrn/usbip-win2) client and its signed UDE
-driver are required. Enable input in `agent.toml`:
+driver are required. Enable input with the Agent command-line option:
 
-```toml
-[input]
-enabled = true
+```powershell
+agent.exe --input true ...
 ```
 
 Nictus starts a loopback USB/IP server and connects it with `usbip.exe`.
@@ -126,7 +103,6 @@ In Visual Studio Installer, install:
 
 ```powershell
 rustup default stable-msvc
-rustup target add wasm32-unknown-unknown
 ```
 
 ### 3. Install Node.js and Yarn
@@ -176,7 +152,8 @@ WebRTC, FFmpeg, and the portable NVIDIA RTX Video SDK:
 yarn setup
 ```
 
-Equivalent command:
+After JavaScript dependencies are installed, the equivalent native-only command
+is:
 
 ```powershell
 node build.js setup
@@ -204,23 +181,21 @@ The complete distribution is written to `dist/`:
 ```text
 dist/
   agent/
-    nictus-agent-setup.msi
+    agent.exe
+    <runtime DLLs>
   broker/
+    broker.exe
     Dockerfile
   console/
+    console.exe
+    <runtime DLLs>
   lib/
   manifest.json
 ```
 
-The Agent directory contains one MSI built with WiX Toolset v5. Its embedded
-CAB includes the service, worker, and runtime DLLs. The default configuration
-comes from `app/agent/agent.toml`.
-
-The build locates `wix.exe` on `PATH`, under `C:\Program Files\WiX Toolset v5.0\bin`,
-or through `WIX_EXE`.
-
-Installed configuration lives in `C:\ProgramData\Nictus\Agent\agent.toml` and
-is marked permanent and never-overwrite so upgrades preserve user changes.
+The Agent directory contains the single headless `agent.exe` and the runtime
+DLLs it needs beside the executable. The build does not create an installer or
+Windows service.
 
 ## Common build options
 
@@ -231,23 +206,20 @@ node build.js build
 # Debug Rust artifacts
 node build.js build --debug
 
-# Reuse installed JavaScript dependencies
-node build.js build --skip-install
-
-# Skip native/Rust host rebuilds
-node build.js build --skip-native --skip-rust
-
-# Skip only the Broker container image
-node build.js build --skip-docker
-
 # Clean generated distribution and native IDE build output
 node build.js build --clean
 ```
 
-After staging, `build.js` runs `docker build` with `dist/broker` as its working
-directory. The build context is the repository root so the Dockerfile can
-compile the Linux Broker inside the `rust` builder stage. Use `--skip-docker`
-when Docker is unavailable or container images are produced separately.
+`build.js` copies `app/broker/Dockerfile` into `dist/broker`; it does not invoke
+Docker. Build the image manually when needed:
+
+```powershell
+Set-Location dist/broker
+docker build --file "$PWD/Dockerfile" --tag nictus-broker:latest ../..
+```
+
+The build context is the repository root so the Dockerfile can compile the Linux
+Broker inside its `rust` builder stage.
 
 `--clean` does not delete the prepared `third_party/` dependencies.
 
@@ -256,7 +228,7 @@ when Docker is unavailable or container images are produced separately.
 Run scoped checks after changing the corresponding components:
 
 ```powershell
-cargo clippy -p nictus-core -p nictus-agent -p nictus-broker -p nictus-gateway `
+cargo clippy -p nictus-core -p nictus-agent -p nictus-broker -p nictus-gateway -p nictus-console `
   --all-targets -- -D warnings
 cargo test -p nictus-core --doc
 ```
@@ -286,8 +258,3 @@ $env:USBIP_EXE = "C:\Program Files\USBip\usbip.exe"
 
 Confirm usbip-win2 and its UDE driver are installed, reboot after driver
 installation, and run the agent with the privileges required by `usbip.exe`.
-
-### Staging fails because `dist/agent/nictus-agent-setup.msi` is in use
-
-Close any process reading the MSI, then rerun the build. Running Agent services
-use the installed files under `Program Files`, not the MSI in `dist`.

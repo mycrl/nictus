@@ -61,7 +61,7 @@ pub struct MonitorId {
 }
 
 impl MonitorId {
-    pub(crate) fn raw_hmonitor(&self) -> *mut std::ffi::c_void {
+    pub fn raw_hmonitor(&self) -> *mut std::ffi::c_void {
         self.monitor.as_raw_hmonitor()
     }
 }

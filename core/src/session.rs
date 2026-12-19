@@ -80,24 +80,24 @@ pub enum MediaSessionState {
 
 /// Failure while applying a remote description or buffered ICE candidate.
 #[derive(Debug)]
-pub(crate) enum NegotiationError {
+pub enum NegotiationError {
     SetDescription(SetDescriptionError),
     IceCandidate(AddIceCandidateError),
 }
 
 /// Shared remote-description and ICE-candidate buffering for sender and receiver sessions.
 #[derive(Default)]
-pub(crate) struct NegotiationState {
+pub struct NegotiationState {
     remote_description: bool,
     pending_candidates: Vec<IceCandidate>,
 }
 
 impl NegotiationState {
-    pub(crate) fn remote_description_applied(&self) -> bool {
+    pub fn remote_description_applied(&self) -> bool {
         self.remote_description
     }
 
-    pub(crate) async fn set_remote_description(
+    pub async fn set_remote_description(
         &mut self,
         peer: &RTCPeerConnection,
         description: SessionDescription,
@@ -116,7 +116,7 @@ impl NegotiationState {
         Ok(())
     }
 
-    pub(crate) async fn add_ice_candidate(
+    pub async fn add_ice_candidate(
         &mut self,
         peer: &RTCPeerConnection,
         candidate: IceCandidate,
@@ -136,14 +136,14 @@ impl NegotiationState {
 type StateCallback = Arc<dyn Fn(MediaSessionState) + Send + Sync>;
 
 /// Shared observer behavior for connection state and local ICE candidates.
-pub(crate) struct SessionObserverBridge {
+pub struct SessionObserverBridge {
     session_id: Arc<str>,
     signaling: Arc<dyn MediaSessionSignaling>,
     on_state: Option<StateCallback>,
 }
 
 impl SessionObserverBridge {
-    pub(crate) fn new(
+    pub fn new(
         session_id: Arc<str>,
         signaling: Arc<dyn MediaSessionSignaling>,
         on_state: Option<StateCallback>,
@@ -155,11 +155,11 @@ impl SessionObserverBridge {
         }
     }
 
-    pub(crate) fn session_id(&self) -> &str {
+    pub fn session_id(&self) -> &str {
         &self.session_id
     }
 
-    pub(crate) fn on_connection_change(&self, state: PeerConnectionState) {
+    pub fn on_connection_change(&self, state: PeerConnectionState) {
         let state = MediaSessionState::from(state);
 
         tracing::info!(
@@ -176,7 +176,7 @@ impl SessionObserverBridge {
         }
     }
 
-    pub(crate) fn on_ice_candidate(&self, candidate: IceCandidate) {
+    pub fn on_ice_candidate(&self, candidate: IceCandidate) {
         self.signaling.on_signal(Signal::IceCandidate(candidate));
     }
 }

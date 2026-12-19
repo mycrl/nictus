@@ -174,7 +174,7 @@ impl SenderSessionConfig {
         }
     }
 
-    pub(crate) fn validate(&self, session: &SessionInfo) -> SenderSessionResult<()> {
+    pub fn validate(&self, session: &SessionInfo) -> SenderSessionResult<()> {
         if session.settings.resolution.width == 0 || session.settings.resolution.height == 0 {
             return Err(SenderSessionError::InvalidResolution);
         }
@@ -524,7 +524,7 @@ impl SenderSession {
         self.media.submit_audio(frame)
     }
 
-    pub(crate) fn signaling(&self) -> Arc<dyn MediaSessionSignaling> {
+    pub fn signaling(&self) -> Arc<dyn MediaSessionSignaling> {
         self.signaling.clone()
     }
 

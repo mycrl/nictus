@@ -4,7 +4,7 @@
 //! Concrete implementations such as the FFmpeg codec adapter are supplied by
 //! the caller through [`RTCVideoCodecFactories`].
 
-pub(crate) mod bridge;
+pub mod bridge;
 
 use std::{ffi::c_char, ptr, slice, sync::Arc};
 

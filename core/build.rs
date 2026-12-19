@@ -190,11 +190,13 @@ fn build_streamer() -> BuildResult<()> {
 fn build_rtx_video() -> BuildResult<()> {
     println!("cargo:rerun-if-changed=cxx/rtx_video");
     println!("cargo:rerun-if-env-changed=NV_RTX_VIDEO_SDK");
-    println!("cargo:rustc-check-cfg=cfg(nictus_rtx_video)");
 
-    let Some(sdk_dir) = env::var_os("NV_RTX_VIDEO_SDK") else {
-        return Ok(());
-    };
+    let sdk_dir = env::var_os("NV_RTX_VIDEO_SDK").ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "NV_RTX_VIDEO_SDK is not set; run `node build.js setup`",
+        )
+    })?;
     let sdk_dir = PathBuf::from(sdk_dir);
     let header = sdk_dir.join("include").join("nvsdk_ngx.h");
     let library = sdk_dir
@@ -242,7 +244,6 @@ fn build_rtx_video() -> BuildResult<()> {
         "cargo:rustc-env=NICTUS_RTX_VIDEO_RUNTIME_DIR={}",
         runtime_dir.display()
     );
-    println!("cargo:rustc-cfg=nictus_rtx_video");
 
     Ok(())
 }

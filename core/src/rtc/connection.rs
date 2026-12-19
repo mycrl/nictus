@@ -595,11 +595,11 @@ impl RTCPeerConnection {
         }
     }
 
-    pub(crate) fn tracks(&self) -> &Mutex<Vec<Arc<dyn TrackOwner>>> {
+    pub fn tracks(&self) -> &Mutex<Vec<Arc<dyn TrackOwner>>> {
         &self.tracks
     }
 
-    pub(crate) fn take_tracks(&mut self) -> Vec<Arc<dyn TrackOwner>> {
+    pub fn take_tracks(&mut self) -> Vec<Arc<dyn TrackOwner>> {
         std::mem::take(&mut *self.tracks.get_mut())
     }
 

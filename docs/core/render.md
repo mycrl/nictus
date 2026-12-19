@@ -16,7 +16,8 @@
 ## Design
 
 - `ReceiverRenderer` creates an `IDXGISwapChain1` on the `ID3D11Device` shared with capture, encoding, and decoding.
-- The swap chain uses BGRA8, two buffers, flip-discard presentation, no vertical synchronization, and a one-frame maximum latency.
+- The session worker obtains the window's Win32 handle through winit's cross-thread extension because the window is created and owned by the host event-loop thread. The renderer keeps the `Arc<Window>` alive for the entire swap-chain lifetime.
+- The swap chain uses BGRA8, two buffers, flip-discard presentation, no vertical synchronization, and DXGI's default one-frame maximum latency.
 - Hardware-decoded NV12 textures are passed directly to an `ID3D11VideoProcessor`, which performs color conversion and aspect-preserving scaling into the back buffer.
 - Software I420 frames are converted to BGRA on the CPU, uploaded into a reusable dynamic texture, and presented through the same video processor.
 - Enhancement is disabled by default. `Receiver::set_video_enhancement` and
@@ -42,8 +43,10 @@
 - A decoded D3D11 texture must belong to the renderer's shared `Graphics` device.
 - The renderer clears and presents a black frame when no decoded frame is available.
 - Window resize releases back-buffer views before calling `ResizeBuffers` and recreates the renderer state for the new dimensions.
+- `Receiver::handle_window_event` forwards resize and redraw events into the
+  renderer; applications only create and own the native window and event loop.
 - The D3D11 video processor is required; a device without it is reported as an initialization error.
-- NVIDIA RTX Video enhancement is optional. Building without the SDK must still
-  produce a working receiver whose enhancement state reports `Unavailable`.
+- NVIDIA RTX Video enhancement is disabled by default at runtime, while its
+  bridge is a normal build dependency prepared by `node build.js setup`.
 - The NVIDIA SDK headers, libraries, and runtime DLL are not part of this
   repository. They are supplied through the external RTX Video SDK.

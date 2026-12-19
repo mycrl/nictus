@@ -6,12 +6,8 @@ license = "MIT"
 description = "Nictus headless streaming agent"
 
 [[bin]]
-name = "agent-worker"
-path = "src/worker/main.rs"
-
-[[bin]]
-name = "agent-service"
-path = "src/service/main.rs"
+name = "agent"
+path = "src/main.rs"
 
 [dependencies]
 anyhow = { workspace = true }
@@ -20,31 +16,9 @@ futures-channel = "0.3"
 futures-util = { workspace = true }
 nictus-gateway = { workspace = true }
 nictus-core = { workspace = true }
-rustls = { version = "0.23", default-features = false, features = [
-    "ring",
-    "std",
-    "tls12",
-] }
-rustls-pemfile = "2.2"
-serde = { workspace = true }
 tokio = { workspace = true }
-tokio-tungstenite = { version = "0.29", features = [
-    "connect",
-    "rustls-tls-webpki-roots",
-] }
-toml = { workspace = true }
 tracing = { workspace = true }
+tracing-layer-win-eventlog = "1.0.1"
 tracing-subscriber = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
-url = { version = "2.5", features = ["serde"] }
-webpki-roots = "1.0"
-windows = { workspace = true, features = [
-    "Win32_Foundation",
-    "Win32_Security",
-    "Win32_System_Environment",
-    "Win32_System_JobObjects",
-    "Win32_System_RemoteDesktop",
-    "Win32_System_Threading",
-] }
-windows-service = "0.8.1"
-tracing-layer-win-eventlog = "1.0.1"
+url = "2.5"

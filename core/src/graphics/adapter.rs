@@ -183,7 +183,7 @@ impl AdapterSelector {
     }
 }
 
-pub(crate) fn adapter_for_luid(adapter_luid: AdapterLuid) -> Result<IDXGIAdapter1, GraphicsError> {
+pub fn adapter_for_luid(adapter_luid: AdapterLuid) -> Result<IDXGIAdapter1, GraphicsError> {
     let factory = unsafe { CreateDXGIFactory1::<IDXGIFactory1>()? };
     let mut index = 0;
 

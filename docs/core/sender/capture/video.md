@@ -105,7 +105,6 @@ The sink call is wrapped in `catch_unwind`. A panic is reported as `VideoCapture
 
 | Collaborator                  | Interaction                                           |
 | ----------------------------- | ----------------------------------------------------- |
-| `Runtime::new()`              | Keeps process WinRT available through the internal initializer |
 | `TextureSlots`                | Reserves and owns the output texture slot             |
 | `HardwareConverter`           | Performs D3D11 VideoProcessor scaling and BGRA/RGBA-to-NV12 conversion |
 | `desktop::DesktopVideoSink`   | Assigns Unix/RTP timestamps and submits the frame     |

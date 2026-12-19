@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import process from "node:process";
 
 import { FFMPEG_ARCHIVE, FFMPEG_URL } from "./versions.js";
 
@@ -16,36 +15,22 @@ export class FfmpegDependency {
     }
 
     async setup() {
-        if (process.platform !== "win32") {
-            const external = process.env.FFMPEG_DIR;
-            if (!external || !(await this.usable(external))) {
-                throw new Error("set FFMPEG_DIR to an existing FFmpeg shared installation");
-            }
-
-            return;
-        }
-
         if (await this.usable(this.paths.ffmpegDir)) {
             console.log(`FFmpeg: ${this.paths.ffmpegDir}`);
 
             return;
         }
 
-        const archive = path.join(this.paths.streamerThirdPartyDir, FFMPEG_ARCHIVE);
+        const archive = path.join(this.paths.thirdPartyDir, FFMPEG_ARCHIVE);
         const partial = `${archive}.part`;
-        const staging = path.join(this.paths.streamerThirdPartyDir, "ffmpeg-extract");
+        const staging = path.join(this.paths.thirdPartyDir, "ffmpeg-extract");
 
-        await mkdir(this.paths.streamerThirdPartyDir, { recursive: true });
-        if (existsSync(archive)) {
-            await rm(archive, { force: true });
-        }
+        await mkdir(this.paths.thirdPartyDir, { recursive: true });
+        await rm(archive, { force: true });
+        await this.filesystem.downloadFile(FFMPEG_URL, partial);
+        await rename(partial, archive);
 
-        if (!existsSync(archive)) {
-            await this.filesystem.downloadFile(FFMPEG_URL, partial);
-            await rename(partial, archive);
-        }
-
-        await this.filesystem.removeDirectory(staging, this.paths.streamerThirdPartyDir);
+        await this.filesystem.removeDirectory(staging, this.paths.thirdPartyDir);
         await mkdir(staging, { recursive: true });
         await this.filesystem.extractArchive(archive, staging);
 
@@ -58,11 +43,11 @@ export class FfmpegDependency {
 
         await this.filesystem.removeDirectory(
             this.paths.ffmpegDir,
-            this.paths.streamerThirdPartyDir,
+            this.paths.thirdPartyDir,
         );
 
         await rename(entries[0], this.paths.ffmpegDir);
-        await this.filesystem.removeDirectory(staging, this.paths.streamerThirdPartyDir);
+        await this.filesystem.removeDirectory(staging, this.paths.thirdPartyDir);
         await rm(archive, { force: true });
 
         console.log(`FFmpeg: ${this.paths.ffmpegDir}`);
@@ -91,8 +76,8 @@ export class FfmpegDependency {
 
         return (
             existsSync(path.join(directory, "include", "libavcodec", "avcodec.h")) &&
-            existsSync(path.join(directory, "lib", this.filesystem.importLibraryName("avcodec"))) &&
-            existsSync(path.join(directory, "lib", this.filesystem.importLibraryName("avutil"))) &&
+            existsSync(path.join(directory, "lib", "avcodec.lib")) &&
+            existsSync(path.join(directory, "lib", "avutil.lib")) &&
             (await this.filesystem.listTopLevelFiles(path.join(directory, "bin"))).some((file) =>
                 file.toLowerCase().endsWith(".dll"),
             )

@@ -478,7 +478,7 @@ impl MediaStreamTrack<VideoTrack> {
         )
     }
 
-    pub(crate) fn from_raw(raw: *const crate::cxx::streamer::MediaStreamTrack) -> Option<Self> {
+    pub fn from_raw(raw: *const crate::cxx::streamer::MediaStreamTrack) -> Option<Self> {
         let label = Self::label_from_raw(raw)?;
         Self::from_raw_parts(
             raw,
@@ -552,7 +552,7 @@ impl MediaStreamTrack<AudioTrack> {
         )
     }
 
-    pub(crate) fn from_raw(raw: *const crate::cxx::streamer::MediaStreamTrack) -> Option<Self> {
+    pub fn from_raw(raw: *const crate::cxx::streamer::MediaStreamTrack) -> Option<Self> {
         let label = Self::label_from_raw(raw)?;
         Self::from_raw_parts(
             raw,
@@ -591,7 +591,7 @@ impl MediaStreamTrack<AudioTrack> {
     }
 }
 
-pub(crate) trait TrackOwner: Send + Sync {
+pub trait TrackOwner: Send + Sync {
     fn raw(&self) -> *const crate::cxx::streamer::MediaStreamTrack;
 }
 
@@ -863,7 +863,7 @@ impl RTCPeerConnection {
         Ok(())
     }
 
-    pub(crate) fn clear_tracks(&mut self) {
+    pub fn clear_tracks(&mut self) {
         for track in self.take_tracks() {
             unsafe {
                 crate::cxx::streamer::rtc_detach_media_stream_track(

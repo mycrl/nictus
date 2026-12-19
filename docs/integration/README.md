@@ -6,5 +6,5 @@
 
 | Document                                      | Description                                                                                         | Keywords                   |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------- |
-| [Gateway](gateway.md)                         | Transport-neutral protocol, multiplexing, services, Agent/Console discovery, and signaling streams. | protorpc, yamux, WebSocket |
+| [Gateway](gateway.md)                         | Tonic gRPC protocol, generated services, discovery, and session relay streams.                       | tonic, gRPC, streaming     |
 | [Reference application index](apps/README.md) | Agent, Broker, and Console configuration and implementation pages.                                  | agent, broker, console     |

@@ -51,14 +51,14 @@ struct Counters {
     frames: u64,
 }
 
-pub(crate) struct ReceiverStatsReader {
+pub struct ReceiverStatsReader {
     previous: Mutex<Option<Counters>>,
     rates: Mutex<(f64, f64)>,
     minimum_playout_delay_ms: u32,
 }
 
 impl ReceiverStatsReader {
-    pub(crate) fn new(minimum_playout_delay_ms: u32) -> Self {
+    pub fn new(minimum_playout_delay_ms: u32) -> Self {
         Self {
             previous: Mutex::new(None),
             rates: Mutex::new((0.0, 0.0)),
@@ -66,7 +66,7 @@ impl ReceiverStatsReader {
         }
     }
 
-    pub(crate) fn read(&self, json: &str) -> Result<ReceiverStats, ReceiverStatsError> {
+    pub fn read(&self, json: &str) -> Result<ReceiverStats, ReceiverStatsError> {
         let value: Value = serde_json::from_str(json)?;
         let entries = value
             .get("stats")

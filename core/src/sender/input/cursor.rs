@@ -21,16 +21,16 @@ const CURSOR_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const CURSOR_HEARTBEAT_TICKS: u32 = 10;
 
 /// Reads the current Windows pointer visibility.
-pub(crate) struct CursorStateProbe;
+pub struct CursorStateProbe;
 
 impl CursorStateProbe {
     /// Creates one cursor-state probe.
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self
     }
 
     /// Reads the current pointer visibility.
-    pub(crate) fn read(&self) -> Result<HostCursorState> {
+    pub fn read(&self) -> Result<HostCursorState> {
         let mut info = CURSORINFO {
             cbSize: size_of::<CURSORINFO>() as u32,
             ..Default::default()
@@ -51,7 +51,7 @@ impl Default for CursorStateProbe {
 }
 
 /// Owns periodic host cursor detection and visibility publication.
-pub(crate) struct CursorStateMonitor {
+pub struct CursorStateMonitor {
     stop: Option<Sender<()>>,
 }
 
@@ -60,7 +60,7 @@ impl CursorStateMonitor {
     ///
     /// `publish` returns whether the current state reached the browser. Failed
     /// publication is retried on later polling ticks.
-    pub(crate) fn start<F>(publish: F) -> Result<Self>
+    pub fn start<F>(publish: F) -> Result<Self>
     where
         F: Fn(HostCursorState) -> bool + Send + Sync + 'static,
     {
