@@ -20,9 +20,9 @@ export function parseCommandLine(argv) {
         )
         .option("--debug", "build Rust artifacts with the Debug profile")
         .option("--skip-install", "reuse the installed JavaScript dependencies")
-        .option("--skip-console", "reuse the existing WebAssembly and console build")
         .option("--skip-native", "skip native host dependencies and artifacts")
         .option("--skip-rust", "skip all Rust host builds")
+        .option("--skip-docker", "skip building the Broker container image")
         .option("--clean", "remove generated distribution and native build output first")
         .showSuggestionAfterError()
         .addHelpText(
@@ -43,7 +43,7 @@ Examples:
         options: {
             clean: cli.opts().clean,
             debug: cli.opts().debug,
-            skipConsole: cli.opts().skipConsole,
+            skipDocker: cli.opts().skipDocker,
             skipInstall: cli.opts().skipInstall,
             skipNative: cli.opts().skipNative,
             skipRust: cli.opts().skipRust,

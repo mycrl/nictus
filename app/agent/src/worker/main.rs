@@ -4,10 +4,10 @@ mod session;
 
 use std::{path::PathBuf, str::FromStr, sync::Arc};
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use clap::{ArgAction, Parser, builder::PossibleValuesParser};
 use nictus_agent::config::VideoCodec;
-use nictus_core::{AdapterSelection, Nictus, streamer::VideoResolution};
+use nictus_core::{Runtime, graphics::adapter::AdapterSelection, rtc::VideoResolution};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
 use url::Url;
@@ -74,9 +74,9 @@ pub struct Args {
     pub broker_reconnect_interval: u64,
     /// `auto`, `default`, or a case-insensitive adapter name substring.
     ///
-    /// `auto` probes hardware adapters and prefers the adapter with the best
-    /// usable video encoder support. `default` uses the Windows default D3D11
-    /// device. Any other value matches the DXGI adapter description.
+    /// `auto` selects the hardware adapter with the most dedicated video
+    /// memory. `default` uses the Windows default D3D11 device. Any other value
+    /// matches the DXGI adapter description.
     #[arg(long, value_parser = |value: &str| AdapterSelection::from_str(value))]
     pub graphics_adapter: AdapterSelection,
     /// Monitor device name or friendly name used for streaming and snapshots.
@@ -147,17 +147,13 @@ async fn main() -> Result<()> {
 
     tracing::info!(%args.id, %args.name, "Nictus agent starting");
 
-    if !nictus_core::initialize() {
-        bail!("failed to initialize the Nictus SDK");
-    }
-
-    let nictus = Arc::new(Nictus::new_with_adapter_selection(
-        args.graphics_adapter.clone(),
-    )?);
+    let runtime = Runtime::new()?;
+    let nictus =
+        Arc::new(runtime.create_nictus_with_adapter_selection(args.graphics_adapter.clone())?);
 
     let result = BrokerService::run(args, nictus).await;
 
-    nictus_core::shutdown();
+    drop(runtime);
 
     result
 }

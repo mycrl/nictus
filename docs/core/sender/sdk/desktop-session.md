@@ -1,6 +1,6 @@
-# Desktop Media Session
+# Desktop Sender
 
-> `DesktopMediaSession` layers Windows desktop capture, system-audio loopback, and optional browser input onto the source-agnostic `MediaSession`.
+> `DesktopSender` layers Windows desktop capture, system-audio loopback, and optional browser input onto the source-agnostic `SenderSession`.
 
 ## Read This When
 
@@ -8,9 +8,9 @@ Read this page before changing desktop capture startup, frame timestamps, input 
 
 ## Responsibilities
 
-`DesktopMediaSession` owns:
+`DesktopSender` owns:
 
-- The core `MediaSession`.
+- The core `SenderSession`.
 - A desktop capture controller and worker thread.
 - Optional WGC video capture.
 - Optional WASAPI system-audio capture.
@@ -20,17 +20,17 @@ Read this page before changing desktop capture startup, frame timestamps, input 
 
 | Item                           | Path                         |
 | ------------------------------ | ---------------------------- |
-| Desktop adapter                | `core/sender/src/desktop.rs` |
-| WGC and audio capture          | `core/sender/src/capture/`   |
-| Texture slots and HAL textures | `core/sender/src/hal/`       |
-| Input worker and HID service   | `core/sender/src/input/`     |
-| Core session                   | `core/sender/src/session.rs` |
+| Desktop adapter                | `core/src/sender/desktop.rs` |
+| WGC and audio capture          | `core/src/sender/capture/`   |
+| Sender texture slots and leases | `core/src/sender/texture_slots.rs` and `core/src/graphics/texture.rs` |
+| Input worker and HID service   | `core/src/input/`     |
+| Core session                   | `core/src/session.rs` |
 
 ## Design
 
 ### Attachment Order
 
-`DesktopMediaSession::attach` first creates and attaches input, then creates the capture controller, then stores the core media session. This order establishes the shutdown strategy: input stops first, capture releases devices next, and WebRTC releases last.
+`DesktopSender::attach` first creates and attaches input, then creates the capture controller, then stores the core media session. This order establishes the shutdown strategy: input stops first, capture releases devices next, and WebRTC releases last.
 
 ### One Capture Worker per Session
 
@@ -44,14 +44,14 @@ WGC timestamps are relative to the capture source. `DesktopVideoSink` anchors th
 
 ### Configuration
 
-`DesktopMediaSessionConfig` requires a `MonitorInfo` and controls:
+`DesktopSenderConfig` requires a `MonitorInfo` and controls:
 
 - Optional `AudioCaptureOptions`.
 - Cursor inclusion.
 - Capture border drawing.
 - Remote input enablement.
 
-`Nictus::create_desktop_media_session` validates that the selected encoder is hardware-backed, sets `audio_enabled` from the desktop config, creates the core session, and calls `attach`.
+`Nictus::create_desktop_sender` validates that the selected encoder is hardware-backed, sets `audio_enabled` from the desktop config, creates the core `SenderSession`, and calls `attach`. The shared argument order is `(config, session, signaling, desktop)`.
 
 ### Input Attachment
 
@@ -59,7 +59,7 @@ When input is enabled:
 
 1. `InputWorker::start` starts the cursor monitor and input queue.
 2. The core session receives an input handler that forwards to the worker dispatcher.
-3. Cursor visibility is published through `MediaSessionInput`.
+3. Cursor visibility is published through `SenderInputHandle`.
 
 ### Video Attachment
 
@@ -71,7 +71,7 @@ The capture worker creates a reusable NV12 `TextureSlots` pool at the requested 
 2. Clones the HAL texture lease.
 3. Computes an absolute Unix timestamp and monotonic RTP timestamp.
 4. Creates a D3D11-backed `VideoFrame` with `VideoFrameType::Delta`.
-5. Submits it to `MediaSessionMedia`.
+5. Submits it to `SenderMediaHandle`.
 6. Reports a one-time session error if WebRTC rejects the frame.
 
 ### Audio Attachment
@@ -80,7 +80,7 @@ The capture worker creates a reusable NV12 `TextureSlots` pool at the requested 
 
 ### Teardown
 
-`DesktopMediaSession::drop` logs the session and explicitly stops input. Field destruction then stops and joins the capture worker before dropping the `MediaSession`. `DesktopCaptureController::drop` sends the stop signal and joins the worker.
+`DesktopSender::drop` logs the session and explicitly stops input. Field destruction then stops and joins the capture worker before dropping the `SenderSession`. `DesktopCaptureController::drop` sends the stop signal and joins the worker.
 
 ## Collaborators
 
@@ -88,14 +88,14 @@ The capture worker creates a reusable NV12 `TextureSlots` pool at the requested 
 | ----------------------- | ------------------------------------------- |
 | `capture::video`        | Produces NV12 HAL texture leases            |
 | `capture::audio`        | Produces fixed S16 PCM chunks               |
-| `hal::texture_slots`    | Enforces bounded in-flight frame ownership  |
+| `sender::texture_slots` | Enforces bounded in-flight frame ownership  |
 | `input::InputWorker`    | Decodes and injects remote input            |
-| `session::MediaSession` | Owns tracks, signaling, and peer connection |
+| `session::SenderSession` | Owns tracks, signaling, and peer connection |
 
 ## Invariants and Failure Handling
 
 - Desktop capture requires hardware encoding; software fallback is rejected before session creation.
-- Capture frames are gated by `MediaSessionMedia::is_active`.
+- Capture frames are gated by `SenderMediaHandle::is_active`.
 - WGC frames do not escape the capture callback as raw textures.
 - The sink can report only one fatal desktop frame error through signaling.
 - Capture startup is asynchronous but attachment waits for success or failure.
@@ -114,7 +114,7 @@ Runtime capture, audio-device, monitor, and input behavior must be validated by 
 
 ## Related Documents
 
-- [MediaSession](media-session.md)
+- [SenderSession](sender-session.md)
 - [Video capture](../capture/video.md)
 - [Audio capture](../capture/audio.md)
 - [Input worker and protocol](../input/protocol-and-worker.md)

@@ -19,9 +19,9 @@ Read this page before changing audio devices, sample formats, channel layouts, c
 
 | Item                   | Path                               |
 | ---------------------- | ---------------------------------- |
-| Audio capture          | `core/sender/src/capture/audio.rs` |
-| FFmpeg audio converter | `core/sender/src/convert/audio.rs` |
-| Desktop audio sink     | `core/sender/src/desktop.rs`       |
+| Audio capture          | `core/src/sender/capture/audio.rs` |
+| FFmpeg audio converter | `core/src/convert/audio.rs` |
+| Desktop audio sink     | `core/src/sender/desktop.rs`       |
 
 ## Design
 
@@ -92,7 +92,7 @@ Invalid sample data, conversion failure, or worker termination disables further 
 | ----------------------------------- | -------------------------------------------------------- |
 | `AudioConverter`                    | Resamples, changes channel count, and emits fixed chunks |
 | `DesktopAudioSink`                  | Copies chunk samples into codec `AudioFrame`             |
-| `MediaSessionMedia`                 | Submits the PCM frame to the WebRTC audio track          |
+| `SenderMediaHandle`                 | Submits the PCM frame to the WebRTC audio track          |
 | `list_audio_devices` / Agent config | Select a named or default endpoint                       |
 
 ## Invariants and Failure Handling

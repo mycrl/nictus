@@ -4,6 +4,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { AgentInstaller } from "./scripts/agent-installer.js";
+import { BrokerImage } from "./scripts/broker-image.js";
 import { BuildPaths } from "./scripts/build-paths.js";
 import { parseCommandLine } from "./scripts/cli.js";
 import { Distribution } from "./scripts/distribution/index.js";
@@ -38,6 +39,7 @@ class BuildApplication {
             this.distribution,
             this.cargoProfile,
         );
+        this.brokerImage = new BrokerImage(this.paths, this.toolchain);
     }
 
     async run() {
@@ -68,12 +70,8 @@ class BuildApplication {
             );
         }
 
-        await this.toolchain.phase("Native streamer dependencies", () =>
-            this.native.setupStreamer(),
-        );
-
-        await this.toolchain.phase("Native converter dependencies", () =>
-            this.native.setupConvert(),
+        await this.toolchain.phase("Native dependencies", () =>
+            this.native.setupNative(),
         );
 
         console.log("\nSetup complete.");
@@ -83,13 +81,6 @@ class BuildApplication {
         if (!this.options.skipInstall && !existsSync(path.join(this.paths.root, "node_modules"))) {
             await this.toolchain.phase("JavaScript dependencies", () =>
                 this.toolchain.runYarn(["install", "--frozen-lockfile"]),
-            );
-        }
-
-        if (!this.options.skipConsole) {
-            await this.toolchain.phase("WebAssembly Gateway", () => this.buildGatewayWasm());
-            await this.toolchain.phase("Console application", () =>
-                this.toolchain.runYarn(["build:console"]),
             );
         }
 
@@ -111,6 +102,11 @@ class BuildApplication {
         }
 
         await this.toolchain.phase("Stage distribution", () => this.distribution.stage(buildHost));
+
+        if (!this.options.skipDocker) {
+            await this.toolchain.phase("Broker container image", () => this.brokerImage.build());
+        }
+
         console.log(`\nArtifacts: ${this.paths.distRoot}`);
     }
 

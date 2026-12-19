@@ -18,11 +18,11 @@ Read this page before changing input messages, keyboard/mouse fields, queue size
 
 | Item                  | Path                               |
 | --------------------- | ---------------------------------- |
-| Protocol and worker   | `core/sender/src/input/mod.rs`     |
-| Cursor monitor        | `core/sender/src/input/cursor.rs`  |
-| USB/IP HID            | `core/sender/src/input/service.rs` |
-| Session input channel | `core/sender/src/session.rs`       |
-| Desktop attachment    | `core/sender/src/desktop.rs`       |
+| Protocol and worker   | `core/src/input/mod.rs`     |
+| Cursor monitor        | `core/src/sender/input/cursor.rs`  |
+| USB/IP HID            | `core/src/sender/input/service.rs` |
+| Session input channel | `core/src/session.rs`       |
+| Desktop attachment    | `core/src/sender/desktop.rs`       |
 
 ## Design
 
@@ -82,7 +82,7 @@ The browser uses this state to choose absolute positioning or Pointer Lock plus 
 5. Receives messages with a 100 ms timeout so shutdown is observable.
 6. Calls `Input::send` for each message.
 
-The worker owns the `Input` service. `DesktopMediaSession` retains the worker and stops it first during teardown.
+The worker owns the `Input` service. `DesktopSender` retains the worker and stops it first during teardown.
 
 ### Standalone Input API
 
@@ -102,7 +102,7 @@ The periodic heartbeat lets a newly attached or temporarily interrupted data cha
 
 ### Session Publication
 
-`MediaSessionInput::publish_cursor_state` serializes the cursor message and sends it to every open `input` channel. It clones lightweight channel handles under the lock and performs native sends outside the lock.
+`SenderInputHandle::publish_cursor_state` serializes the cursor message and sends it to every open `input` channel. It clones lightweight channel handles under the lock and performs native sends outside the lock.
 
 ## Collaborators
 

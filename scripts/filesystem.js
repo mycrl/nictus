@@ -42,8 +42,10 @@ export class FileSystem {
     async extractArchive(archive, destination) {
         if (process.platform === "win32") {
             this.toolchain.runPowerShellScript(
-                `Expand-Archive -LiteralPath '${archive.replaceAll("'", "''")}' ` +
-                    `-DestinationPath '${destination.replaceAll("'", "''")}' -Force`,
+                `Add-Type -AssemblyName System.IO.Compression.FileSystem; ` +
+                    `[System.IO.Compression.ZipFile]::ExtractToDirectory(` +
+                    `'${archive.replaceAll("'", "''")}', ` +
+                    `'${destination.replaceAll("'", "''")}')`,
             );
 
             return;

@@ -5,16 +5,17 @@ use futures_channel::mpsc::Sender;
 use futures_util::StreamExt;
 use nictus_core::{
     Nictus,
-    adapter::VideoCodecCatalog,
-    capture::audio::{AudioCaptureOptions, list_audio_devices},
+    codec::VideoCodecCatalog,
     codec::{VideoCodec as VideoCodecImplementation, VideoCodecId, VideoCodecType},
-    desktop::{DesktopMediaSession, DesktopMediaSessionConfig},
-    hal::Graphics,
+    graphics::Graphics,
+    rtc::VideoResolution,
+    sender::capture::audio::{AudioCaptureOptions, list_audio_devices},
+    sender::desktop::{DesktopSender, DesktopSenderConfig},
+    sender::session::SenderSessionConfig,
     session::{
-        self, IceCandidate, IceServer, SessionDescription, SessionDescriptionType, SessionInfo,
-        VideoSettings,
+        IceCandidate, IceServer, MediaSessionSignaling, MediaSessionState, SessionDescription,
+        SessionDescriptionType, SessionInfo, Signal, VideoSettings,
     },
-    streamer::VideoResolution,
 };
 
 use nictus_gateway::{
@@ -119,7 +120,7 @@ impl_convert! {
 }
 
 impl_convert! {
-    tuple (gateway::Signal), (session::Signal) {
+    tuple (gateway::Signal), (Signal) {
         Offer,
         Answer,
         IceCandidate,
@@ -258,7 +259,7 @@ impl AgentMediaSession {
         args: &Args,
         codec: gateway::VideoCodec,
         graphics: &Arc<Graphics>,
-    ) -> Result<(session::MediaSessionConfig, DesktopMediaSessionConfig)> {
+    ) -> Result<(SenderSessionConfig, DesktopSenderConfig)> {
         let monitor = Monitor::find(args.capture_monitor.as_deref())?;
         let audio = if args.audio {
             let device = match (args.audio_device.as_deref(), list_audio_devices()) {
@@ -296,11 +297,11 @@ impl AgentMediaSession {
             None
         };
 
-        let mut media = session::MediaSessionConfig::new();
+        let mut media = SenderSessionConfig::new();
         media.ice_candidate_pool_size = args.stream_ice_candidate_pool_size;
         media.encoder_implementation = args.encoder_implementation(codec.convert(), graphics)?;
 
-        let mut desktop = DesktopMediaSessionConfig::new(monitor);
+        let mut desktop = DesktopSenderConfig::new(monitor);
         desktop.audio = audio;
         desktop.input_enabled = args.input;
         desktop.cursor = args.capture_cursor;
@@ -311,7 +312,7 @@ impl AgentMediaSession {
 }
 
 struct AgentMediaSessionRuntime {
-    media: DesktopMediaSession,
+    media: DesktopSender,
     failures: UnboundedReceiver<String>,
 }
 
@@ -329,15 +330,15 @@ impl AgentMediaSessionRuntime {
             AgentMediaSession::media_config(args, session.settings.codec, nictus.graphics())?;
 
         let media = nictus
-            .create_desktop_media_session(
+            .create_desktop_sender(
                 media_config,
-                desktop_config,
                 session.convert(),
                 SessionSignaling {
                     outbound: output,
                     failures: failure_tx,
                     session_id,
                 },
+                desktop_config,
             )
             .await?;
 
@@ -368,8 +369,8 @@ struct SessionSignaling {
     session_id: String,
 }
 
-impl session::MediaSessionSignaling for SessionSignaling {
-    fn on_signal(&self, signal: session::Signal) {
+impl MediaSessionSignaling for SessionSignaling {
+    fn on_signal(&self, signal: Signal) {
         if let Err(error) = self.outbound.clone().try_send(signal.convert()) {
             tracing::warn!(
                 session_id = %self.session_id,
@@ -379,22 +380,20 @@ impl session::MediaSessionSignaling for SessionSignaling {
         }
     }
 
-    fn on_state_change(&self, state: session::MediaSessionState) {
+    fn on_state_change(&self, state: MediaSessionState) {
         match state {
-            session::MediaSessionState::Connected => {
+            MediaSessionState::Connected => {
                 tracing::info!(session_id = %self.session_id, "media session connected");
             }
-            session::MediaSessionState::Disconnected => {
+            MediaSessionState::Disconnected => {
                 tracing::warn!(session_id = %self.session_id, "media session disconnected");
             }
-            session::MediaSessionState::Failed => {
+            MediaSessionState::Failed => {
                 let _ = self
                     .failures
                     .send("WebRTC peer connection failed".to_owned());
             }
-            session::MediaSessionState::New
-            | session::MediaSessionState::Connecting
-            | session::MediaSessionState::Closed => {}
+            MediaSessionState::New | MediaSessionState::Connecting | MediaSessionState::Closed => {}
         }
     }
 

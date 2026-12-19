@@ -19,20 +19,20 @@ Read this page before changing the librtc ABI version, native peer configuration
 
 | Item                             | Path                                      |
 | -------------------------------- | ----------------------------------------- |
-| Public module and ABI version    | `core/sender/src/streamer/mod.rs`         |
-| Peer configuration and lifecycle | `core/sender/src/streamer/connection.rs`  |
-| SDP and ICE wrappers             | `core/sender/src/streamer/description.rs` |
-| Observer bridge                  | `core/sender/src/streamer/observer.rs`    |
-| Logging bridge                   | `core/sender/src/streamer/logger.rs`      |
-| C ABI declarations               | `core/sender/cxx/streamer/rtc.h`          |
+| Public module and ABI version    | `core/src/rtc/mod.rs`         |
+| Peer configuration and lifecycle | `core/src/rtc/connection.rs`  |
+| SDP and ICE wrappers             | `core/src/rtc/description.rs` |
+| Observer bridge                  | `core/src/rtc/observer.rs`    |
+| Logging bridge                   | `core/src/rtc/logger.rs`      |
+| C ABI declarations               | `core/cxx/streamer/rtc.h`          |
 
 ## Design
 
 ### ABI Version
 
-The Rust constant and C header currently declare ABI version 20. `streamer::initialize()` calls `rtc_get_abi_version()` before using other librtc functions. A mismatch returns both expected and actual versions.
+The Rust constant and C header currently declare ABI version 22. `Runtime::new()` calls the internal librtc initializer, which checks `rtc_get_abi_version()` before using other librtc functions. A mismatch returns both expected and actual versions.
 
-Any layout or semantic change to `core/sender/cxx/streamer/rtc.h` must update both ABI constants and rebuild the native bridge.
+Any layout or semantic change to `core/cxx/streamer/rtc.h` must update both ABI constants and rebuild the native bridge.
 
 ### Runtime-Independent Futures
 
@@ -48,13 +48,13 @@ SDP text, ICE text, data-channel bytes, and frame data delivered to native callb
 
 ### Initialization
 
-`initialize()` performs:
+`Runtime::new()` performs the internal librtc initialization:
 
 1. ABI version check.
 2. WebRTC log-handler installation.
 3. `rtc_initialize()`.
 
-Creating a peer can initialize librtc SSL lazily, but that path does not perform the explicit ABI check or install the log bridge. The SDK-level `nictus_core::initialize()` calls the stricter path.
+Creating a peer can initialize librtc SSL lazily, but only `nictus_core::Runtime::new()` performs the explicit ABI check and installs the process-wide log bridge.
 
 ### Peer Configuration
 
@@ -88,7 +88,7 @@ The Rust log bridge converts librtc severity into the `tracing` target `rtc`. Ve
 
 ### Shutdown
 
-`RTCPeerConnection::drop` detaches each Rust-retained track, then calls `rtc_close_peer_connection`. Process `shutdown()` runs only after all peer connections, tracks, channels, and frames are destroyed.
+`RTCPeerConnection::drop` detaches each Rust-retained track, then calls `rtc_close_peer_connection`. Process-wide librtc shutdown runs when the final `Runtime`/`Nictus` owner is dropped, after all peer connections, tracks, channels, and frames are destroyed.
 
 ## Collaborators
 

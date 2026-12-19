@@ -18,9 +18,9 @@ Read this page before changing HID descriptors, key mapping, mouse report layout
 
 | Item                           | Path                                           |
 | ------------------------------ | ---------------------------------------------- |
-| USB/IP service and HID handler | `core/sender/src/input/service.rs`             |
-| Input messages                 | `core/sender/src/input/mod.rs`                 |
-| Windows scan-code conversion   | `core/sender/src/input/service.rs::key_to_hid` |
+| USB/IP service and HID handler | `core/src/sender/input/service.rs`             |
+| Input messages                 | `core/src/input/mod.rs`                 |
+| Windows scan-code conversion   | `core/src/sender/input/service.rs::key_to_hid` |
 
 ## Design
 
@@ -106,7 +106,7 @@ Injected reports enter a native HID queue limited to 64 reports. If full, the ol
 | Input worker          | Serially calls the HID service on one thread |
 | Browser receiver      | Produces matching keyboard/mouse messages    |
 | Windows Raw Input     | Sees a real synthetic USB keyboard and mouse |
-| `DesktopMediaSession` | Owns the input worker and triggers teardown  |
+| `DesktopSender` | Owns the input worker and triggers teardown  |
 
 ## Invariants and Failure Handling
 

@@ -7,7 +7,7 @@ use image::{
     imageops::{self, FilterType},
 };
 
-use nictus_core::capture::{
+use nictus_core::sender::capture::{
     snapshot as capture_snapshot,
     video::{MonitorInfo, list_monitors},
 };

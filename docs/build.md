@@ -3,16 +3,16 @@
 > This guide covers cross-platform gateway builds, the Windows native
 > toolchain, dependency preparation, and common failures.
 
-Nictus desktop capture and the distributed SDK target Windows x64. The
-WebAssembly gateway and browser console can be built from Bash on Linux,
-macOS, or WSL. A complete Windows build produces:
+Nictus desktop capture, the native receiver, and the distributed SDK target
+Windows x64. The WebAssembly gateway can be built from Bash on Linux, macOS, or
+WSL. A complete Windows build produces:
 
 - the Rust agent and broker;
-- the console renderer and WebAssembly gateway;
+- the native receiver renderer and WebAssembly gateway;
 - the shared native runtime libraries.
 
-The first build is large because WebRTC, FFmpeg, libplacebo, and their
-dependencies are prepared under `third_party/`.
+The first build is large because WebRTC, FFmpeg, and their dependencies are
+prepared under `third_party/`.
 
 ## Build the gateway on Linux, macOS, or WSL
 
@@ -34,9 +34,8 @@ node build.js gateway
 ```
 
 Full `setup` and `build` commands are intentionally rejected outside Windows
-because they produce the native D3D11 capture SDK, agent, native libraries, and
-Windows distribution layout. Use `yarn build:console` on any supported host when
-only the browser application is needed.
+because they produce the native D3D11 sender, receiver, rendering SDK, agent,
+native libraries, and Windows distribution layout.
 
 ## Requirements
 
@@ -54,21 +53,37 @@ only the browser application is needed.
 
 | Software                                            | Purpose                                                                |
 | --------------------------------------------------- | ---------------------------------------------------------------------- |
-| Git for Windows                                     | Sources, WebRTC `depot_tools`, libplacebo, and vcpkg                   |
+| Git for Windows                                     | Sources, WebRTC `depot_tools`, and FFmpeg preparation                  |
 | Visual Studio with **Desktop development with C++** | MSVC x64 compiler, Windows SDK, MSBuild, native headers, and libraries |
 | Rust stable MSVC toolchain                          | Rust applications, native SDK, and WebAssembly gateway                 |
 | `wasm32-unknown-unknown` Rust target                | Console gateway WebAssembly                                            |
 | Node.js 22 or newer                                 | Build orchestration and console tooling                                |
 | Yarn 1.22                                           | Workspace installation and renderer builds                             |
-| Python 3                                            | WebRTC tooling and Meson                                               |
-| LLVM with `clang-cl.exe`                            | libplacebo and native C++ dependencies                                 |
-| Ninja                                               | libplacebo build backend                                               |
-| Meson                                               | libplacebo build system                                                |
+| Python 3                                            | WebRTC build tooling                                                   |
 | Windows SDK                                         | Windows APIs and native libraries                                      |
 
-The build script can clone vcpkg, `depot_tools`, and libplacebo automatically.
-It can also install the `wasm-bindgen-cli` Cargo tool if it is not already
-available.
+The build script can clone `depot_tools` automatically. It can also install the
+`wasm-bindgen-cli` Cargo tool if it is not already available.
+
+### NVIDIA RTX Video support
+
+NVIDIA publishes RTX Video SDK as a portable archive: no installer or system
+registration is required. `node build.js setup` downloads and extracts the
+official SDK 1.1 archive to `third_party/rtx-video-sdk`, and
+`.cargo/config.toml` exposes that directory as `NV_RTX_VIDEO_SDK`.
+
+The core build uses its headers, links the x64 `nvsdk_ngx_s.lib`, and enables
+the native enhancement backend. Direct Cargo builds also pick up this path
+after `node build.js setup`; an explicit `NV_RTX_VIDEO_SDK` environment variable
+can point to another extracted SDK.
+
+At runtime the feature DLL (`nvngx_vsr.dll`) must be discoverable by NGX. The
+development build records the SDK's `bin\Windows\x64\rel` directory as its
+default feature path. Set `NICTUS_RTX_VIDEO_RUNTIME_DIR` to override it, or
+place the DLL next to the host executable when distributing an application.
+`build.js build` also stages `nvngx_vsr.dll` into `dist/lib` together with the
+SDK license. NVIDIA's SDK terms apply; SDK files remain under ignored
+`third_party/` and are not committed to this repository.
 
 ### Runtime requirement for USB input
 
@@ -124,33 +139,13 @@ agent --version
 yarn --version
 ```
 
-### 4. Install Python, Meson, Ninja, and LLVM
+### 4. Install Python
 
-Install Python 3 and LLVM, then make sure these commands resolve:
+Install Python 3 and make sure it resolves from the same environment used for
+the build:
 
 ```powershell
 python --version
-meson --version
-ninja --version
-clang-cl.exe --version
-```
-
-If Meson is missing:
-
-```powershell
-python -m pip install --upgrade pip meson
-```
-
-The build script searches for `clang-cl.exe` in:
-
-1. `CLANG_CL`;
-2. `C:\Program Files\LLVM\bin`;
-3. `D:\Program Files\LLVM\bin`.
-
-Set `CLANG_CL` when LLVM is installed elsewhere:
-
-```powershell
-$env:CLANG_CL = "C:\Tools\LLVM\bin\clang-cl.exe"
 ```
 
 ### 5. Optional environment variables
@@ -158,8 +153,6 @@ $env:CLANG_CL = "C:\Tools\LLVM\bin\clang-cl.exe"
 The build script also recognizes:
 
 ```powershell
-$env:VCPKG_ROOT = "C:\vcpkg"
-$env:MSBUILD = "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\amd64\MSBuild.exe"
 $env:CARGO_HOME = "D:\cargo-home"
 ```
 
@@ -177,7 +170,7 @@ git config core.longpaths true
 ## Prepare dependencies
 
 Run the setup phase once. It installs JavaScript dependencies and prepares
-WebRTC, FFmpeg, vcpkg, and libplacebo:
+WebRTC, FFmpeg, and the portable NVIDIA RTX Video SDK:
 
 ```powershell
 yarn setup
@@ -213,6 +206,7 @@ dist/
   agent/
     nictus-agent-setup.msi
   broker/
+    Dockerfile
   console/
   lib/
   manifest.json
@@ -240,15 +234,20 @@ node build.js build --debug
 # Reuse installed JavaScript dependencies
 node build.js build --skip-install
 
-# Reuse an existing console build
-node build.js build --skip-console
-
 # Skip native/Rust host rebuilds
 node build.js build --skip-native --skip-rust
+
+# Skip only the Broker container image
+node build.js build --skip-docker
 
 # Clean generated distribution and native IDE build output
 node build.js build --clean
 ```
+
+After staging, `build.js` runs `docker build` with `dist/broker` as its working
+directory. The build context is the repository root so the Dockerfile can
+compile the Linux Broker inside the `rust` builder stage. Use `--skip-docker`
+when Docker is unavailable or container images are produced separately.
 
 `--clean` does not delete the prepared `third_party/` dependencies.
 
@@ -260,24 +259,12 @@ Run scoped checks after changing the corresponding components:
 cargo clippy -p nictus-core -p nictus-agent -p nictus-broker -p nictus-gateway `
   --all-targets -- -D warnings
 cargo test -p nictus-core --doc
-
-yarn workspace @nictus/core typecheck
-yarn build:console
 ```
 
 Runtime capture, audio, console, and USB/IP attachment checks require a real
 interactive Windows session and are not performed by the build.
 
 ## Troubleshooting
-
-### `clang-cl.exe` was not found
-
-Add LLVM's `bin` directory to `PATH` or set `CLANG_CL` explicitly.
-
-### Ninja or Meson was not found
-
-Confirm both commands work in the same PowerShell environment used for the
-build. Restart the terminal after changing `PATH`.
 
 ### WebRTC or FFmpeg preparation failed
 

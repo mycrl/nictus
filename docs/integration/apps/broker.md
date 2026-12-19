@@ -20,12 +20,12 @@ Read this page before changing Broker startup arguments, HTTP/WebSocket routes, 
 
 | Item                         | Path                           |
 | ---------------------------- | ------------------------------ |
-| Process and HTTP server      | `apps/broker/src/main.rs`      |
-| Agent/session registry       | `apps/broker/src/service.rs`   |
-| WebSocket connection manager | `apps/broker/src/transport.rs` |
-| Axum-to-Gateway transport    | `apps/broker/src/socket.rs`    |
-| Gateway services             | `gateway/src/broker.rs`        |
-| Container image              | `apps/broker/Dockerfile`       |
+| Process and HTTP server      | `app/broker/src/main.rs`      |
+| Agent/session registry       | `app/broker/src/service.rs`   |
+| WebSocket connection manager | `app/broker/src/transport.rs` |
+| Axum-to-Gateway transport    | `app/broker/src/socket.rs`    |
+| Gateway services             | `gateway/src/broker.rs`       |
+| Container image definition   | `app/broker/Dockerfile`       |
 
 ## Design
 
@@ -51,25 +51,28 @@ broker --console-dir ./dist/broker/console
 
 ### Container Image
 
-Build the Console separately:
+The normal distribution build copies `app/broker/Dockerfile` into
+`dist/broker` during staging and then runs `docker build` from that directory:
 
-```bash
-yarn build:gateway
-yarn build:console
+```powershell
+yarn build
 ```
 
-Build the Broker image from the repository root because it uses the Gateway
-workspace:
+The Docker build context remains the repository root because the image compiles
+the Linux Broker in its `rust` builder stage. To stage the distribution without
+building an image, or to run the same build manually:
 
-```bash
-docker build -f apps/broker/Dockerfile -t nictus-broker .
+```powershell
+node build.js build --skip-docker
+Set-Location dist/broker
+docker build --file "$PWD/Dockerfile" --tag nictus-broker:latest ../..
 ```
 
 Mount the compiled Console directory and run without TLS:
 
 ```bash
 docker run --rm --publish 8080:8080 \
-  --volume "$PWD/apps/console/dist:/app/console:ro" \
+  --volume "$PWD/dist/broker/console:/app/console:ro" \
   nictus-broker
 ```
 
@@ -77,7 +80,7 @@ Mount certificates read-only and append the normal TLS arguments:
 
 ```bash
 docker run --rm --publish 8443:8443 \
-  --volume "$PWD/apps/console/dist:/app/console:ro" \
+  --volume "$PWD/dist/broker/console:/app/console:ro" \
   --volume "$PWD/certs:/certs:ro" \
   nictus-broker \
   --bind 0.0.0.0:8443 \

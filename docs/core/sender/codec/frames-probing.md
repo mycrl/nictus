@@ -17,10 +17,10 @@ Read this page before changing media frame storage, timing fields, codec identif
 
 | Item                  | Path                               |
 | --------------------- | ---------------------------------- |
-| Frame and codec types | `core/sender/src/codec/mod.rs`     |
-| Encoder facade        | `core/sender/src/codec/encoder.rs` |
-| Runtime probe cache   | `core/sender/src/codec/mod.rs`     |
-| Codec catalog         | `core/sender/src/adapter.rs`       |
+| Frame and codec types | `core/src/codec/mod.rs`     |
+| Encoder facade        | `core/src/codec/encoder.rs` |
+| Runtime probe cache   | `core/src/codec/mod.rs`     |
+| Codec catalog         | `core/src/adapter.rs`       |
 
 ## Design
 
@@ -40,10 +40,10 @@ This separation allows the session to choose H.264 while still testing NVENC, QS
 
 | Payload        | Storage                                | Intended backend  |
 | -------------- | -------------------------------------- | ----------------- |
-| `D3D11Texture` | `Arc<Texture>` plus array index        | NVENC or QSV      |
+| `D3D11Texture` | Cloneable `Texture` lease              | NVENC or QSV      |
 | `Software`     | Contiguous I420 data and three strides | Software fallback |
 
-The software fallback may also accept a D3D11 frame and download it through HAL, but hardware backends reject software frames.
+The software fallback may also accept a D3D11 frame and download it through the conversion service, but hardware backends reject software frames.
 
 ### Timing
 
@@ -97,7 +97,7 @@ The WebRTC adapter copies bytes into an `Arc` before returning them across the c
 
 | Collaborator     | Interaction                                         |
 | ---------------- | --------------------------------------------------- |
-| `hal::Texture`   | Supplies hardware frame storage and device identity |
+| `graphics::Texture` | Supplies hardware frame storage and device identity |
 | Encoder backends | Consume one payload family and produce packets      |
 | WebRTC adapter   | Converts frame metadata and copies packet output    |
 | Session config   | Chooses an implementation from catalog results      |

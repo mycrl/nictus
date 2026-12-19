@@ -18,7 +18,7 @@ This is a cross-module sequence map. It does not replace module pages for detail
 | Broker session validation      | `apps/broker/src/service.rs`                        |
 | Gateway session bridge         | `gateway/src/broker.rs`, `gateway/src/agent.rs`     |
 | Agent session adaptation       | `apps/agent/src/session.rs`                         |
-| Native desktop session         | `core/sender/src/desktop.rs`                        |
+| Native desktop session         | `core/src/sender/desktop.rs`                        |
 | Browser session facade         | `core/receiver/src/media/session.ts`                |
 | Browser signaling              | `core/receiver/src/session/signaling.ts`            |
 
@@ -37,13 +37,13 @@ Browser createOffer
   -> Browser setRemoteDescription(Answer)
 ```
 
-The native `MediaSession::start()` API still supports a native offerer, but the reference Agent and Console combination does not call it.
+The native `SenderSession::start()` API still supports a native offerer, but the reference Agent and Console combination does not call it.
 
 ## Implementation
 
 ### 1. Initialization
 
-The Agent loads `agent.toml`, calls `nictus_core::initialize()`, and creates `Nictus` with the configured adapter policy. `Nictus` probes encoders on DXGI adapters and fixes one shared D3D11 device for the instance.
+The Agent loads `agent.toml`, creates `nictus_core::Runtime`, and calls `runtime.create_nictus_with_adapter_selection(...)` with the configured adapter policy. `AdapterSelector` chooses one DXGI adapter and fixes one shared D3D11 device for the instance.
 
 ### 2. Registration and Capabilities
 
@@ -64,7 +64,7 @@ The Broker creates the immutable session record, attaches the shared ICE server 
 
 The browser `SignalChannel` creates and applies the local offer. ICE candidates are delivered through the provider's stream or the application's signaling callbacks. Candidates that arrive before a remote description are queued and drained in arrival order after `setRemoteDescription` succeeds.
 
-The Agent `SessionSignaling` adapter converts core signals to Gateway signals and sends them through a bounded queue. Remote messages enter `DesktopMediaSession::on_signal` from a separate Gateway signal stream.
+The Agent `SessionSignaling` adapter converts core signals to Gateway signals and sends them through a bounded queue. Remote messages enter `DesktopSender::on_signal` from a separate Gateway signal stream.
 
 ### 5. Video
 
@@ -72,9 +72,9 @@ The Agent `SessionSignaling` adapter converts core signals to Gateway signals an
 WGC BGRA frame
   -> VideoFrameLimiter
   -> TextureSlots::reserve
-  -> libplacebo scale + BGRA/RGBA -> NV12
+  -> D3D11 VideoProcessor scale + BGRA/RGBA -> NV12
   -> VideoCapturedFrame
-  -> MediaSessionMedia::submit_video
+  -> SenderMediaHandle::submit_video
   -> librtc VideoAdapter
   -> injected FFmpeg encoder factory
   -> RTP / SRTP
@@ -86,7 +86,7 @@ The original WGC frame is valid only during `on_frame_arrived`, so the capture l
 
 ### 6. Audio
 
-CPAL/WASAPI output loopback produces the device's native sample format. The real-time callback immediately copies each block into a bounded queue. A dedicated worker converts samples to interleaved `f32`, then FFmpeg `libswresample` resamples and chunks the stream into fixed S16 PCM blocks. Each block enters the WebRTC audio track through `MediaSessionMedia::submit_audio`.
+CPAL/WASAPI output loopback produces the device's native sample format. The real-time callback immediately copies each block into a bounded queue. A dedicated worker converts samples to interleaved `f32`, then FFmpeg `libswresample` resamples and chunks the stream into fixed S16 PCM blocks. Each block enters the WebRTC audio track through `SenderMediaHandle::submit_audio`.
 
 ### 7. Input
 
@@ -112,10 +112,10 @@ stop input
   -> stop capture
   -> release tracks/data channels/peer connection
   -> drop Nictus and all WebRTC objects
-  -> nictus_core::shutdown()
+  -> drop Runtime
 ```
 
-`DesktopMediaSession` field order, `Drop` implementations, and the Agent session thread scope preserve this order.
+`DesktopSender` field order, `Drop` implementations, and the Agent session thread scope preserve this order.
 
 ## Collaborators
 
@@ -151,6 +151,6 @@ stop input
 
 - [System overview](system.md)
 - [Lifecycle and threading](lifecycle.md)
-- [Desktop media session](../core/sender/sdk/desktop-session.md)
-- [WebRTC encoder adapter](../core/sender/codec/webrtc-adapter.md)
+- [Desktop media session](../core/sdk/desktop-session.md)
+- [WebRTC encoder adapter](../core/codec/webrtc-adapter.md)
 - [Browser render backends](../core/receiver/render/backend.md)

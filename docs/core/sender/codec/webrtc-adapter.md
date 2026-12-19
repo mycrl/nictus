@@ -19,10 +19,10 @@ Read this page before changing SDP codec format support, encoder initialization,
 
 | Item                         | Path                                       |
 | ---------------------------- | ------------------------------------------ |
-| Factory and adapter          | `core/sender/src/adapter.rs`               |
-| WebRTC codec Rust interfaces | `core/sender/src/streamer/codec/mod.rs`    |
-| C ABI method tables          | `core/sender/src/streamer/codec/bridge.rs` |
-| FFmpeg facade                | `core/sender/src/codec/encoder.rs`         |
+| Factory and adapter          | `core/src/adapter.rs`               |
+| WebRTC codec Rust interfaces | `core/src/rtc/codec/mod.rs`    |
+| C ABI method tables          | `core/src/rtc/codec/bridge.rs` |
+| FFmpeg facade                | `core/src/codec/encoder.rs`         |
 
 ## Design
 
@@ -128,4 +128,4 @@ ABI or method-table changes also require rebuilding the native librtc bridge and
 
 - [Encoder backends](encoder-backends.md)
 - [Codec C bridge](../streamer/codec-bridge.md)
-- [Native MediaSession](../sdk/media-session.md)
+- [Native SenderSession](../sdk/sender-session.md)

@@ -12,7 +12,7 @@ Read this page before adding, splitting, or reorganizing documentation. For a no
 - Every index entry answers three questions: where the document is, what it solves, and which keywords identify it.
 - Each topic has one primary document. Related pages link to it instead of duplicating large implementation descriptions.
 - Directory levels define reading scope; filenames define the concrete topic. Avoid vague names such as `misc.md`.
-- Source paths are relative to the repository root, for example `core/sender/src/session.rs`.
+- Source paths are relative to the repository root, for example `core/src/session.rs`.
 
 ## Implementation Page Template
 
@@ -45,12 +45,12 @@ Common entry points:
 | Task                               | Recommended entry                                                                                          |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | Understand the complete video path | [End-to-end flows](architecture/flows.md)                                                                  |
-| Change the native media session    | [Native MediaSession](core/sender/sdk/media-session.md)                                                    |
-| Change desktop capture             | [Desktop media session](core/sender/sdk/desktop-session.md)                                                |
-| Change GPU textures or conversion  | [HAL index](core/sender/hal/README.md)                                                                     |
-| Change an encoder backend          | [Encoder backends](core/sender/codec/encoder-backends.md)                                                  |
+| Change the native sender session   | [Native SenderSession](core/sender/sdk/sender-session.md)                                           |
+| Change desktop capture             | [Desktop media session](core/sdk/desktop-session.md)                                                |
+| Change GPU textures or conversion  | [HAL index](core/hal/README.md)                                                                     |
+| Change an encoder backend          | [Encoder backends](core/codec/encoder-backends.md)                                                  |
 | Change browser presentation        | [Render index](core/receiver/render/README.md)                                                             |
-| Change remote input                | [Native input index](core/sender/input/README.md) or [Receiver input index](core/receiver/input/README.md) |
+| Change remote input                | [Native input index](core/input/README.md) or [Receiver input index](core/receiver/input/README.md) |
 | Change signaling or the broker     | [Gateway overview](integration/gateway.md)                                                                 |
 
 ## Documentation Boundaries
@@ -67,7 +67,7 @@ Common entry points:
 | ------------------------------------------ | -------------------------------------------------------- |
 | Public SDK type or lifecycle               | The owning module page and `architecture/lifecycle.md`   |
 | Video flow or texture ownership            | `architecture/flows.md`, HAL, codec, or streamer pages   |
-| WebRTC ABI, method tables, or C++ boundary | `core/sender/streamer/abi-peer.md` and `codec-bridge.md` |
+| WebRTC ABI, method tables, or C++ boundary | `core/streamer/abi-peer.md` and `codec-bridge.md` |
 | Browser presentation backend               | `core/receiver/render/*`                                 |
 | Input wire protocol                        | Both sender and receiver input protocol pages            |
 | Agent, Broker, or Console flow             | `integration/*`                                          |

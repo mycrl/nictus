@@ -1,6 +1,6 @@
 # HAL Graphics
 
-> `Graphics` owns the one D3D11 device and immediate context shared by capture, libplacebo conversion, and FFmpeg hardware encoding.
+> `Graphics` owns the one D3D11 device and immediate context shared by capture, D3D11VA decoding, D3D11 rendering, VideoProcessor conversion, and FFmpeg hardware encoding.
 
 ## Read This When
 
@@ -18,24 +18,27 @@ Read this page before changing adapter enumeration, D3D11 flags, multithread beh
 
 | Item                     | Path                                   |
 | ------------------------ | -------------------------------------- |
-| Graphics and adapters    | `core/sender/src/hal/mod.rs`           |
-| Texture slots            | `core/sender/src/hal/texture_slots.rs` |
-| Adapter selection policy | `core/sender/src/lib.rs`               |
-| Hardware converter       | `core/sender/src/convert/video.rs`     |
+| Module facade            | `core/src/graphics/mod.rs`           |
+| D3D11 device             | `core/src/graphics/d3d11.rs`   |
+| Texture facade           | `core/src/graphics/texture.rs` |
+| Adapter selection        | `core/src/graphics/adapter.rs` |
+| Hardware converter       | `core/src/convert/video.rs`    |
 
 ## Design
 
 ### One Device per Nictus Instance
 
-The SDK does not support copying raw textures between devices. Capture, conversion, and hardware encoding must use the same `Arc<Graphics>`.
+The SDK does not support copying raw textures between devices. Capture, decoding, rendering, conversion, and hardware encoding must use the same `Arc<Graphics>`.
 
-`Nictus` selects the device and shares its Arc across sessions. Engine integrations that already own a render device must create Nictus on the same DXGI adapter LUID.
+`Nictus` delegates device placement to `graphics::adapter::AdapterSelector` and shares the resulting `Arc<Graphics>` across sender and receiver sessions. Engine integrations that already own a device must create Nictus on the same DXGI adapter LUID.
 
 ### Multithread Protection
 
-Capture and encoder work can reach the shared immediate context from different threads. `Graphics::create` obtains `ID3D11Multithread` and calls `SetMultithreadProtected(true)`.
+Capture, decoder, renderer, and encoder work can reach the shared immediate context from different threads. `Graphics::create` obtains `ID3D11Multithread` and calls `SetMultithreadProtected(true)`.
 
-This protects command submission. The libplacebo converter is additionally serialized by its own mutex because the converter object is intentionally not `Sync`.
+This protects command submission. Each `HardwareConverter` is additionally
+serialized by its owning mutex because its processor state is intentionally not
+`Sync`.
 
 ### Adapter Metadata
 
@@ -51,13 +54,14 @@ This protects command submission. The libplacebo converter is additionally seria
 
 ### Adapter Selection
 
-`available_adapters()` creates a DXGI factory and enumerates `IDXGIAdapter1` entries. `new_for_adapter()` enumerates until the requested LUID matches.
+`AdapterSelector::available_adapters()` creates a DXGI factory and enumerates `IDXGIAdapter1` entries. `Graphics::new_for_adapter()` enumerates until the requested LUID matches.
 
-At the SDK layer, `Nictus` interprets `AdapterSelection`:
+`graphics::adapter::AdapterSelector` interprets `AdapterSelection`:
 
 - `SystemDefault` calls `Graphics::new()`.
-- `Name` filters adapters by description and probes encoder availability.
-- `Auto` probes hardware adapters and scores usable encoders.
+- `Name` filters adapters by description and prefers the matching adapter with the most dedicated video memory.
+- `Auto` chooses the hardware adapter with the most dedicated video memory.
+- `Luid` calls `Graphics::new_for_adapter()`.
 
 ### Device Creation
 
@@ -81,16 +85,18 @@ The constructor verifies that both device and context were returned, then resolv
 
 `retain_device_handle()` and `retain_context_handle()` create separate retained COM references and return raw pointers inside `ManuallyDrop`. The receiving FFmpeg D3D11 device context owns and releases those references.
 
-Callers must not treat these pointers as borrowed handles.
+Internal FFmpeg bridges must not treat these pointers as borrowed handles.
 
 ## Collaborators
 
 | Collaborator       | Access                                                |
 | ------------------ | ----------------------------------------------------- |
 | WGC                | Creates capture API on the shared device/context      |
-| `TextureSlots`     | Creates NV12 targets on the same device               |
-| libplacebo         | Retains its own device reference for conversion       |
+| Sender texture pool | Creates NV12 targets on the same device              |
+| `VideoProcessor`   | Converts textures and scales on the shared device     |
 | FFmpeg NVENC/QSV   | Receives retained device/context handles as required  |
+| FFmpeg D3D11VA     | Decodes into the shared device/context                |
+| `ReceiverRenderer` | Creates a DXGI swap chain and video processor         |
 | Engine integration | Uses `new_for_adapter` to align with engine resources |
 
 ## Invariants and Failure Handling

@@ -1,5 +1,5 @@
 import { FfmpegDependency } from "./ffmpeg.js";
-import { LibplaceboDependency } from "./libplacebo.js";
+import { RtxVideoDependency } from "./rtx-video.js";
 import { WebRtcDependency } from "./webrtc.js";
 
 /**
@@ -9,17 +9,14 @@ export class NativeDependencies {
     constructor(paths, toolchain, filesystem) {
         this.paths = paths;
         this.ffmpeg = new FfmpegDependency(paths, toolchain, filesystem);
-        this.libplacebo = new LibplaceboDependency(paths, toolchain, filesystem);
+        this.rtxVideo = new RtxVideoDependency(paths, filesystem);
         this.webRtc = new WebRtcDependency(paths, toolchain);
     }
 
-    async setupStreamer() {
+    async setupNative() {
         await this.webRtc.setup();
         await this.ffmpeg.setup();
-    }
-
-    async setupConvert() {
-        await this.libplacebo.setup();
+        await this.rtxVideo.setup();
     }
 
     async assertPrepared() {
@@ -31,8 +28,8 @@ export class NativeDependencies {
             throw new Error("FFmpeg is not prepared; run `node build.js setup`");
         }
 
-        if (!(await this.libplacebo.usable())) {
-            throw new Error("libplacebo is not prepared; run `node build.js setup`");
+        if (!(await this.rtxVideo.usable(this.paths.rtxVideoSdkDir))) {
+            throw new Error("NVIDIA RTX Video SDK is not prepared; run `node build.js setup`");
         }
     }
 }

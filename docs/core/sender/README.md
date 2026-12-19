@@ -10,7 +10,7 @@
 | [SDK index](sdk/README.md)            | Process lifecycle, source-agnostic sessions, and desktop sessions.         | Nictus, SDK, session          |
 | [Capture index](capture/README.md)    | Windows Graphics Capture, system audio, runtime setup, and snapshots.      | WGC, WASAPI, capture          |
 | [HAL index](hal/README.md)            | Shared D3D11 device, texture ownership, and reusable slots.                | D3D11, GPU, texture           |
-| [Conversion index](convert/README.md) | libplacebo and FFmpeg video/audio conversion.                              | libplacebo, FFmpeg, NV12, PCM |
+| [Conversion index](convert/README.md) | D3D11 VideoProcessor and FFmpeg video/audio conversion.                    | VideoProcessor, FFmpeg, NV12, PCM |
 | [Codec index](codec/README.md)        | Frames, probing, FFmpeg encoder backends, and WebRTC adaptation.           | codec, NVENC, QSV, H.264      |
 | [Streamer index](streamer/README.md)  | librtc C ABI, peer connections, tracks, channels, and ownership bridges.   | WebRTC, librtc, C ABI         |
 | [Input index](input/README.md)        | Message protocol, bounded worker queue, cursor monitoring, and USB/IP HID. | keyboard, mouse, HID          |

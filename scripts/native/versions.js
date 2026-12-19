@@ -3,8 +3,10 @@ export const FFMPEG_URL =
     `https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/` +
     `latest/${FFMPEG_ARCHIVE}`;
 
-export const LIBPLACEBO_VERSION = "v7.387.0";
-export const VCPKG_TRIPLET = "x64-windows-static";
+export const RTX_VIDEO_SDK_ARCHIVE = "RTX_Video_SDK_v1.1.0.zip";
+export const RTX_VIDEO_SDK_URL =
+    `https://developer.download.nvidia.com/rtx/sdk/${RTX_VIDEO_SDK_ARCHIVE}`;
+export const RTX_VIDEO_SDK_VERSION = "1.1.0";
 
 export const WEBRTC_BRANCH = "branch-heads/8037";
 export const WEBRTC_ARGS = {

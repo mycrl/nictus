@@ -16,16 +16,16 @@ Read this page before changing WinRT initialization, monitor enumeration support
 
 | Item                 | Path                               |
 | -------------------- | ---------------------------------- |
-| Capture module root  | `core/sender/src/capture/mod.rs`   |
-| Monitor discovery    | `core/sender/src/capture/video.rs` |
-| Live desktop capture | `core/sender/src/capture/video.rs` |
-| System audio capture | `core/sender/src/capture/audio.rs` |
+| Capture module root  | `core/src/sender/capture/mod.rs`   |
+| Monitor discovery    | `core/src/sender/capture/video.rs` |
+| Live desktop capture | `core/src/sender/capture/video.rs` |
+| System audio capture | `core/src/sender/capture/audio.rs` |
 
 ## Design
 
 ### Process WinRT Reference
 
-`windows-capture` initializes and releases WinRT on each capture worker. `initialize_runtime()` therefore keeps one `RO_INIT_MULTITHREADED` reference for the process lifetime. This prevents repeated capture sessions from racing process-wide WinRT teardown.
+`windows-capture` initializes and releases WinRT on each capture worker. `Runtime::new()` calls the internal capture initializer, which keeps one `RO_INIT_MULTITHREADED` reference for the process lifetime. This prevents repeated capture sessions from racing process-wide WinRT teardown.
 
 Initialization is cached in a `OnceLock<Result<(), String>>`, so later calls return the original result.
 

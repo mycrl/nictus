@@ -19,10 +19,10 @@ Read this page before changing track registration, frame sinks, data-channel del
 
 | Item                   | Path                                  |
 | ---------------------- | ------------------------------------- |
-| Tracks and sinks       | `core/sender/src/streamer/track.rs`   |
-| Data channels          | `core/sender/src/streamer/channel.rs` |
-| Media frame conversion | `core/sender/src/streamer/media.rs`   |
-| Session integration    | `core/sender/src/session.rs`          |
+| Tracks and sinks       | `core/src/rtc/track.rs`   |
+| Data channels          | `core/src/rtc/channel.rs` |
+| Media frame conversion | `core/src/rtc/media.rs`   |
+| Session integration    | `core/src/session.rs`          |
 
 ## Design
 
@@ -48,15 +48,15 @@ Native data-channel callbacks receive a numeric context id, not a Rust pointer. 
 
 ### Native Video Ownership
 
-For a D3D11 frame, `video_frame_to_raw` creates an `Arc::into_raw( texture )` owner and places it in `RTCVideoFrameOwner`. If WebRTC accepts the frame, `RawVideoFrame::disarm` prevents the temporary wrapper from releasing the owner.
+For a sender D3D11 frame, `video_frame_to_raw` transfers a boxed `Texture` clone through `RTCVideoFrameOwner`. For a D3D11VA decoded frame, `decoded_frame_to_raw` transfers an `Arc<DecodedVideoFrame>` owner with a distinct decoded-texture kind; the FFmpeg frame lease therefore stays alive until the final Rust consumer releases it.
 
-When a Rust frame sink receives a native frame, `video_frame_from_raw`:
+When a Rust frame sink receives a native frame, `video_frame_from_raw` or `decoded_frame_from_raw`:
 
 1. Validates the native frame kind and dimensions.
 2. Clears the C owner fields.
-3. Reconstructs the `Arc<Texture>` with `Arc::from_raw`.
+3. Reconstructs the matching boxed `Texture` or `Arc<DecodedVideoFrame>` owner.
 
-Use `Arc::from_raw` only at a boundary that actually transfers ownership back to Rust.
+Use `Box::from_raw` or `Arc::from_raw` only at a boundary that actually transfers ownership back to Rust.
 
 ## Implementation
 
@@ -101,7 +101,7 @@ If the track has initial video sender parameters, `add_video_track` applies them
 ## Invariants and Failure Handling
 
 - A native frame callback owns the raw frame and must free it exactly once.
-- A native texture owner moves from Rust to C++ and back to Rust at the encoder.
+- A sender texture or decoded-frame owner moves from Rust to C++ and back to Rust along the matching media path.
 - Do not manually `AddRef()` a `RefCountedObject` immediately before constructing `scoped_refptr`, because the constructor already retains it.
 - A discarded native frame must invoke its owner release callback.
 - Sink panics are contained and logged.

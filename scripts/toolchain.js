@@ -105,53 +105,6 @@ export class Toolchain {
         return undefined;
     }
 
-    findExecutablePath(name) {
-        const extensions =
-            this.isWindows() && !path.extname(name)
-                ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD")
-                      .split(";")
-                      .filter(Boolean)
-                : [""];
-        const directories = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-
-        for (const directory of directories) {
-            const directoryPath = directory.replace(/^"(.*)"$/, "$1");
-            for (const extension of extensions) {
-                const candidate = path.join(directoryPath, `${name}${extension.toLowerCase()}`);
-                if (this.isExecutable(candidate)) {
-                    return candidate;
-                }
-            }
-        }
-
-        return undefined;
-    }
-
-    findFirstExisting(candidates) {
-        return candidates.find((candidate) => candidate && existsSync(candidate));
-    }
-
-    async findMeson() {
-        const meson = this.findExecutablePath("meson");
-        if (meson) {
-            return [meson];
-        }
-
-        const python =
-            this.findExecutablePath("python") ?? this.findExecutablePath("python3");
-        if (python) {
-            const result = spawnSync(python, ["-c", "import mesonbuild"], {
-                stdio: "ignore",
-            });
-
-            if (result.status === 0) {
-                return [python, "-m", "mesonbuild.mesonmain"];
-            }
-        }
-
-        throw new Error("Meson was not found; install it with `python -m pip install meson`");
-    }
-
     async findNinja() {
         const executable = this.findExecutable("ninja");
         if (executable) {
@@ -165,7 +118,7 @@ export class Toolchain {
             return undefined;
         }
 
-        const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
+        const programFiles = process.env.ProgramFiles ?? "C:/Program Files";
         const script = [
             `$patterns = @(`,
             `    '${programFiles.replaceAll("'", "''")}\\Microsoft Visual Studio\\*\\*\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\Ninja\\ninja.exe',`,
@@ -190,6 +143,28 @@ export class Toolchain {
             command: path.basename(executablePath),
             paths: [path.dirname(executablePath)],
         };
+    }
+
+    findExecutablePath(name) {
+        const extensions =
+            this.isWindows() && !path.extname(name)
+                ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD")
+                      .split(";")
+                      .filter(Boolean)
+                : [""];
+        const directories = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+
+        for (const directory of directories) {
+            const directoryPath = directory.replace(/^"(.*)"$/, "$1");
+            for (const extension of extensions) {
+                const candidate = path.join(directoryPath, `${name}${extension.toLowerCase()}`);
+                if (this.isExecutable(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+
+        return undefined;
     }
 
     toolEnvironment(directories, overrides = {}) {

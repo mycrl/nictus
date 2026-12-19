@@ -8,8 +8,9 @@ export class BuildPaths {
         this.root = root;
         this.distRoot = path.join(root, "dist");
         this.appsDir = path.join(root, "app");
+        this.brokerDir = path.join(this.appsDir, "broker");
         this.consoleDir = path.join(this.appsDir, "console");
-        this.coreCxxDir = path.join(root, "core", "sender", "cxx");
+        this.coreCxxDir = path.join(root, "core", "cxx");
         this.streamerCxxDir = path.join(this.coreCxxDir, "streamer");
         this.streamerBuildDir = path.join(this.streamerCxxDir, "build");
         this.thirdPartyDir = path.join(root, "third_party");
@@ -19,11 +20,7 @@ export class BuildPaths {
         this.webRtcRoot = path.join(this.streamerThirdPartyDir, "webrtc");
         this.webRtcSourceDir = path.join(this.webRtcRoot, "src");
         this.ffmpegDir = path.join(this.streamerThirdPartyDir, "ffmpeg");
-        this.convertThirdPartyDir = this.thirdPartyDir;
-        this.libplaceboSourceDir = path.join(this.convertThirdPartyDir, "libplacebo");
-        this.libplaceboBuildDir = path.join(this.convertThirdPartyDir, "libplacebo-build");
-        this.libplaceboInstallDir = path.join(this.convertThirdPartyDir, "libplacebo-install");
-        this.libplaceboInstallMarker = path.join(this.libplaceboInstallDir, ".nictus-build.json");
+        this.rtxVideoSdkDir = path.join(this.streamerThirdPartyDir, "rtx-video-sdk");
     }
 
     /**

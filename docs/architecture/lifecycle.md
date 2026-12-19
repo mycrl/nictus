@@ -14,10 +14,10 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 
 | Topic                        | Path                                                                         |
 | ---------------------------- | ---------------------------------------------------------------------------- |
-| Process initialization       | `core/sender/src/lib.rs`                                                     |
-| WGC thread                   | `core/sender/src/capture/video.rs`                                           |
-| Desktop capture worker       | `core/sender/src/desktop.rs`                                                 |
-| WebRTC object release        | `core/sender/src/streamer/connection.rs`                                     |
+| Process initialization       | `core/src/lib.rs`                                                     |
+| WGC thread                   | `core/src/sender/capture/video.rs`                                           |
+| Desktop capture worker       | `core/src/sender/desktop.rs`                                                 |
+| WebRTC object release        | `core/src/rtc/connection.rs`                                     |
 | Agent session thread         | `apps/agent/src/session.rs`                                                  |
 | Broker connection management | `apps/broker/src/transport.rs`                                               |
 | Browser shutdown             | `core/receiver/src/media/session.ts`, `core/receiver/src/session/backend.ts` |
@@ -26,23 +26,23 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 
 ### Process Resources
 
-`nictus_core::initialize()` is process-wide:
+`nictus_core::Runtime::new()` is process-wide and one-shot:
 
 1. It keeps one WinRT MTA reference alive for the process lifetime.
 2. It checks the librtc ABI version and initializes librtc.
 3. It installs FFmpeg and WebRTC log bridges.
 
-`shutdown()` is not reference-counted. The application calls it only after all `Nictus`, sessions, tracks, channels, and frames are gone.
+`Runtime` is explicitly owned rather than a pair of free functions. Creating it initializes the native services; dropping its final owner shuts them down. `Nictus` retains a private runtime guard, so dropping a `Runtime` variable while a `Nictus` value still exists defers shutdown until that `Nictus` is dropped. The application must still drop all sessions, tracks, channels, and frames before the last `Nictus`/runtime owner is released.
 
 ### Instance Resources
 
-`Nictus` owns `Arc<Graphics>`. Multiple sessions share that device. Automatic adapter selection scores hardware encoders once and does not switch GPUs per session.
+`Nictus` owns `Arc<Graphics>`. Multiple sessions share that device. Automatic adapter selection chooses the hardware adapter with the most dedicated video memory once and does not switch GPUs per session.
 
 ### Session Resources
 
-- Native `MediaSession` owns the peer connection, media tracks, signaling callback, and input channels.
-- `MediaSessionMedia` is a cloneable handle intended for the media producer thread.
-- `DesktopMediaSession` additionally owns input and capture workers.
+- Native `SenderSession` owns the peer connection, media tracks, signaling callback, and input channels.
+- `SenderMediaHandle` is a cloneable handle intended for the media producer thread.
+- `DesktopSender` additionally owns input and capture workers.
 - Browser `MediaSession` owns the backend, media facade, and signaling callbacks.
 
 ## Implementation
@@ -51,7 +51,7 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 
 | Thread or executor       | Work                                                                                   |
 | ------------------------ | -------------------------------------------------------------------------------------- |
-| Caller runtime           | `MediaSession` signaling methods and librtc future completion                          |
+| Caller runtime           | `SenderSession` signaling methods and librtc future completion                          |
 | `nictus-wgc`             | WinRT apartment, DispatcherQueue, WGC callback, frame limiting, and texture conversion |
 | `nictus-capture`         | Owns audio capture and video capture for one desktop session and waits for stop        |
 | `nictus-input`           | Drains the bounded input queue and injects HID reports                                 |
@@ -69,7 +69,7 @@ Capture-backed video requires a hardware encoder. `select_hardware_encoder` reje
 
 ### Native Drop Order
 
-`DesktopMediaSession` fields are ordered as:
+`DesktopSender` fields are ordered as:
 
 ```text
 input
@@ -77,7 +77,7 @@ capture controller
 media session
 ```
 
-The explicit `Drop` stops input first. The capture controller then stops and joins its worker, releasing capture devices before the `MediaSession` field releases tracks and the peer connection.
+The explicit `Drop` stops input first. The capture controller then stops and joins its worker, releasing capture devices before the `SenderSession` field releases tracks and the peer connection.
 
 `RTCPeerConnection::drop` detaches stored tracks before closing the native peer. librtc destroys codec bridge factory and encoder objects as part of the peer-connection lifecycle.
 
@@ -106,10 +106,11 @@ The explicit `Drop` stops input first. The capture controller then stops and joi
 - A WGC texture is valid only during its callback.
 - `Texture` holds a slot reservation until the last `Arc` is released.
 - A panicking frame sink is caught and converted to a capture-handler error.
-- `MediaSessionMedia` accepts frames only while the WebRTC state is `Connected`.
+- `SenderMediaHandle` accepts frames only while the WebRTC state is `Connected`.
 - Close paths are idempotent.
-- `initialize()` can return `false`; the application must not continue.
-- No new librtc object may be created after `shutdown()`.
+- `Runtime::new()` can fail with a capture or librtc initialization error; the application must not continue.
+- Only one active `Runtime` is allowed. A second creation returns `RuntimeError::AlreadyActive`.
+- Once the runtime has shut down, creating another returns `RuntimeError::Closed`; librtc is not reinitialized.
 
 ## Change Checklist
 
@@ -122,6 +123,6 @@ The explicit `Drop` stops input first. The capture controller then stops and joi
 ## Related Documents
 
 - [End-to-end flows](flows.md)
-- [Native SDK lifecycle](../core/sender/sdk/instance-and-lifecycle.md)
-- [Desktop media session](../core/sender/sdk/desktop-session.md)
+- [Native SDK lifecycle](../core/sdk/instance-and-lifecycle.md)
+- [Desktop media session](../core/sdk/desktop-session.md)
 - [Browser session backend](../core/receiver/sdk/session-backend.md)

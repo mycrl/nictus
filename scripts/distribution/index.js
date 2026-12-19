@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { copyFile, cp, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
@@ -23,12 +23,11 @@ export class Distribution {
         const agentSetupName = "nictus-agent-setup.msi";
         const agentSetup = path.join(agentOutput, agentSetupName);
         const brokerOutput = path.join(this.paths.distRoot, "broker");
-        const consoleOutput = path.join(this.paths.distRoot, "console");
         const libraryOutput = path.join(this.paths.distRoot, "lib");
 
         await this.filesystem.removeDirectory(this.paths.distRoot, this.paths.root);
 
-        const outputs = [brokerOutput, consoleOutput, libraryOutput];
+        const outputs = [brokerOutput, libraryOutput];
         if (hasAgent) {
             outputs.push(agentOutput);
         }
@@ -44,22 +43,19 @@ export class Distribution {
             path.join(cargoOutput, this.filesystem.executableName("broker")),
             path.join(brokerOutput, this.filesystem.executableName("broker")),
         );
+        await copyFile(
+            path.join(this.paths.brokerDir, "Dockerfile"),
+            path.join(brokerOutput, "Dockerfile"),
+        );
 
         const runtimeFiles = await this.collectRuntimeFiles([
             path.join(this.paths.ffmpegDir, "bin"),
+            path.join(this.paths.rtxVideoSdkDir, "bin", "Windows", "x64", "rel"),
         ]);
 
         for (const [name, source] of runtimeFiles) {
             await copyFile(source, path.join(libraryOutput, name));
         }
-
-        await cp(path.join(this.paths.consoleDir, "dist"), consoleOutput, {
-            recursive: true,
-        });
-
-        await cp(path.join(this.paths.consoleDir, "dist"), path.join(brokerOutput, "console"), {
-            recursive: true,
-        });
 
         await copyFile(
             path.join(this.paths.root, "LICENSE"),
@@ -75,7 +71,6 @@ export class Distribution {
             architecture: process.arch,
             agent: hasAgent ? this.paths.relative(agentSetup) : undefined,
             broker: this.paths.relative(brokerOutput),
-            console: this.paths.relative(consoleOutput),
             libraries: this.paths.relative(libraryOutput),
             licenses: this.paths.relative(licenseOutput),
             runtimes: Array.from(runtimeFiles.keys()).sort(),
@@ -91,7 +86,7 @@ export class Distribution {
         // Format, filter, device, shader, and CRT libraries are linked into the
         // host. Only DLLs needed by the embedded Agent payload or shared
         // library namespace are collected.
-        const wanted = /^(rtc|av(?:codec|util)|sw(?:resample|scale)).*\.dll$/i;
+        const wanted = /^(rtc|av(?:codec|util)|sw(?:resample|scale)|nvngx_vsr).*\.dll$/i;
         const result = new Map();
 
         for (const directory of directories) {

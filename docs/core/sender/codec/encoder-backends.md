@@ -19,11 +19,11 @@ Read this page before changing FFmpeg options, hardware device setup, rate contr
 
 | Item                       | Path                                              |
 | -------------------------- | ------------------------------------------------- |
-| Facade and ownership types | `core/sender/src/codec/encoder.rs`                |
-| NVENC backend              | `core/sender/src/codec/encoder/NVIDIAEncoder.rs`  |
-| QSV backend                | `core/sender/src/codec/encoder/QuickSyncVideo.rs` |
-| Software backend           | `core/sender/src/codec/encoder/Fallback.rs`       |
-| HAL texture                | `core/sender/src/hal/mod.rs`                      |
+| Facade and ownership types | `core/src/codec/encoder.rs`                |
+| NVENC backend              | `core/src/codec/encoder/nvidia.rs`   |
+| QSV backend                | `core/src/codec/encoder/qsv.rs`      |
+| Software backend           | `core/src/codec/encoder/fallback.rs` |
+| Texture lease              | `core/src/graphics/texture.rs`       |
 
 ## Design
 
@@ -52,7 +52,7 @@ ID3D11Texture2D *texture;
 intptr_t index;
 ```
 
-The Rust descriptor appends an `Arc<Texture>` owner. FFmpeg reads only the leading layout. Its buffer free callback drops the descriptor, releasing the texture lease after FFmpeg's final frame reference is gone.
+The Rust descriptor appends a `Texture` owner. FFmpeg reads only the leading layout. Its buffer free callback drops the descriptor, releasing the texture lease after FFmpeg's final frame reference is gone.
 
 ## Implementation
 
@@ -96,7 +96,7 @@ Frame dropping remains a caller/WebRTC concern; setting FPS here only changes FF
 | Collaborator        | Interaction                                                   |
 | ------------------- | ------------------------------------------------------------- |
 | `RuntimeCodecProbe` | Opens backends to test real availability                      |
-| HAL conversion      | Creates NV12 targets or software I420 frames                  |
+| Conversion service  | Creates NV12 targets or software I420 frames                  |
 | WebRTC adapter      | Converts packets and applies network-driven rate changes      |
 | `Graphics`          | Supplies retained device/context handles to hardware backends |
 

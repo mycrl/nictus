@@ -5,13 +5,10 @@
     "scripts": {
         "setup": "node build.js setup",
         "build": "node build.js build",
-        "build:gateway": "node build.js gateway",
-        "build:console": "yarn workspace @nictus/console build"
+        "build:gateway": "node build.js gateway"
     },
     "workspaces": [
-        "./app/console",
-        "./gateway",
-        "./core/receiver"
+        "./gateway"
     ],
     "devDependencies": {
         "commander": "15.1.0"

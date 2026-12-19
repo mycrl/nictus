@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use nictus_core::{AdapterSelection, codec::VideoCodecId, streamer::VideoResolution};
+use nictus_core::{codec::VideoCodecId, graphics::adapter::AdapterSelection, rtc::VideoResolution};
 use serde::Deserialize;
 use url::Url;
 
@@ -45,9 +45,9 @@ impl Broker {
 pub struct GraphicsConfig {
     /// `auto`, `default`, or a case-insensitive adapter name substring.
     ///
-    /// `auto` probes hardware adapters and prefers the adapter with the best
-    /// usable video encoder support. `default` uses the Windows default D3D11
-    /// device. Any other value matches the DXGI adapter description.
+    /// `auto` selects the hardware adapter with the most dedicated video
+    /// memory. `default` uses the Windows default D3D11 device. Any other value
+    /// matches the DXGI adapter description.
     #[serde(default = "GraphicsConfig::default_adapter")]
     pub adapter: String,
 }

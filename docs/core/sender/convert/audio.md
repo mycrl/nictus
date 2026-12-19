@@ -17,8 +17,8 @@ Read this page before changing audio rates, channel layouts, chunking, timestamp
 
 | Item                 | Path                                  |
 | -------------------- | ------------------------------------- |
-| Rust converter       | `core/sender/src/convert/audio.rs`    |
-| Audio capture caller | `core/sender/src/capture/audio.rs`    |
+| Rust converter       | `core/src/convert/audio.rs`    |
+| Audio capture caller | `core/src/sender/capture/audio.rs`    |
 
 ## Design
 

@@ -8,8 +8,8 @@ Read this page before changing color format, color range, chroma location, scali
 
 ## Responsibilities
 
-- Convert and scale BGRA/RGBA D3D11 textures through libplacebo.
-- Produce NV12 textures directly in reusable HAL slots.
+- Convert and scale BGRA/RGBA D3D11 textures through `ID3D11VideoProcessor`.
+- Produce NV12 textures directly in reusable sender slots.
 - Convert row-padded NV12 into FFmpeg-owned I420 planes for software encoding.
 - Reject formats or resources the native converter cannot process safely.
 
@@ -17,32 +17,31 @@ Read this page before changing color format, color range, chroma location, scali
 
 | Item                                | Path                                        |
 | ----------------------------------- | ------------------------------------------- |
-| Rust hardware and software wrappers | `core/sender/src/convert/video.rs`          |
-| libplacebo C++ bridge               | `core/sender/cxx/convert/convert.cpp`       |
-| C ABI declarations                  | `core/sender/cxx/convert/convert.h`         |
-| Texture slots                       | `core/sender/src/hal/texture_slots.rs`      |
-| Software encoder                    | `core/sender/src/codec/encoder/Fallback.rs` |
+| Rust hardware and software wrappers | `core/src/convert/video.rs`          |
+| Texture slots                       | `core/src/sender/texture_slots.rs`   |
+| Software encoder                    | `core/src/codec/encoder/fallback.rs` |
 
 ## Design
 
 ### Hardware Path
 
-`HardwareConverter` wraps a native `plx_converter`. The C++ bridge owns:
+`HardwareConverter::new` accepts the shared `Arc<Graphics>` and obtains the
+video device, immediate video context, and D3D11.1 color-space interfaces from
+that owner. It owns one reusable `ID3D11VideoProcessorEnumerator` and
+`ID3D11VideoProcessor` for the current input and output dimensions. A dimension
+change replaces that processor state.
 
-- A libplacebo log.
-- A D3D11 GPU wrapper created from the caller's device.
-- A reusable renderer with cached shaders and resources.
-
-libplacebo takes its own reference to the D3D11 device. The bridge disables software and forced-software backends, so conversion failures cannot silently move video processing to WARP.
-
-Each call wraps the source and target only for that call; the underlying D3D11 resources remain caller-owned.
+Each call creates temporary input and output video-processor views over the
+caller-owned textures. The processor receives the complete source rectangle and
+writes the complete target rectangle, so one blit performs format conversion
+and scaling.
 
 ### Color Interpretation
 
-RGB capture input is described as:
+RGB capture input is described to the video processor as:
 
 ```text
-RGB, full range, sRGB, 4 components
+RGB, full range, gamma 2.2, BT.709 primaries
 ```
 
 NV12 output is described as:
@@ -51,7 +50,9 @@ NV12 output is described as:
 BT.709, limited range, 4:2:0, chroma location left
 ```
 
-DXGI's interleaved U/V chroma is mapped to libplacebo's encoded `Y, Cr, Cb` component order.
+`ID3D11VideoContext1::VideoProcessorSetStreamColorSpace1` and
+`VideoProcessorSetOutputColorSpace1` set these values explicitly. RGB targets
+retain the RGB color space instead.
 
 ### CPU Path
 
@@ -61,9 +62,8 @@ DXGI's interleaved U/V chroma is mapped to libplacebo's encoded `Y, Cr, Cb` comp
 
 ### Hardware Conversion
 
-Rust `HardwareConverter::convert` forwards source and target raw handles to `plx_convert`.
-
-The C++ implementation validates:
+`HardwareConverter::new` casts the graphics device and immediate context to the
+D3D11 video interfaces. `convert` validates:
 
 - Both textures have non-zero dimensions.
 - One mip level and one sample.
@@ -72,9 +72,18 @@ The C++ implementation validates:
 - The target is BGRA, RGBA, or NV12.
 - NV12 target dimensions are even.
 
-Target dimensions and format select scaling and output format. NV12 is wrapped as one R8 luma view and one R8G8 interleaved chroma view over the same resource.
+The processor enumerator must report the source format as an input and the
+target format as an output, and it must accept the input-to-output format and
+color-space conversion. Unsupported devices and formats return
+`HardwareConverterError`; there is no silent software fallback.
+
+The input view addresses mip zero and array slice zero. The output view
+addresses mip zero. `VideoProcessorBlt` performs the complete conversion into
+the caller-owned target.
 
 `TextureSlots::prepare` calls this converter while holding the pool's converter mutex, then flushes the immediate context.
+
+`TextureDownloader` owns a separate converter for software-encoder readback. It downloads a common `Texture` into row-padded NV12 before `SoftwareConverter` creates FFmpeg I420 planes.
 
 ### Software NV12 to I420
 
@@ -98,16 +107,17 @@ It passes Y and UV pointers with the same row pitch to FFmpeg and allocates the 
 | WGC              | Supplies BGRA capture texture                              |
 | `TextureSlots`   | Provides reusable NV12 target and serializes converter use |
 | NVENC/QSV        | Consume the resulting NV12 texture directly                |
-| Software encoder | Calls `to_buffer`, then uses NV12-to-I420 conversion       |
+| Software encoder | Downloads via `TextureDownloader`, then converts NV12 to I420 |
 | `Graphics`       | Guarantees textures and converter use the same device      |
 
 ## Invariants and Failure Handling
 
 - Hardware conversion is GPU-only; there is no implicit CPU fallback.
 - Source and target must belong to the converter's device.
-- Hardware conversion is not `Sync`; the slot pool's mutex serializes use.
+- Hardware conversion is not `Sync`; each owner serializes access to its converter.
 - Unknown source formats and invalid D3D11 resource layouts return typed errors.
-- A partially created C++ converter can be destroyed safely.
+- Video processing interface creation and format compatibility are checked at
+  runtime rather than inferred from the D3D11 feature level.
 - Software conversion does not retain source or destination buffers.
 - Invalid pitch, insufficient bytes, and non-even geometry are rejected.
 

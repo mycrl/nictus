@@ -1,6 +1,6 @@
 # Video Capture
 
-> Video capture uses Windows Graphics Capture on a dedicated WinRT thread, rate-limits frames before conversion, and renders each accepted frame into a reusable NV12 HAL texture slot.
+> Video capture uses Windows Graphics Capture on a dedicated WinRT thread, rate-limits frames before conversion, and renders each accepted frame into a reusable NV12 sender texture slot.
 
 ## Read This When
 
@@ -12,17 +12,17 @@ Read this page before changing monitor discovery, WGC thread setup, frame pacing
 - Create and control one WGC monitor capture session.
 - Run the WGC message loop and WinRT apartment on a dedicated thread.
 - Drop excess source or in-flight frames without building latency.
-- Convert the current WGC texture directly into a HAL slot.
+- Convert the current WGC texture directly into a sender slot.
 - Invoke a non-blocking `VideoFrameSink`.
 
 ## Source Map
 
 | Item                             | Path                                   |
 | -------------------------------- | -------------------------------------- |
-| Public monitor and capture types | `core/sender/src/capture/video.rs`     |
-| Texture-slot conversion          | `core/sender/src/hal/texture_slots.rs` |
-| Hardware converter               | `core/sender/src/convert/video.rs`     |
-| Desktop frame sink               | `core/sender/src/desktop.rs`           |
+| Public monitor and capture types | `core/src/sender/capture/video.rs`     |
+| Texture-slot conversion          | `core/src/sender/texture_slots.rs` |
+| Hardware converter               | `core/src/convert/video.rs`        |
+| Desktop frame sink               | `core/src/sender/desktop.rs`       |
 
 ## Design
 
@@ -43,7 +43,7 @@ The limiter:
 
 ### Drop the Newest Frame on Slot Exhaustion
 
-`TextureSlots::prepare` atomically reserves a slot before conversion. If no slot is available, the WGC handler drops the current/newest source frame. It does not wait, queue, or evict a texture still owned by encoding or WebRTC.
+`TextureSlots::prepare` removes a slot from the free list before conversion. If no slot is available, the WGC handler drops the current/newest source frame. It does not wait, queue, or evict a texture still owned by encoding or WebRTC.
 
 ## Implementation
 
@@ -88,7 +88,7 @@ WGC frame
   -> read WGC timestamp
   -> TextureSlots::prepare(raw texture)
   -> reserve one slot or drop
-  -> libplacebo convert to NV12
+  -> D3D11 VideoProcessor convert to NV12
   -> VideoCapturedFrame
   -> sink.on_frame
 ```
@@ -105,9 +105,9 @@ The sink call is wrapped in `catch_unwind`. A panic is reported as `VideoCapture
 
 | Collaborator                  | Interaction                                           |
 | ----------------------------- | ----------------------------------------------------- |
-| `capture::initialize_runtime` | Keeps process WinRT available                         |
+| `Runtime::new()`              | Keeps process WinRT available through the internal initializer |
 | `TextureSlots`                | Reserves and owns the output texture slot             |
-| `HardwareConverter`           | Performs GPU scaling and BGRA/RGBA-to-NV12 conversion |
+| `HardwareConverter`           | Performs D3D11 VideoProcessor scaling and BGRA/RGBA-to-NV12 conversion |
 | `desktop::DesktopVideoSink`   | Assigns Unix/RTP timestamps and submits the frame     |
 | librtc / FFmpeg               | Retains texture ownership through encoding            |
 
@@ -116,7 +116,7 @@ The sink call is wrapped in `catch_unwind`. A panic is reported as `VideoCapture
 - WGC frame textures never leave the callback as raw borrowed handles.
 - Frame limiting occurs before GPU conversion.
 - No code waits for a slot.
-- A slot stays occupied until the final `Arc<Texture>` is dropped.
+- A slot stays occupied until the final `Texture` clone is dropped.
 - Output FPS must be finite, positive, and at most 1000.
 - Capture worker startup failures are returned synchronously to `start()`.
 - The sink must return quickly and must not sleep or perform network work.

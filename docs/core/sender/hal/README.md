@@ -1,6 +1,6 @@
 # HAL Index
 
-> This directory indexes the single shared D3D11 device and the texture ownership model used by capture, conversion, and encoding.
+> This directory indexes the single shared D3D11 device and the texture ownership model used by capture, decoding, rendering, conversion, and encoding.
 
 ## Index
 
