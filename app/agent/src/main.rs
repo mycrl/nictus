@@ -35,28 +35,6 @@ pub struct VideoCodec {
     pub encoder: Option<String>,
 }
 
-impl FromStr for VideoCodec {
-    type Err = String;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let (id, encoder) = match value.split_once('=') {
-            Some((id, encoder)) => (id, Some(encoder)),
-            None => (value, None),
-        };
-
-        let id = id
-            .parse::<VideoCodecId>()
-            .map_err(|error| format!("Invalid video codec: {error}"))?;
-        let encoder = encoder.map(str::to_owned);
-
-        if encoder.as_deref() == Some("") {
-            return Err("Encoder name cannot be empty".to_owned());
-        }
-
-        Ok(Self { id, encoder })
-    }
-}
-
 #[derive(Debug, Parser, Clone)]
 #[command(
     name = "agent-worker",
@@ -73,15 +51,23 @@ pub struct Args {
     /// Logs can be output via two methods: stdio and Windows Event Log.
     ///
     /// example: stdio/eventlog
-    #[arg(long, value_parser = PossibleValuesParser::new(["stdio", "eventlog"]), default_value = "stdio")]
+    #[arg(
+        long, 
+        default_value = "stdio", 
+        value_parser = PossibleValuesParser::new(["stdio", "eventlog"])
+    )]
     pub log_output: String,
-    #[arg(long, default_value = "info", value_parser = |value: &str| LevelFilter::from_str(value))]
+    #[arg(
+        long, 
+        default_value = "info", 
+        value_parser = |value: &str| LevelFilter::from_str(value)
+    )]
     pub log_filter: LevelFilter,
     /// Broker base URL, for example `http://127.0.0.1:8080`.
     #[arg(
         long,
-        value_parser = |value: &str| Url::parse(value),
-        default_value = "http://localhost:8080"
+        default_value = "http://localhost:8080", 
+        value_parser = |value: &str| Url::parse(value)
     )]
     pub broker_url: Url,
     /// Optional PEM-encoded CA certificate used to verify the broker.
@@ -102,7 +88,11 @@ pub struct Args {
     /// `auto` probes hardware adapters and prefers the adapter with the best
     /// usable video encoder support. `default` uses the Windows default D3D11
     /// device. Any other value matches the DXGI adapter description.
-    #[arg(long, value_parser = |value: &str| AdapterSelection::from_str(value))]
+    #[arg(
+        long, 
+        default_value = "auto", 
+        value_parser = |value: &str| AdapterSelection::from_str(value)
+    )]
     pub graphics_adapter: AdapterSelection,
     /// Monitor device name or friendly name used for streaming and snapshots.
     ///
@@ -111,21 +101,25 @@ pub struct Args {
     #[arg(long)]
     pub capture_monitor: Option<String>,
     /// Whether Windows Graphics Capture includes the cursor.
-    #[arg(long, action = ArgAction::Set, default_value_t = false)]
+    #[arg(long, default_value_t = false, action = ArgAction::Set)]
     pub capture_cursor: bool,
     /// Whether Windows Graphics Capture draws its capture border.
-    #[arg(long, action = ArgAction::Set, default_value_t = true)]
+    #[arg(long, default_value_t = false, action = ArgAction::Set)]
     pub capture_draw_border: bool,
     /// Output resolutions advertised to consoles.
     ///
     /// example: 1920x1080,680x460
-    #[arg(long, value_delimiter = ',', value_parser = |value: &str| VideoResolution::from_str(value))]
+    #[arg(
+        long, 
+        value_delimiter = ',', 
+        value_parser = |value: &str| VideoResolution::from_str(value)
+    )]
     pub capture_resolutions: Vec<VideoResolution>,
     /// Output frame rates advertised to consoles.
     #[arg(long, value_delimiter = ',')]
     pub capture_frame_rates: Vec<u32>,
     /// Enable WASAPI output-loopback capture.
-    #[arg(long, action = ArgAction::Set, default_value_t = false)]
+    #[arg(long, default_value_t = false, action = ArgAction::Set)]
     pub audio: bool,
     /// Output device name used for loopback capture.
     ///
@@ -134,7 +128,7 @@ pub struct Args {
     #[arg(long)]
     pub audio_device: Option<String>,
     /// Whether the console may inject mouse and keyboard events.
-    #[arg(long, action = ArgAction::Set, default_value_t = false)]
+    #[arg(long, default_value_t = false, action = ArgAction::Set)]
     pub input: bool,
     /// Number of candidates gathered before the offer is sent.
     #[arg(long, default_value_t = 4)]
@@ -142,7 +136,28 @@ pub struct Args {
     /// Video codecs advertised to consoles.
     ///
     /// example: hevc=hevc_nvenc,av1=av1_nvenc,avc
-    #[arg(long, value_delimiter = ',', value_parser = |value: &str| VideoCodec::from_str(value))]
+    #[arg(
+        long, 
+        default_value = "hevc,av1,avc", 
+        value_delimiter = ',', 
+        value_parser = |value: &str| {
+            let (id, encoder) = match value.split_once('=') {
+                Some((id, encoder)) => (id, Some(encoder)),
+                None => (value, None),
+            };
+
+            let id = id
+                .parse::<VideoCodecId>()
+                .map_err(|error| format!("Invalid video codec: {error}"))?;
+            
+            let encoder = encoder.map(str::to_owned);
+            if encoder.as_deref() == Some("") {
+                return Err("Encoder name cannot be empty".to_owned());
+            }
+
+            Ok(VideoCodec { id, encoder })
+        }
+    )]
     pub stream_codecs: Vec<VideoCodec>,
 }
 

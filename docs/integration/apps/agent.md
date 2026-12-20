@@ -23,10 +23,10 @@ child processes.
 
 ## Source Map
 
-| Item                              | Path                    |
-| --------------------------------- | ----------------------- |
-| Executable entry and arguments    | `app/agent/src/main.rs` |
-| Broker registration and reconnect | `app/agent/src/broker.rs` |
+| Item                              | Path                       |
+| --------------------------------- | -------------------------- |
+| Executable entry and arguments    | `app/agent/src/main.rs`    |
+| Broker registration and reconnect | `app/agent/src/broker.rs`  |
 | Media-session adapter             | `app/agent/src/session.rs` |
 | Display selection and previews    | `app/agent/src/monitor.rs` |
 
@@ -46,27 +46,27 @@ nictus-agent.exe `
   --input true
 ```
 
-| Option                             | Purpose                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------ |
-| `--name`                           | Name shown to Consoles.                                                   |
-| `--log`                            | Enable tracing output.                                                    |
-| `--log-output`                     | Select `stdio` or `eventlog`.                                             |
-| `--log-filter`                     | Maximum tracing level such as `warn`, `info`, or `debug`.                 |
-| `--broker-url`                     | Broker base URL; the WebSocket endpoint uses the derived `ws` or `wss`.   |
-| `--broker-ca-certificate`          | Optional private CA certificate for an HTTPS Broker.                      |
-| `--broker-heartbeat-interval`      | Heartbeat period in seconds.                                              |
-| `--broker-reconnect-interval`      | Delay before retrying a lost Broker connection.                           |
-| `--graphics-adapter`               | `auto`, `default`, or a case-insensitive adapter-name substring.          |
-| `--capture-monitor`                | Display device or friendly name; omitted selects the primary display.     |
-| `--capture-cursor`                 | Include the cursor in WGC frames.                                         |
-| `--capture-draw-border`            | Draw the WGC capture border.                                              |
-| `--capture-resolutions`            | Comma-separated resolutions advertised to Consoles.                       |
-| `--capture-frame-rates`            | Comma-separated frame rates advertised to Consoles.                       |
-| `--audio`                          | Enable WASAPI output-loopback capture.                                    |
-| `--audio-device`                   | Output device name; omitted uses the Windows default endpoint.            |
-| `--input`                          | Allow Console mouse and keyboard injection through USB/IP.                |
-| `--stream-ice-candidate-pool-size` | Candidates gathered before the offer is sent.                             |
-| `--stream-codecs`                  | Comma-separated codec IDs with optional exact encoder names.              |
+| Option                             | Purpose                                                                 |
+| ---------------------------------- | ----------------------------------------------------------------------- |
+| `--name`                           | Name shown to Consoles.                                                 |
+| `--log`                            | Enable tracing output.                                                  |
+| `--log-output`                     | Select `stdio` or `eventlog`.                                           |
+| `--log-filter`                     | Maximum tracing level such as `warn`, `info`, or `debug`.               |
+| `--broker-url`                     | Broker base URL; the WebSocket endpoint uses the derived `ws` or `wss`. |
+| `--broker-ca-certificate`          | Optional private CA certificate for an HTTPS Broker.                    |
+| `--broker-heartbeat-interval`      | Heartbeat period in seconds.                                            |
+| `--broker-reconnect-interval`      | Delay before retrying a lost Broker connection.                         |
+| `--graphics-adapter`               | `auto`, `default`, or a case-insensitive adapter-name substring.        |
+| `--capture-monitor`                | Display device or friendly name; omitted selects the primary display.   |
+| `--capture-cursor`                 | Include the cursor in WGC frames.                                       |
+| `--capture-draw-border`            | Draw the WGC capture border.                                            |
+| `--capture-resolutions`            | Comma-separated resolutions advertised to Consoles.                     |
+| `--capture-frame-rates`            | Comma-separated frame rates advertised to Consoles.                     |
+| `--audio`                          | Enable WASAPI output-loopback capture.                                  |
+| `--audio-device`                   | Output device name; omitted uses the Windows default endpoint.          |
+| `--input`                          | Allow Console mouse and keyboard injection through USB/IP.              |
+| `--stream-ice-candidate-pool-size` | Candidates gathered before the offer is sent.                           |
+| `--stream-codecs`                  | Comma-separated codec IDs with optional exact encoder names.            |
 
 Run `nictus-agent.exe --help` to inspect the complete generated option list and
 defaults.
@@ -122,12 +122,12 @@ conversion, hardware encoding, audio capture, USB/IP input, and WebRTC media.
 
 ## Collaborators
 
-| Collaborator  | Interaction                                                           |
-| ------------- | --------------------------------------------------------------------- |
-| Broker        | Registration, heartbeat, preview upload, and session signaling.       |
-| `nictus-core` | Capture, conversion, encoding, audio, input, and WebRTC media.        |
-| Gateway       | Capability types, signal types, and session stream adaptation.        |
-| Console       | Selects advertised capabilities and opens a media Session.            |
+| Collaborator  | Interaction                                                     |
+| ------------- | --------------------------------------------------------------- |
+| Broker        | Registration, heartbeat, preview upload, and session signaling. |
+| `nictus-core` | Capture, conversion, encoding, audio, input, and WebRTC media.  |
+| Gateway       | Capability types, signal types, and session stream adaptation.  |
+| Console       | Selects advertised capabilities and opens a media Session.      |
 
 ## Invariants and Failure Handling
 

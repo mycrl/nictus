@@ -18,8 +18,8 @@ Read this page before changing Console routes, stream URL parameters, Gateway re
 
 ## Source Map
 
-| Item                          | Path                                             |
-| ----------------------------- | ------------------------------------------------ |
+| Item                          | Path                                            |
+| ----------------------------- | ----------------------------------------------- |
 | Application routes            | `app/console/src/App.tsx`                       |
 | Gateway runtime and reconnect | `app/console/src/services/gateway.ts`           |
 | Agent discovery page          | `app/console/src/pages/Agents.tsx`              |
@@ -52,14 +52,14 @@ No separate Console signaling endpoint is required.
 
 ### Stream URL Parameters
 
-| Parameter  | Values or meaning                |
-| ---------- | -------------------------------- |
-| `agent`    | Selected Agent ID                |
-| `codec`    | `h264`, `hevc`, or `av1`         |
-| `width`    | Positive output width            |
-| `height`   | Positive output height           |
-| `fps`      | Positive frame rate              |
-| `bitrate`  | Positive bitrate ceiling in kbps |
+| Parameter | Values or meaning                |
+| --------- | -------------------------------- |
+| `agent`   | Selected Agent ID                |
+| `codec`   | `h264`, `hevc`, or `av1`         |
+| `width`   | Positive output width            |
+| `height`  | Positive output height           |
+| `fps`     | Positive frame rate              |
+| `bitrate` | Positive bitrate ceiling in kbps |
 
 Example:
 

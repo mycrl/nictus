@@ -1,12 +1,8 @@
-import type {
-    CanvasOutputProvider,
-    FrameTextureProcessor,
-    MediaSessionOutput,
-} from "../provider";
-import type { InputGeometry } from "../../input/index";
+import type { CanvasOutputProvider, FrameTextureProcessor, MediaSessionOutput } from "../../../";
+import type { InputGeometry } from "../../../../input/index";
+import { ScreenWakeLockController } from "../../wake-lock";
 import { WebGpuPipelines } from "./pipeline";
 import { fitViewport } from "./viewport";
-import { ScreenWakeLockController } from "./wake-lock";
 
 interface MediaStreamTrackProcessorInit {
     track: MediaStreamTrack;
@@ -28,7 +24,7 @@ const GPU_TEXTURE_USAGE_TEXTURE_BINDING = 0x04;
 const GPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 0x10;
 
 /**
- * Owns zero-copy WebGPU presentation, optional frame processing, and audio.
+ * Owns zero-copy WebGPU video presentation and optional frame processing.
  *
  * Inbound video is consumed through MediaStreamTrackProcessor. Each decoded
  * VideoFrame is copied directly into a reusable GPUTexture, avoiding a hidden
@@ -37,12 +33,9 @@ const GPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 0x10;
  * importExternalTexture(VideoFrame).
  */
 export class WebGpuVideoRenderer extends EventTarget {
-    private readonly audio: HTMLAudioElement;
-    private readonly audioStream = new MediaStream();
     private readonly resizeObserver: ResizeObserver;
     private readonly pipelines: WebGpuPipelines;
     private readonly wakeLock = new ScreenWakeLockController();
-    private attachedStream?: MediaStream;
     private videoReader?: ReadableStreamDefaultReader<VideoFrame>;
     private videoTrack?: MediaStreamTrack;
     private videoGeneration = 0;
@@ -53,7 +46,6 @@ export class WebGpuVideoRenderer extends EventTarget {
     private sourceHeight = 0;
     private gpuBusy = false;
     private resizePending = false;
-    private audioEnabled = false;
     private closed = false;
     private failed = false;
 
@@ -67,7 +59,6 @@ export class WebGpuVideoRenderer extends EventTarget {
     ) {
         super();
         this.pipelines = pipelines;
-        this.audio = this.createAudioElement();
 
         // Apply canvas size changes only when rendering the next frame. Resizing
         // the backing texture clears it and would flash black on a static feed.
@@ -182,72 +173,40 @@ export class WebGpuVideoRenderer extends EventTarget {
     }
 
     /**
-     * Returns whether audible playback has been requested.
-     */
-    public get isAudioEnabled(): boolean {
-        return this.audioEnabled;
-    }
-
-    /**
-     * Binds inbound tracks and listens for tracks added after negotiation.
-     */
-    public attachStream(stream: MediaStream): void {
-        if (this.closed || this.attachedStream === stream) {
-            return;
-        }
-
-        this.detachStream();
-
-        this.attachedStream = stream;
-
-        stream.addEventListener("addtrack", this.handleTrackAdded);
-        stream.addEventListener("removetrack", this.handleTrackRemoved);
-
-        for (const track of stream.getTracks()) {
-            this.attachTrackInternal(track);
-        }
-    }
-
-    /**
-     * Adds one video or audio track without relying on MediaStream events.
+     * Starts consuming one video track.
      */
     public attachTrack(track: MediaStreamTrack): void {
-        if (!this.closed) {
-            this.attachTrackInternal(track);
+        if (this.closed || track.kind !== "video" || this.videoTrack === track) {
+            return;
         }
+
+        this.wakeLock.setActive(false);
+        this.videoTrack?.removeEventListener("ended", this.handleVideoTrackEnded);
+        this.videoGeneration += 1;
+        const generation = this.videoGeneration;
+        const previousReader = this.videoReader;
+        this.videoReader = undefined;
+        this.videoTrack = track;
+        track.addEventListener("ended", this.handleVideoTrackEnded);
+        void previousReader?.cancel().catch(() => {});
+        void this.consumeVideo(track, generation);
     }
 
     /**
-     * Enables or disables hidden audio playback.
+     * Stops consuming the current video track when it leaves the stream.
      */
-    public async setAudioEnabled(enabled: boolean): Promise<void> {
-        if (this.closed) {
-            throw new Error("the renderer is closed");
-        }
-
-        if (!enabled) {
-            this.updateAudioEnabled(false);
-            this.audio.muted = true;
-            this.audio.pause();
-
+    public detachTrack(track: MediaStreamTrack): void {
+        if (track !== this.videoTrack) {
             return;
         }
 
-        this.updateAudioEnabled(true);
-        this.audio.muted = false;
-        if (this.audioStream.getAudioTracks().length === 0) {
-            return;
-        }
-
-        try {
-            await this.audio.play();
-        } catch (error) {
-            this.updateAudioEnabled(false);
-            this.audio.muted = true;
-            this.audio.pause();
-
-            throw error;
-        }
+        this.wakeLock.setActive(false);
+        this.videoGeneration += 1;
+        const reader = this.videoReader;
+        this.videoReader = undefined;
+        this.videoTrack = undefined;
+        track.removeEventListener("ended", this.handleVideoTrackEnded);
+        void reader?.cancel().catch(() => {});
     }
 
     /**
@@ -287,7 +246,7 @@ export class WebGpuVideoRenderer extends EventTarget {
     }
 
     /**
-     * Stops media consumption and releases WebGPU, audio, and DOM observers.
+     * Stops video consumption and releases WebGPU and DOM observers.
      */
     public async close(): Promise<void> {
         if (this.closed) {
@@ -298,91 +257,19 @@ export class WebGpuVideoRenderer extends EventTarget {
         this.videoGeneration += 1;
         const reader = this.videoReader;
         this.videoReader = undefined;
-        this.detachStream();
+        this.videoTrack?.removeEventListener("ended", this.handleVideoTrackEnded);
+        this.videoTrack = undefined;
+        this.wakeLock.setActive(false);
         await this.wakeLock.close();
         this.resizeObserver.disconnect();
         window.removeEventListener("resize", this.handleWindowResize);
         this.device.removeEventListener("uncapturederror", this.handleUncapturedError);
-        this.audio.pause();
-        this.audio.srcObject = null;
-        this.audio.remove();
-        for (const track of this.audioStream.getTracks()) {
-            this.audioStream.removeTrack(track);
-        }
 
         await reader?.cancel().catch(() => {});
         await disposeProcessor(this.processor);
         this.sourceTexture?.destroy();
         this.context.unconfigure();
         this.device.destroy();
-    }
-
-    private attachTrackInternal(track: MediaStreamTrack): void {
-        if (track.kind === "video") {
-            this.setVideoTrack(track);
-        } else if (track.kind === "audio") {
-            this.setAudioTrack(track);
-        }
-    }
-
-    private detachTrack(track: MediaStreamTrack): void {
-        if (track === this.videoTrack) {
-            this.wakeLock.setActive(false);
-            this.videoGeneration += 1;
-            const reader = this.videoReader;
-            this.videoReader = undefined;
-            this.videoTrack = undefined;
-            track.removeEventListener("ended", this.handleVideoTrackEnded);
-            void reader?.cancel().catch(() => {});
-        } else {
-            this.audioStream.removeTrack(track);
-        }
-    }
-
-    private setVideoTrack(track: MediaStreamTrack): void {
-        if (this.closed || track.kind !== "video" || this.videoTrack === track) {
-            return;
-        }
-
-        this.wakeLock.setActive(false);
-        this.videoTrack?.removeEventListener("ended", this.handleVideoTrackEnded);
-        this.videoGeneration += 1;
-        const generation = this.videoGeneration;
-        const previousReader = this.videoReader;
-        this.videoReader = undefined;
-        this.videoTrack = track;
-        track.addEventListener("ended", this.handleVideoTrackEnded);
-        void previousReader?.cancel().catch(() => {});
-        void this.consumeVideo(track, generation);
-    }
-
-    private setAudioTrack(track: MediaStreamTrack): void {
-        for (const current of this.audioStream.getTracks()) {
-            if (current !== track) {
-                this.audioStream.removeTrack(current);
-            }
-        }
-
-        if (!this.audioStream.getTracks().includes(track)) {
-            this.audioStream.addTrack(track);
-        }
-
-        this.startAudioPlayback();
-    }
-
-    private detachStream(): void {
-        const stream = this.attachedStream;
-        if (!stream) {
-            return;
-        }
-
-        for (const track of stream.getTracks()) {
-            this.detachTrack(track);
-        }
-
-        stream.removeEventListener("addtrack", this.handleTrackAdded);
-        stream.removeEventListener("removetrack", this.handleTrackRemoved);
-        this.attachedStream = undefined;
     }
 
     private async consumeVideo(track: MediaStreamTrack, generation: number): Promise<void> {
@@ -535,43 +422,6 @@ export class WebGpuVideoRenderer extends EventTarget {
         });
     }
 
-    private createAudioElement(): HTMLAudioElement {
-        const audio = document.createElement("audio");
-        audio.autoplay = true;
-        audio.muted = true;
-        audio.setAttribute("aria-hidden", "true");
-        audio.style.position = "fixed";
-        audio.style.width = "1px";
-        audio.style.height = "1px";
-        audio.style.opacity = "0";
-        audio.style.pointerEvents = "none";
-        audio.srcObject = this.audioStream;
-        document.body.append(audio);
-
-        return audio;
-    }
-
-    private startAudioPlayback(): void {
-        if (this.closed || this.audioStream.getAudioTracks().length === 0) {
-            return;
-        }
-
-        this.audio.muted = !this.audioEnabled;
-        void this.audio.play().catch(() => {
-            this.updateAudioEnabled(false);
-            this.audio.muted = true;
-        });
-    }
-
-    private updateAudioEnabled(enabled: boolean): void {
-        if (this.audioEnabled === enabled) {
-            return;
-        }
-
-        this.audioEnabled = enabled;
-        this.dispatchEvent(new CustomEvent<boolean>("audiostatechange", { detail: enabled }));
-    }
-
     private reportError(error: unknown): void {
         if (this.closed || this.failed) {
             return;
@@ -584,14 +434,6 @@ export class WebGpuVideoRenderer extends EventTarget {
         void this.videoReader?.cancel().catch(() => {});
         this.videoReader = undefined;
     }
-
-    private readonly handleTrackAdded = (event: Event): void => {
-        this.attachTrackInternal((event as MediaStreamTrackEvent).track);
-    };
-
-    private readonly handleTrackRemoved = (event: Event): void => {
-        this.detachTrack((event as MediaStreamTrackEvent).track);
-    };
 
     private readonly handleVideoTrackEnded = (): void => {
         this.wakeLock.setActive(false);

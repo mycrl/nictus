@@ -14,16 +14,18 @@ Read this page before changing WebGPU initialization, frame sampling, texture fo
 - Copy each decoded frame into a reusable GPU texture.
 - Run optional application processing.
 - Present into the canvas with aspect-fit viewport.
-- Manage hidden audio and screen wake lock.
+- Manage screen wake lock.
 
 ## Source Map
 
 | Item                | Path                                           |
 | ------------------- | ---------------------------------------------- |
-| Renderer            | `core/receiver/src/render/direct/renderer.ts`  |
-| Pipeline and shader | `core/receiver/src/render/direct/pipeline.ts`  |
-| Viewport            | `core/receiver/src/render/direct/viewport.ts`  |
-| Wake lock           | `core/receiver/src/render/direct/wake-lock.ts` |
+| Media renderer      | `core/receiver/src/render/direct/renderer/index.ts` |
+| Video renderer      | `core/receiver/src/render/direct/renderer/video/index.ts` |
+| Audio renderer      | `core/receiver/src/render/direct/renderer/audio.ts` |
+| Pipeline and shader | `core/receiver/src/render/direct/renderer/video/pipeline.ts` |
+| Viewport            | `core/receiver/src/render/direct/renderer/video/viewport.ts` |
+| Wake lock           | `core/receiver/src/render/direct/wake-lock.ts`     |
 
 ## Design
 
@@ -55,6 +57,7 @@ WebGPU adapter, device, and frame processor initialization use a 5-second timeou
 
 ### Creation
 
+`MediaRenderer.create` creates `WebGpuVideoRenderer` and `WebAudioRenderer`.
 `WebGpuVideoRenderer.create` checks:
 
 - `navigator.gpu`.
@@ -72,7 +75,9 @@ video-element fallback.
 
 ### Track Consumption
 
-The renderer binds the incoming `MediaStream`, selects the latest video and audio tracks, and starts one reader loop per video track generation.
+`MediaRenderer` binds the incoming `MediaStream`, sends the latest video track
+to `WebGpuVideoRenderer` and the latest audio track to `WebAudioRenderer`, and
+lets the video renderer start one reader loop per track generation.
 
 Changing or ending a video track:
 
@@ -111,7 +116,9 @@ Backing size accounts for:
 
 ### Audio
 
-WebGPU output creates a hidden, non-interactive `<audio>` element bound to an audio-only `MediaStream`. Autoplay starts muted. `setAudioEnabled(true)` attempts unmuted playback and rolls back state if the browser rejects autoplay.
+Video rendering and audio playback have separate collaborators. Audio tracks
+are routed to `WebAudioRenderer` and played through `AudioContext`; see
+[Web Audio renderer](audio.md).
 
 ### Pipeline
 
@@ -123,7 +130,10 @@ Screen Wake Lock is active only while video frames are being presented. Browsers
 
 ### Close
 
-Close cancels the current reader, stops track listeners, releases wake lock, disconnects resize observation, removes hidden audio, disposes the application frame processor, destroys the source texture, unconfigures the canvas context, and destroys the device.
+`MediaRenderer.close` detaches the stream and closes both renderers. The video
+renderer cancels the current reader, releases wake lock, disconnects resize
+observation, disposes the application frame processor, destroys the source
+texture, unconfigures the canvas context, and destroys the device.
 
 ## Collaborators
 
@@ -132,7 +142,7 @@ Close cancels the current reader, stops track listeners, releases wake lock, dis
 | Peer track event      | Supplies decoded video/audio tracks               |
 | Application processor | Runs custom GPU work on the copied source texture |
 | Input controller      | Uses visible canvas aspect-fit geometry           |
-| Audio control         | Mutes/unmutes hidden audio                        |
+| Audio renderer        | Owns Web Audio playback on an independent track   |
 
 ## Invariants and Failure Handling
 
@@ -156,4 +166,5 @@ WebGPU adapters, canvas output, frame processors, and wake lock require user val
 ## Related Documents
 
 - [Canvas output controller](controller.md)
+- [Web Audio renderer](audio.md)
 - [Peer and signaling](../session/peer-signaling.md)

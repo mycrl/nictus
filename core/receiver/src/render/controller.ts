@@ -1,23 +1,19 @@
 import type { InputGeometry } from "../input/index";
-import type {
-    CanvasOutputProvider,
-    FrameTextureProcessor,
-    MediaSessionOutput,
-} from "./provider";
-import { WebGpuVideoRenderer } from "./direct/renderer";
+import type { CanvasOutputProvider, FrameTextureProcessor, MediaSessionOutput } from "./";
+import { MediaRenderer } from "./direct/renderer";
 
 /**
- * Owns WebGPU canvas presentation for one session.
+ * Owns WebGPU video presentation and Web Audio playback for one session.
  *
  * The renderer is created once during session creation. Missing WebGPU
  * capabilities, invalid canvas elements, and other output contract errors
  * fail session creation directly.
  */
 export class MediaOutputController extends EventTarget {
-    private readonly renderer: WebGpuVideoRenderer;
+    private readonly renderer: MediaRenderer;
     private closed = false;
 
-    private constructor(renderer: WebGpuVideoRenderer) {
+    private constructor(renderer: MediaRenderer) {
         super();
         this.renderer = renderer;
         this.renderer.addEventListener("error", this.handleRendererError);
@@ -31,9 +27,7 @@ export class MediaOutputController extends EventTarget {
         provideOutput: CanvasOutputProvider,
         frameProcessor?: FrameTextureProcessor,
     ): Promise<MediaOutputController> {
-        return new MediaOutputController(
-            await WebGpuVideoRenderer.create(provideOutput, frameProcessor),
-        );
+        return new MediaOutputController(await MediaRenderer.create(provideOutput, frameProcessor));
     }
 
     /**
@@ -79,7 +73,7 @@ export class MediaOutputController extends EventTarget {
     }
 
     /**
-     * Releases presentation and DOM bindings while leaving the element mounted.
+     * Releases media resources while leaving the application canvas mounted.
      */
     public async close(): Promise<void> {
         if (this.closed) {

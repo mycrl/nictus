@@ -191,7 +191,7 @@ export class MediaSessionMedia extends EventTarget {
     }
 
     /**
-     * Enables or disables audio playback through the canvas renderer.
+     * Enables or disables audio playback through the session media renderer.
      *
      * Enabling audible playback may reject when the browser requires a fresh
      * user activation.

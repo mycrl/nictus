@@ -1,10 +1,11 @@
 # Browser Render Index
 
-> This directory indexes application-owned canvas output and direct WebGPU rendering.
+> This directory indexes application-owned canvas output, WebGPU video rendering, and Web Audio playback.
 
 ## Index
 
-| Document                            | Description                                                                        | Keywords                       |
-| ----------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------ |
-| [Canvas output](controller.md)      | Output provider contract, frame processors, audio, geometry, and ownership.        | canvas, controller, WebGPU     |
-| [WebGPU renderer](webgpu.md)        | Track processing, texture copy, shader pipeline, resizing, wake lock, and cleanup. | WebGPU, GPUTexture, VideoFrame |
+| Document                         | Description                                                                        | Keywords                       |
+| -------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------ |
+| [Canvas output](controller.md)   | Output provider contract, frame processors, media routing, and ownership.          | canvas, controller, WebGPU     |
+| [WebGPU renderer](webgpu.md)     | Video track processing, texture copy, shader pipeline, resizing, and wake lock.    | WebGPU, GPUTexture, VideoFrame |
+| [Web Audio renderer](audio.md)   | Direct streaming audio playback, autoplay recovery, gain control, and cleanup.     | AudioContext, MediaStream, Web Audio |

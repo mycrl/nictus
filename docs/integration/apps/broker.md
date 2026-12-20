@@ -18,14 +18,14 @@ Read this page before changing Broker startup arguments, HTTP/WebSocket routes, 
 
 ## Source Map
 
-| Item                         | Path                           |
-| ---------------------------- | ------------------------------ |
-| Process and HTTP server      | `app/broker/src/main.rs`       |
-| Agent/session registry       | `app/broker/src/service.rs`    |
-| WebSocket connection manager | `app/broker/src/transport.rs`  |
-| Axum-to-Gateway transport    | `app/broker/src/socket.rs`     |
-| Gateway services             | `gateway/src/broker.rs`        |
-| Container image              | `app/broker/Dockerfile`        |
+| Item                         | Path                          |
+| ---------------------------- | ----------------------------- |
+| Process and HTTP server      | `app/broker/src/main.rs`      |
+| Agent/session registry       | `app/broker/src/service.rs`   |
+| WebSocket connection manager | `app/broker/src/transport.rs` |
+| Axum-to-Gateway transport    | `app/broker/src/socket.rs`    |
+| Gateway services             | `gateway/src/broker.rs`       |
+| Container image              | `app/broker/Dockerfile`       |
 
 ## Design
 

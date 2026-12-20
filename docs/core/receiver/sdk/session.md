@@ -114,13 +114,13 @@ remove backend/session listeners
 
 ## Collaborators
 
-| Collaborator          | Interaction                                   |
-| --------------------- | --------------------------------------------- |
-| Application provider  | Supplies session metadata and signal streams  |
-| `MediaSessionBackend` | Owns peer, signaling, stats, and jitter       |
+| Collaborator          | Interaction                                     |
+| --------------------- | ----------------------------------------------- |
+| Application provider  | Supplies session metadata and signal streams    |
+| `MediaSessionBackend` | Owns peer, signaling, stats, and jitter         |
 | Render controller     | Owns WebGPU presentation on the provided canvas |
-| Input controller      | Captures and encodes browser events           |
-| Stats sampler         | Shares periodic RTC sampling across consumers |
+| Input controller      | Captures and encodes browser events             |
+| Stats sampler         | Shares periodic RTC sampling across consumers   |
 
 ## Invariants and Failure Handling
 
