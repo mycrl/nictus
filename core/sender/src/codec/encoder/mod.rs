@@ -205,8 +205,10 @@ impl VideoCodec {
     ///
     /// The defaults favor bounded latency and predictable rate control:
     /// lookahead is disabled, low-delay/zero-latency modes are requested, and
-    /// the backend is encouraged to emit an IDR when possible. The returned
-    /// slice is static and can be inspected without allocating.
+    /// the backend is encouraged to emit an IDR when possible. Backends that
+    /// support intra refresh spread their periodic refresh over multiple frames
+    /// while retaining forced keyframes for initial and on-demand recovery.
+    /// The returned slice is static and can be inspected without allocating.
     ///
     /// ```
     /// use nictus_core::codec::{VideoCodec, VideoCodecId, VideoCodecType};
@@ -219,6 +221,24 @@ impl VideoCodec {
     ///         .iter()
     ///         .any(|(key, value)| *key == "preset" && *value == "p2")
     /// );
+    ///
+    /// let av1 = VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AV1));
+    /// assert!(
+    ///     av1.encoder_options()
+    ///         .contains(&("intra-refresh", "1"))
+    /// );
+    ///
+    /// let avc = VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC));
+    /// assert!(
+    ///     avc.encoder_options()
+    ///         .contains(&("intra-refresh", "1"))
+    /// );
+    ///
+    /// let qsv = VideoCodec::Qsv(VideoCodecType::Encoder(VideoCodecId::AVC));
+    /// assert!(
+    ///     qsv.encoder_options()
+    ///         .contains(&("int_ref_type", "2"))
+    /// );
     /// ```
     pub fn encoder_options(&self) -> &'static [(&'static str, &'static str)] {
         match self {
@@ -230,7 +250,8 @@ impl VideoCodec {
                 ("rc", "cbr"),
                 ("rc-lookahead", "0"),
                 ("forced-idr", "1"),
-                ("strict_gop", "0"),
+                ("intra-refresh", "1"),
+                ("strict_gop", "1"),
                 ("multipass", "qres"),
                 ("profile", "main"),
                 ("coder", "cabac"),
@@ -243,7 +264,8 @@ impl VideoCodec {
                 ("rc", "cbr"),
                 ("rc-lookahead", "0"),
                 ("forced-idr", "1"),
-                ("strict_gop", "0"),
+                ("intra-refresh", "1"),
+                ("strict_gop", "1"),
                 ("multipass", "qres"),
             ],
             Self::Nvidia(VideoCodecType::Encoder(VideoCodecId::HEVC)) => &[
@@ -254,7 +276,8 @@ impl VideoCodec {
                 ("rc", "cbr"),
                 ("rc-lookahead", "0"),
                 ("forced-idr", "1"),
-                ("strict_gop", "0"),
+                ("intra-refresh", "1"),
+                ("strict_gop", "1"),
                 ("multipass", "qres"),
                 ("profile", "main"),
             ],
@@ -263,6 +286,8 @@ impl VideoCodec {
                 ("async_depth", "1"),
                 ("forced_idr", "1"),
                 ("look_ahead", "0"),
+                ("int_ref_type", "2"),
+                ("int_ref_cycle_dist", "0"),
                 ("profile", "main"),
             ],
             Self::Qsv(VideoCodecType::Encoder(VideoCodecId::AV1)) => &[
@@ -275,6 +300,8 @@ impl VideoCodec {
                 ("async_depth", "1"),
                 ("forced_idr", "1"),
                 ("low_delay_brc", "1"),
+                ("int_ref_type", "2"),
+                ("int_ref_cycle_dist", "0"),
                 ("profile", "main"),
             ],
             Self::Fallback(VideoCodecType::Encoder(VideoCodecId::AVC)) => &[
@@ -282,12 +309,14 @@ impl VideoCodec {
                 ("coder", "cabac"),
                 ("preset", "ultrafast"),
                 ("tune", "zerolatency"),
+                ("intra-refresh", "1"),
             ],
             Self::Fallback(VideoCodecType::Encoder(VideoCodecId::AV1)) => &[("speed", "10")],
             Self::Fallback(VideoCodecType::Encoder(VideoCodecId::HEVC)) => &[
                 ("preset", "ultrafast"),
                 ("tune", "zerolatency"),
                 ("profile", "main"),
+                ("x265-params", "intra-refresh=1"),
             ],
         }
     }

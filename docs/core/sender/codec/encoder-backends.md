@@ -41,7 +41,7 @@ Qsv      -> h264_qsv / hevc_qsv / av1_qsv
 
 ### Low-Latency Options
 
-Backend options disable lookahead and request low-delay/zero-latency behavior. NVENC uses the low-latency preset, CBR, no lookahead, and forced IDR. QSV uses shallow async depth, no lookahead, and low-delay rate control where applicable. The software x264/x265 path uses ultrafast plus zerolatency.
+Backend options disable lookahead and request low-delay/zero-latency behavior. NVENC uses the low-latency preset, CBR, no lookahead, and forced IDR for requested keyframes. All NVENC codecs enable intra refresh so the GOP-sized `gop_size` becomes a rolling refresh period instead of a periodic full IDR, while strict GOP rate control reduces bitrate fluctuations across that period. QSV uses shallow async depth, no lookahead, and low-delay rate control where applicable. H.264 and HEVC QSV use an unlimited GOP with horizontal intra refresh over a two-second cycle; AV1 QSV does not expose periodic intra refresh. The software x264/x265 path uses ultrafast, zerolatency, and intra refresh where supported; librav1e does not expose periodic intra refresh.
 
 ### Hardware Frame Ownership
 

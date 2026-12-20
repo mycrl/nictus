@@ -42,6 +42,7 @@ pub struct Encoder {
     packet: *mut AVPacket,
     frame: *mut AVFrame,
     derived_frame: *mut AVFrame,
+    intra_refresh: bool,
 }
 
 // The backend is moved between worker threads, never shared concurrently.
@@ -60,6 +61,8 @@ impl Encoder {
         graphics: Arc<Graphics>,
         options: &VideoEncoderOptions,
     ) -> Result<Self, VideoEncoderError> {
+        let codec_id = unsafe { &*codec }.id;
+        let intra_refresh = matches!(codec_id, AV_CODEC_ID_H264 | AV_CODEC_ID_HEVC);
         let mut this = Self {
             graphics,
             context: null_mut(),
@@ -70,6 +73,7 @@ impl Encoder {
             packet: null_mut(),
             frame: null_mut(),
             derived_frame: null_mut(),
+            intra_refresh,
         };
 
         this.device = unsafe { av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA) };
@@ -147,13 +151,17 @@ impl Encoder {
         context.bit_rate = i64::from(options.bitrate);
         context.rc_max_rate = i64::from(options.max_bitrate);
         context.rc_min_rate = i64::from(options.min_bitrate);
-        context.gop_size = i32::from(options.fps) * 2;
+        context.gop_size = if intra_refresh {
+            0
+        } else {
+            i32::from(options.fps) * 2
+        };
         context.rc_buffer_size = (options.bitrate / 8).min(i32::MAX as u32) as i32;
         context.thread_count = 1;
         context.pix_fmt = AV_PIX_FMT_QSV;
         context.hw_frames_ctx = unsafe { av_buffer_ref(this.derived_frames) };
 
-        context.profile = match unsafe { &*codec }.id {
+        context.profile = match codec_id {
             AV_CODEC_ID_H264 => AV_PROFILE_H264_MAIN,
             AV_CODEC_ID_HEVC => AV_PROFILE_HEVC_MAIN,
             AV_CODEC_ID_AV1 => AV_PROFILE_AV1_MAIN,
@@ -167,6 +175,13 @@ impl Encoder {
         let mut av_options = AVOptions::new();
         for (key, value) in options.codec.encoder_options() {
             av_options.insert(key, value);
+        }
+
+        if intra_refresh {
+            av_options.insert(
+                "int_ref_cycle_size",
+                &(u32::from(options.fps) * 2).to_string(),
+            );
         }
 
         if unsafe { avcodec_open2(this.context, codec, av_options.as_mut_raw()) } < 0 {
@@ -336,7 +351,11 @@ impl Encoder {
         context.rc_max_rate = i64::from(max_bitrate);
         context.rc_buffer_size = (bitrate / 8).min(i32::MAX as u32) as i32;
         context.framerate = unsafe { av_make_q(fps as i32, 1) };
-        context.gop_size = fps as i32 * 2;
+        context.gop_size = if self.intra_refresh {
+            0
+        } else {
+            fps as i32 * 2
+        };
 
         Ok(())
     }
