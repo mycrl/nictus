@@ -1,39 +1,5 @@
 import type { WebGpuViewport } from "./viewport";
-
-const FRAME_SHADER = `
-struct VertexOutput {
-    @builtin(position) position: vec4f,
-    @location(0) uv: vec2f,
-};
-
-@vertex
-fn vertex_main(@builtin(vertex_index) index: u32) -> VertexOutput {
-    var positions = array<vec2f, 3>(
-        vec2f(-1.0, -1.0),
-        vec2f(3.0, -1.0),
-        vec2f(-1.0, 3.0),
-    );
-    var uvs = array<vec2f, 3>(
-        vec2f(0.0, 1.0),
-        vec2f(2.0, 1.0),
-        vec2f(0.0, -1.0),
-    );
-
-    var output: VertexOutput;
-    output.position = vec4f(positions[index], 0.0, 1.0);
-    output.uv = uvs[index];
-
-    return output;
-}
-
-@group(0) @binding(0) var frame_sampler: sampler;
-@group(0) @binding(1) var frame_texture: texture_2d<f32>;
-
-@fragment
-fn fragment_main(input: VertexOutput) -> @location(0) vec4f {
-    return textureSample(frame_texture, frame_sampler, input.uv);
-}
-`;
+import { frameShaderUrl, loadShader } from "../../../../shaders";
 
 /**
  * Presentation pipeline used after the decoded frame reaches a GPUTexture.
@@ -58,13 +24,14 @@ export class WebGpuPipelines {
         device: GPUDevice,
         format: GPUTextureFormat,
     ): Promise<WebGpuPipelines> {
+        const frameShader = await loadShader(frameShaderUrl);
         device.pushErrorScope("validation");
         let scopeOpen = true;
 
         try {
             const shader = device.createShaderModule({
                 label: "nictus-frame-presentation",
-                code: FRAME_SHADER,
+                code: frameShader,
             });
 
             await assertShaderValid(shader);

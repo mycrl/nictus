@@ -1,4 +1,12 @@
-import type { CanvasOutputProvider, FrameTextureProcessor, MediaSessionOutput } from "../../../";
+import {
+    type AsyncFrameTextureProcessor,
+    type CanvasOutputProvider,
+    type FrameTextureProcessor,
+    type MediaSessionOutput,
+    VideoEnhancementUnavailableError,
+    type VideoEnhancementState,
+} from "../../../";
+import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../../../../events";
 import type { InputGeometry } from "../../../../input/index";
 import { ScreenWakeLockController } from "../../wake-lock";
 import { WebGpuPipelines } from "./pipeline";
@@ -23,6 +31,11 @@ const GPU_TEXTURE_USAGE_COPY_DST = 0x02;
 const GPU_TEXTURE_USAGE_TEXTURE_BINDING = 0x04;
 const GPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 0x10;
 
+interface WebGpuVideoRendererEvents {
+    error: Error;
+    enhancementstatechange: VideoEnhancementState;
+}
+
 /**
  * Owns zero-copy WebGPU video presentation and optional frame processing.
  *
@@ -32,12 +45,17 @@ const GPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 0x10;
  * path. The explicit GPU copy works around Chromium/Windows black output from
  * importExternalTexture(VideoFrame).
  */
-export class WebGpuVideoRenderer extends EventTarget {
+export interface WebGpuVideoRenderer extends TypedEventTarget<WebGpuVideoRendererEvents> {}
+
+export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
     private readonly resizeObserver: ResizeObserver;
     private readonly pipelines: WebGpuPipelines;
     private readonly wakeLock = new ScreenWakeLockController();
+    private readonly deviceErrorSubscription: EventSubscription;
+    private readonly windowResizeSubscription: EventSubscription;
     private videoReader?: ReadableStreamDefaultReader<VideoFrame>;
     private videoTrack?: MediaStreamTrack;
+    private videoTrackSubscription?: EventSubscription;
     private videoGeneration = 0;
     private sourceTexture?: GPUTexture;
     private sourceTextureWidth = 0;
@@ -45,6 +63,12 @@ export class WebGpuVideoRenderer extends EventTarget {
     private sourceWidth = 0;
     private sourceHeight = 0;
     private gpuBusy = false;
+    private enhancementEnabled = false;
+    private enhancementReady = false;
+    private enhancementInitialization?: Promise<void>;
+    private enhancementWork?: Promise<void>;
+    private enhancementGeneration = 0;
+    private enhancementState: VideoEnhancementState = "disabled";
     private resizePending = false;
     private closed = false;
     private failed = false;
@@ -56,6 +80,7 @@ export class WebGpuVideoRenderer extends EventTarget {
         private readonly format: GPUTextureFormat,
         pipelines: WebGpuPipelines,
         private readonly processor?: FrameTextureProcessor,
+        private readonly asyncProcessors: readonly AsyncFrameTextureProcessor[] = [],
     ) {
         super();
         this.pipelines = pipelines;
@@ -67,8 +92,17 @@ export class WebGpuVideoRenderer extends EventTarget {
         });
 
         this.resizeObserver.observe(this.canvas);
-        this.device.addEventListener("uncapturederror", this.handleUncapturedError);
-        window.addEventListener("resize", this.handleWindowResize);
+        this.deviceErrorSubscription = new EventEmitter(this.device).on({
+            uncapturederror: (event) => {
+                this.reportError(event.error);
+            },
+        }).uncapturederror;
+
+        this.windowResizeSubscription = new EventEmitter(window).on({
+            resize: () => {
+                this.resizePending = true;
+            },
+        }).resize;
 
         void this.device.lost.then((info) => {
             if (!this.closed) {
@@ -86,7 +120,14 @@ export class WebGpuVideoRenderer extends EventTarget {
     public static async create(
         provideOutput: CanvasOutputProvider,
         processor?: FrameTextureProcessor,
+        asyncProcessors: readonly AsyncFrameTextureProcessor[] = [],
     ): Promise<WebGpuVideoRenderer> {
+        if (processor && asyncProcessors.length > 0) {
+            throw new TypeError(
+                "a synchronous frame processor and asynchronous frame processors cannot be combined",
+            );
+        }
+
         if (!navigator.gpu) {
             throw new Error("WebGPU is not available in this browser");
         }
@@ -95,11 +136,9 @@ export class WebGpuVideoRenderer extends EventTarget {
             throw new Error("MediaStreamTrackProcessor is not available in this browser");
         }
 
-        let adapter: GPUAdapter | null;
         let device: GPUDevice;
-
         try {
-            adapter = await withTimeout(
+            const adapter = await withTimeout(
                 navigator.gpu.requestAdapter(),
                 "WebGPU adapter initialization timed out",
             );
@@ -114,7 +153,6 @@ export class WebGpuVideoRenderer extends EventTarget {
         }
 
         let processorInitialized = false;
-
         try {
             if (processor) {
                 await withTimeout(
@@ -151,7 +189,15 @@ export class WebGpuVideoRenderer extends EventTarget {
 
             const pipelines = await WebGpuPipelines.create(device, format);
 
-            return new WebGpuVideoRenderer(element, device, context, format, pipelines, processor);
+            return new WebGpuVideoRenderer(
+                element,
+                device,
+                context,
+                format,
+                pipelines,
+                processor,
+                asyncProcessors,
+            );
         } catch (error) {
             if (processorInitialized) {
                 await disposeProcessor(processor);
@@ -173,6 +219,87 @@ export class WebGpuVideoRenderer extends EventTarget {
     }
 
     /**
+     * Returns the current lifecycle state of asynchronous video enhancement.
+     */
+    public get videoEnhancementState(): VideoEnhancementState {
+        return this.enhancementState;
+    }
+
+    /**
+     * Lazily initializes and enables or immediately bypasses video enhancement.
+     *
+     * Initialization is paid only on the first enable. Once ready, later
+     * disable and enable operations only switch the renderer between original
+     * and enhanced frames. Disabling while one inference is pending prevents
+     * its result from being presented; original frames resume when that call
+     * settles because the source texture remains reserved until then.
+     */
+    public async setVideoEnhancementEnabled(enabled: boolean): Promise<void> {
+        if (this.closed) {
+            throw new Error("the WebGPU video renderer is closed");
+        }
+
+        if (!enabled) {
+            this.enhancementEnabled = false;
+            this.enhancementGeneration += 1;
+            this.setVideoEnhancementState("disabled");
+
+            return;
+        }
+
+        if (this.asyncProcessors.length === 0) {
+            this.setVideoEnhancementState("unavailable");
+
+            throw new Error("video enhancement is not configured for this session");
+        }
+
+        if (this.enhancementEnabled && this.enhancementReady) {
+            return;
+        }
+
+        this.enhancementEnabled = true;
+        this.enhancementGeneration += 1;
+        this.setVideoEnhancementState("initializing");
+
+        if (!this.enhancementReady) {
+            try {
+                this.enhancementInitialization ??= withTimeout(
+                    Promise.resolve().then(async () => {
+                        for (const processor of this.asyncProcessors) {
+                            await processor.initialize(this.device);
+                        }
+                    }),
+                    "WebGPU video enhancement initialization timed out",
+                );
+                await this.enhancementInitialization;
+                this.enhancementReady = true;
+            } catch (error) {
+                this.enhancementInitialization = undefined;
+                this.enhancementReady = false;
+
+                await this.disposeAsyncProcessors();
+
+                if (this.enhancementEnabled) {
+                    this.enhancementEnabled = false;
+                    this.setVideoEnhancementState(
+                        error instanceof VideoEnhancementUnavailableError ? "unavailable" : "error",
+                    );
+                }
+
+                throw new Error("WebGPU video enhancement initialization failed", {
+                    cause: error,
+                });
+            }
+
+            this.enhancementInitialization = undefined;
+        }
+
+        if (!this.closed && this.enhancementEnabled) {
+            this.setVideoEnhancementState("enabled");
+        }
+    }
+
+    /**
      * Starts consuming one video track.
      */
     public attachTrack(track: MediaStreamTrack): void {
@@ -181,13 +308,20 @@ export class WebGpuVideoRenderer extends EventTarget {
         }
 
         this.wakeLock.setActive(false);
-        this.videoTrack?.removeEventListener("ended", this.handleVideoTrackEnded);
+        this.videoTrackSubscription?.dispose();
+        this.videoTrackSubscription = undefined;
         this.videoGeneration += 1;
         const generation = this.videoGeneration;
         const previousReader = this.videoReader;
         this.videoReader = undefined;
         this.videoTrack = track;
-        track.addEventListener("ended", this.handleVideoTrackEnded);
+
+        this.videoTrackSubscription = new EventEmitter(track).on({
+            ended: () => {
+                this.wakeLock.setActive(false);
+            },
+        }).ended;
+
         void previousReader?.cancel().catch(() => {});
         void this.consumeVideo(track, generation);
     }
@@ -205,7 +339,8 @@ export class WebGpuVideoRenderer extends EventTarget {
         const reader = this.videoReader;
         this.videoReader = undefined;
         this.videoTrack = undefined;
-        track.removeEventListener("ended", this.handleVideoTrackEnded);
+        this.videoTrackSubscription?.dispose();
+        this.videoTrackSubscription = undefined;
         void reader?.cancel().catch(() => {});
     }
 
@@ -255,18 +390,24 @@ export class WebGpuVideoRenderer extends EventTarget {
 
         this.closed = true;
         this.videoGeneration += 1;
+        this.enhancementEnabled = false;
+        this.enhancementGeneration += 1;
         const reader = this.videoReader;
         this.videoReader = undefined;
-        this.videoTrack?.removeEventListener("ended", this.handleVideoTrackEnded);
+        this.videoTrackSubscription?.dispose();
+        this.videoTrackSubscription = undefined;
         this.videoTrack = undefined;
         this.wakeLock.setActive(false);
         await this.wakeLock.close();
         this.resizeObserver.disconnect();
-        window.removeEventListener("resize", this.handleWindowResize);
-        this.device.removeEventListener("uncapturederror", this.handleUncapturedError);
+        this.deviceErrorSubscription.dispose();
+        this.windowResizeSubscription.dispose();
 
         await reader?.cancel().catch(() => {});
+        await this.enhancementInitialization?.catch(() => {});
+        await this.enhancementWork?.catch(() => {});
         await disposeProcessor(this.processor);
+        await this.disposeAsyncProcessors();
         this.sourceTexture?.destroy();
         this.context.unconfigure();
         this.device.destroy();
@@ -325,6 +466,18 @@ export class WebGpuVideoRenderer extends EventTarget {
             this.resizePending = false;
         }
 
+        const source = this.ensureSourceTexture(sourceWidth, sourceHeight);
+        this.device.queue.copyExternalImageToTexture({ source: frame }, { texture: source }, [
+            sourceWidth,
+            sourceHeight,
+        ]);
+
+        if (this.asyncProcessors.length > 0 && this.enhancementEnabled && this.enhancementReady) {
+            this.processFrameChain(source);
+
+            return;
+        }
+
         const viewport = fitViewport(
             this.canvas.width,
             this.canvas.height,
@@ -337,12 +490,6 @@ export class WebGpuVideoRenderer extends EventTarget {
         });
 
         const target = this.context.getCurrentTexture().createView();
-        const source = this.ensureSourceTexture(sourceWidth, sourceHeight);
-        this.device.queue.copyExternalImageToTexture({ source: frame }, { texture: source }, [
-            sourceWidth,
-            sourceHeight,
-        ]);
-
         if (this.processor) {
             const processed = this.processor.process(source, encoder);
             if (!processed) {
@@ -357,14 +504,118 @@ export class WebGpuVideoRenderer extends EventTarget {
         this.device.queue.submit([encoder.finish()]);
         this.wakeLock.setActive(true);
         this.gpuBusy = true;
-        void this.device.queue.onSubmittedWorkDone().then(
-            () => {
+        void this.device.queue
+            .onSubmittedWorkDone()
+            .finally(() => {
                 this.gpuBusy = false;
-            },
-            () => {
-                this.gpuBusy = false;
-            },
-        );
+            })
+            .catch(() => {});
+    }
+
+    private processFrameChain(source: GPUTexture): void {
+        const videoGeneration = this.videoGeneration;
+        const enhancementGeneration = this.enhancementGeneration;
+        this.gpuBusy = true;
+
+        const work = this.runFrameChain(source, videoGeneration, enhancementGeneration);
+        this.enhancementWork = work;
+        void work
+            .finally(() => {
+                if (this.enhancementWork === work) {
+                    this.enhancementWork = undefined;
+                }
+            })
+            .catch(() => {});
+    }
+
+    private async runFrameChain(
+        source: GPUTexture,
+        videoGeneration: number,
+        enhancementGeneration: number,
+    ): Promise<void> {
+        let processed = source;
+        try {
+            for (const processor of this.asyncProcessors) {
+                const output = await processor.process(processed);
+                if (!output) {
+                    throw new Error("an asynchronous frame processor returned no texture");
+                }
+
+                processed = output;
+                if (
+                    this.closed ||
+                    this.failed ||
+                    videoGeneration !== this.videoGeneration ||
+                    enhancementGeneration !== this.enhancementGeneration ||
+                    !this.enhancementEnabled
+                ) {
+                    await this.device.queue.onSubmittedWorkDone();
+
+                    return;
+                }
+            }
+        } catch (error) {
+            await this.device.queue.onSubmittedWorkDone().catch(() => {});
+            this.gpuBusy = false;
+            await this.failEnhancement();
+
+            return;
+        }
+
+        try {
+            if (this.resizePending) {
+                this.syncCanvasSize();
+                this.resizePending = false;
+            }
+
+            const viewport = fitViewport(
+                this.canvas.width,
+                this.canvas.height,
+                this.sourceWidth,
+                this.sourceHeight,
+            );
+
+            const encoder = this.device.createCommandEncoder({
+                label: "nictus-enhanced-frame",
+            });
+
+            const target = this.context.getCurrentTexture().createView();
+            this.pipelines.encodeTexture(encoder, target, processed, viewport);
+            this.device.queue.submit([encoder.finish()]);
+            this.wakeLock.setActive(true);
+            await this.device.queue.onSubmittedWorkDone();
+        } catch (error) {
+            this.reportError(error);
+        } finally {
+            this.gpuBusy = false;
+        }
+    }
+
+    private async failEnhancement(): Promise<void> {
+        if (this.closed) {
+            return;
+        }
+
+        this.enhancementEnabled = false;
+        this.enhancementReady = false;
+        this.enhancementGeneration += 1;
+        this.setVideoEnhancementState("error");
+        await this.disposeAsyncProcessors();
+    }
+
+    private async disposeAsyncProcessors(): Promise<void> {
+        for (let index = this.asyncProcessors.length - 1; index >= 0; index -= 1) {
+            await disposeProcessor(this.asyncProcessors[index]);
+        }
+    }
+
+    private setVideoEnhancementState(state: VideoEnhancementState): void {
+        if (this.enhancementState === state) {
+            return;
+        }
+
+        this.enhancementState = state;
+        this.emit("enhancementstatechange", state);
     }
 
     private ensureSourceTexture(width: number, height: number): GPUTexture {
@@ -429,27 +680,15 @@ export class WebGpuVideoRenderer extends EventTarget {
 
         this.failed = true;
         this.wakeLock.setActive(false);
-        const reason = error instanceof Error ? error : new Error(String(error));
-        this.dispatchEvent(new CustomEvent<Error>("error", { detail: reason }));
+        this.emit("error", error instanceof Error ? error : new Error(String(error)));
         void this.videoReader?.cancel().catch(() => {});
         this.videoReader = undefined;
     }
-
-    private readonly handleVideoTrackEnded = (): void => {
-        this.wakeLock.setActive(false);
-    };
-
-    private readonly handleWindowResize = (): void => {
-        this.resizePending = true;
-    };
-
-    private readonly handleUncapturedError = (event: Event): void => {
-        const error = (event as GPUUncapturedErrorEvent).error;
-        this.reportError(error);
-    };
 }
 
-async function disposeProcessor(processor?: FrameTextureProcessor): Promise<void> {
+async function disposeProcessor(
+    processor?: FrameTextureProcessor | AsyncFrameTextureProcessor,
+): Promise<void> {
     try {
         await processor?.dispose?.();
     } catch {
@@ -470,15 +709,9 @@ async function requestDeviceWithTimeout(adapter: GPUAdapter): Promise<GPUDevice>
         return device;
     });
 
-    try {
-        return await withTimeout(request, "WebGPU device initialization timed out", () => {
-            timedOut = true;
-        });
-    } catch (error) {
+    return withTimeout(request, "WebGPU device initialization timed out", () => {
         timedOut = true;
-
-        throw error;
-    }
+    });
 }
 
 async function withTimeout<T>(

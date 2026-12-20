@@ -23,6 +23,7 @@ The package provides:
 | Area                | Path                                                                          |
 | ------------------- | ----------------------------------------------------------------------------- |
 | Public package root | `core/receiver/src/index.ts`                                                  |
+| Typed events        | `core/receiver/src/events.ts`                                                 |
 | Main session facade | `core/receiver/src/media/session.ts`                                          |
 | Session backend     | `core/receiver/src/session/backend.ts`                                        |
 | Peer and signaling  | `core/receiver/src/session/peer.ts`, `core/receiver/src/session/signaling.ts` |

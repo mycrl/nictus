@@ -1,3 +1,4 @@
+import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
 import { AdaptiveJitterBufferController } from "../jitter/index";
 import type { HostCursorState } from "../input/index";
 import { PeerConnectionController } from "./peer";
@@ -7,12 +8,19 @@ import type {
     MediaSessionBackendConfig,
     MediaSessionProvider,
     MediaSessionSignaling,
-    MediaSessionState,
     SessionInfo,
     SessionParams,
 } from "./index";
 
-export class MediaSessionBackend extends EventTarget {
+interface MediaSessionBackendEvents {
+    connectionstatechange: RTCPeerConnectionState;
+    close: undefined;
+}
+
+export interface MediaSessionBackend
+    extends TypedEventTarget<MediaSessionBackendEvents> {}
+
+export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
     /**
      * Immutable session metadata supplied by the session provider.
      */
@@ -23,7 +31,7 @@ export class MediaSessionBackend extends EventTarget {
     private readonly stats: StreamStatsReader;
     private readonly adaptiveJitterBuffer: AdaptiveJitterBufferController;
     private readonly sessionSignaling: MediaSessionSignaling;
-    private readonly unsubscribeConnectionState: () => void;
+    private readonly connectionSubscription: EventSubscription;
     private started = false;
     private closed = false;
 
@@ -35,6 +43,7 @@ export class MediaSessionBackend extends EventTarget {
         sessionSignaling: MediaSessionSignaling,
     ) {
         super();
+
         this.session = session;
         this.sessionSignaling = sessionSignaling;
 
@@ -66,13 +75,9 @@ export class MediaSessionBackend extends EventTarget {
             (signal) => this.sessionSignaling.onSignal?.(signal),
         );
 
-        this.unsubscribeConnectionState = this.peer.subscribeConnectionState((state) => {
-            this.sessionSignaling.onStateChange?.(toMediaSessionState(state));
-            this.dispatchEvent(
-                new CustomEvent<RTCPeerConnectionState>("connectionstatechange", {
-                    detail: state,
-                }),
-            );
+        this.connectionSubscription = this.peer.subscribeConnectionState((state) => {
+            this.sessionSignaling.onStateChange?.(state);
+            this.emit("connectionstatechange", state);
         });
     }
 
@@ -88,8 +93,8 @@ export class MediaSessionBackend extends EventTarget {
         // The provider expects a readable signal stream. The writable half is
         // retained by SignalChannel for local offer, answer, and candidate data.
         const signals = new TransformStream();
-        let connection;
 
+        let connection;
         try {
             connection = await provider.createSession(params, signals.readable);
         } catch (error) {
@@ -171,21 +176,23 @@ export class MediaSessionBackend extends EventTarget {
     /**
      * Subscribes to input-channel readiness without exposing the channel.
      */
-    public subscribeInputChannelState(listener: (state: RTCDataChannelState) => void): () => void {
+    public subscribeInputChannelState(
+        listener: (state: RTCDataChannelState) => void,
+    ): EventSubscription {
         return this.peer.subscribeInputChannelState(listener);
     }
 
     /**
      * Subscribes to host cursor visibility without exposing the data channel.
      */
-    public subscribeHostCursorState(listener: (state: HostCursorState) => void): () => void {
+    public subscribeHostCursorState(listener: (state: HostCursorState) => void): EventSubscription {
         return this.peer.subscribeHostCursorState(listener);
     }
 
     /**
      * Subscribes to inbound media tracks and emits tracks already received.
      */
-    public subscribeMediaTracks(listener: (track: MediaStreamTrack) => void): () => void {
+    public subscribeMediaTracks(listener: (track: MediaStreamTrack) => void): EventSubscription {
         return this.peer.subscribeMediaTracks(listener);
     }
 
@@ -223,14 +230,10 @@ export class MediaSessionBackend extends EventTarget {
         // Stop receiving external state before cancelling signal streams. Once
         // signaling is closed, no collaborator can emit into a half-closed
         // session.
-        this.unsubscribeConnectionState();
+        this.connectionSubscription.dispose();
         await this.signaling.close();
         this.peer.close();
         this.adaptiveJitterBuffer.close();
-        this.dispatchEvent(new Event("close"));
+        this.emit("close");
     }
-}
-
-function toMediaSessionState(state: RTCPeerConnectionState): MediaSessionState {
-    return state;
 }

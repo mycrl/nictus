@@ -1,9 +1,12 @@
 import { ConnectionInputController, type StreamingInputOptions } from "../connection/input";
+import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
 import {
+    type AsyncFrameTextureProcessor,
     MediaOutputController,
     type CanvasOutputProvider,
-    type MediaSessionOutput,
     type FrameTextureProcessor,
+    type MediaSessionOutput,
+    type VideoEnhancementState,
 } from "../render/index";
 import { MediaSessionBackend } from "../session/backend";
 import {
@@ -17,6 +20,21 @@ import {
     type StreamStats,
 } from "../session/index";
 import { StatsSampler, type StreamStatsSubscriptionOptions } from "../connection/stats";
+
+interface MediaSessionMediaEvents {
+    controlchange: boolean;
+    hostcursorchange: boolean;
+    pointercapturechange: boolean;
+    audiostatechange: boolean;
+    enhancementstatechange: VideoEnhancementState;
+    error: Error;
+}
+
+interface MediaSessionEvents {
+    statechange: MediaSessionState;
+    error: Error;
+    close: undefined;
+}
 
 /**
  * Values accepted when creating one browser media session.
@@ -34,6 +52,13 @@ export interface MediaSessionConfigOptions {
      * presentation.
      */
     frameProcessor?: FrameTextureProcessor;
+    /**
+     * Ordered asynchronous GPU processors. The output of each processor is
+     * passed to the next one before the final texture is presented.
+     *
+     * This list cannot be combined with the synchronous `frameProcessor`.
+     */
+    asyncFrameProcessors?: readonly AsyncFrameTextureProcessor[];
     /**
      * Whether to negotiate inbound audio.
      */
@@ -90,13 +115,17 @@ export class MediaSessionConfig implements MediaSessionBackendConfig {
      */
     public readonly frameProcessor?: FrameTextureProcessor;
     /**
+     * Ordered asynchronous GPU processors controlled through the session.
+     */
+    public readonly asyncFrameProcessors: readonly AsyncFrameTextureProcessor[];
+    /**
      * Whether to negotiate inbound audio.
      */
-    public audioEnabled = false;
+    public audioEnabled: boolean;
     /**
      * Number of ICE candidates gathered before a local description is set.
      */
-    public iceCandidatePoolSize = 4;
+    public iceCandidatePoolSize: number;
     /**
      * Additional peer-connection options.
      */
@@ -120,6 +149,7 @@ export class MediaSessionConfig implements MediaSessionBackendConfig {
     public constructor(options: MediaSessionConfigOptions) {
         this.output = options.output;
         this.frameProcessor = options.frameProcessor;
+        this.asyncFrameProcessors = [...(options.asyncFrameProcessors ?? [])];
         this.audioEnabled = options.audioEnabled ?? false;
         this.iceCandidatePoolSize = options.iceCandidatePoolSize ?? 4;
         this.rtcConfiguration = options.rtcConfiguration;
@@ -140,14 +170,19 @@ export class MediaSessionConfig implements MediaSessionBackendConfig {
  * - `hostcursorchange` carries host cursor visibility.
  * - `pointercapturechange` carries whether Pointer Lock is currently active.
  * - `audiostatechange` carries the requested audio playback state in `detail`.
+ * - `enhancementstatechange` carries the optional video enhancement state.
  * - `error` carries a fatal renderer error in `detail`; the owning session
  *   closes itself after forwarding the same error.
  */
-export class MediaSessionMedia extends EventTarget {
+export interface MediaSessionMedia extends TypedEventTarget<MediaSessionMediaEvents> {}
+
+export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
     private readonly stats: StatsSampler;
     private readonly input: ConnectionInputController;
     private readonly outputController: MediaOutputController;
-    private readonly unsubscribeTracks: () => void;
+    private readonly inputListeners: ReturnType<ConnectionInputController["on"]>;
+    private readonly outputListeners: ReturnType<MediaOutputController["on"]>;
+    private readonly mediaTrackSubscription: EventSubscription;
     private closed = false;
 
     public constructor(
@@ -160,14 +195,34 @@ export class MediaSessionMedia extends EventTarget {
         this.outputController = outputController;
         this.stats = new StatsSampler(() => backend.getStats());
         this.input = new ConnectionInputController(backend, inputOptions);
-        this.input.addEventListener("controlchange", this.handleControlChange);
-        this.input.addEventListener("hostcursorchange", this.handleHostCursorChange);
-        this.input.addEventListener("pointercapturechange", this.handlePointerCaptureChange);
-        this.outputController.addEventListener("error", this.handleOutputError);
-        this.outputController.addEventListener("audiostatechange", this.handleAudioStateChange);
+
+        this.inputListeners = this.input.on({
+            controlchange: (enabled) => {
+                this.emit("controlchange", enabled);
+            },
+            hostcursorchange: (visible) => {
+                this.emit("hostcursorchange", visible);
+            },
+            pointercapturechange: (captured) => {
+                this.emit("pointercapturechange", captured);
+            },
+        });
+
+        this.outputListeners = this.outputController.on({
+            error: (error) => {
+                this.emit("error", error);
+            },
+            audiostatechange: (enabled) => {
+                this.emit("audiostatechange", enabled);
+            },
+            enhancementstatechange: (state) => {
+                this.emit("enhancementstatechange", state);
+            },
+        });
+
         this.outputController.attachStream(backend.mediaStream);
 
-        this.unsubscribeTracks = backend.subscribeMediaTracks((track) => {
+        this.mediaTrackSubscription = backend.subscribeMediaTracks((track) => {
             this.outputController.attachTrack(track);
         });
 
@@ -198,6 +253,47 @@ export class MediaSessionMedia extends EventTarget {
      */
     public setAudioEnabled(enabled: boolean): Promise<void> {
         return this.outputController.setAudioEnabled(enabled);
+    }
+
+    /**
+     * Returns whether asynchronous video enhancement is currently processing
+     * frames.
+     */
+    public get videoEnhancementEnabled(): boolean {
+        return this.outputController.videoEnhancementState === "enabled";
+    }
+
+    /**
+     * Returns the current lifecycle state of optional video enhancement.
+     */
+    public get videoEnhancementState(): VideoEnhancementState {
+        return this.outputController.videoEnhancementState;
+    }
+
+    /**
+     * Lazily initializes and enables video enhancement, or bypasses it for
+     * future frames. A pending inference keeps the current source texture until
+     * it settles, but its result is discarded after disable.
+     *
+     * This operation is local to the browser receiver. It does not signal the
+     * sender or recreate the peer connection. Initialization failure rejects
+     * the promise and leaves the original video path active.
+     *
+     * ```ts
+     * async function setEnhancement(
+     *     media: MediaSessionMedia,
+     *     enabled: boolean,
+     * ): Promise<void> {
+     *     try {
+     *         await media.setVideoEnhancementEnabled(enabled);
+     *     } catch {
+     *         // Optional enhancement unavailable; original frames remain active.
+     *     }
+     * }
+     * ```
+     */
+    public setVideoEnhancementEnabled(enabled: boolean): Promise<void> {
+        return this.outputController.setVideoEnhancementEnabled(enabled);
     }
 
     /**
@@ -302,46 +398,15 @@ export class MediaSessionMedia extends EventTarget {
         }
 
         this.closed = true;
-
-        this.input.removeEventListener("controlchange", this.handleControlChange);
-        this.input.removeEventListener("hostcursorchange", this.handleHostCursorChange);
-        this.input.removeEventListener("pointercapturechange", this.handlePointerCaptureChange);
-
-        this.outputController.removeEventListener("error", this.handleOutputError);
-        this.outputController.removeEventListener("audiostatechange", this.handleAudioStateChange);
-
-        this.unsubscribeTracks();
+        this.inputListeners.dispose();
+        this.outputListeners.dispose();
+        this.mediaTrackSubscription.dispose();
 
         this.stats.stop();
         this.input.close();
 
         await this.outputController.close();
     }
-
-    private readonly handleControlChange = (event: Event): void => {
-        const { detail } = event as CustomEvent<boolean>;
-        this.dispatchEvent(new CustomEvent<boolean>("controlchange", { detail }));
-    };
-
-    private readonly handleHostCursorChange = (event: Event): void => {
-        const { detail } = event as CustomEvent<boolean>;
-        this.dispatchEvent(new CustomEvent<boolean>("hostcursorchange", { detail }));
-    };
-
-    private readonly handlePointerCaptureChange = (event: Event): void => {
-        const { detail } = event as CustomEvent<boolean>;
-        this.dispatchEvent(new CustomEvent<boolean>("pointercapturechange", { detail }));
-    };
-
-    private readonly handleOutputError = (event: Event): void => {
-        const { detail } = event as CustomEvent<Error>;
-        this.dispatchEvent(new CustomEvent<Error>("error", { detail }));
-    };
-
-    private readonly handleAudioStateChange = (event: Event): void => {
-        const { detail } = event as CustomEvent<boolean>;
-        this.dispatchEvent(new CustomEvent<boolean>("audiostatechange", { detail }));
-    };
 }
 
 /**
@@ -356,12 +421,16 @@ export class MediaSessionMedia extends EventTarget {
  * - `error` carries a fatal media output error in `detail`.
  * - `close` is emitted after signaling, media, and peer resources close.
  */
-export class MediaSession extends EventTarget {
+export interface MediaSession extends TypedEventTarget<MediaSessionEvents> {}
+
+export class MediaSession extends EventEmitter<MediaSession> {
     public readonly session: SessionInfo;
     public readonly media: MediaSessionMedia;
 
     private stateValue: MediaSessionState;
     private readonly signaling: MediaSessionSignaling;
+    private readonly mediaErrorSubscription: EventSubscription;
+    private readonly backendListeners: ReturnType<MediaSessionBackend["on"]>;
     private closed = false;
 
     private constructor(
@@ -373,7 +442,7 @@ export class MediaSession extends EventTarget {
         super();
         this.session = backend.session;
         this.signaling = signaling;
-        this.stateValue = toMediaSessionState(backend.connectionState);
+        this.stateValue = backend.connectionState;
 
         this.media = new MediaSessionMedia(
             backend,
@@ -382,9 +451,32 @@ export class MediaSession extends EventTarget {
             config.inputElement,
         );
 
-        this.media.addEventListener("error", this.handleMediaError);
-        this.backend.addEventListener("connectionstatechange", this.handleConnectionStateChange);
-        this.backend.addEventListener("close", this.handleSessionClose);
+        this.mediaErrorSubscription = this.media.on({
+            error: (error) => {
+                if (this.closed) {
+                    return;
+                }
+
+                try {
+                    this.signaling.onError?.(error);
+                } catch {
+                    // Application callbacks must not prevent resource shutdown.
+                }
+
+                this.emit("error", error);
+                void this.close();
+            },
+        }).error;
+
+        this.backendListeners = this.backend.on({
+            connectionstatechange: (state) => {
+                this.stateValue = state;
+                this.emit("statechange", this.stateValue);
+            },
+            close: () => {
+                void this.close();
+            },
+        });
     }
 
     /**
@@ -399,10 +491,10 @@ export class MediaSession extends EventTarget {
         const outputController = await MediaOutputController.create(
             config.output,
             config.frameProcessor,
+            config.asyncFrameProcessors,
         );
 
         let backend: MediaSessionBackend;
-
         try {
             backend = await MediaSessionBackend.open(provider, params, config, signaling);
         } catch (error) {
@@ -451,48 +543,12 @@ export class MediaSession extends EventTarget {
         }
 
         this.closed = true;
-
-        this.backend.removeEventListener("connectionstatechange", this.handleConnectionStateChange);
-        this.backend.removeEventListener("close", this.handleSessionClose);
-
-        this.media.removeEventListener("error", this.handleMediaError);
+        this.mediaErrorSubscription.dispose();
+        this.backendListeners.dispose();
 
         await this.media.close();
         await this.backend.close();
 
-        this.dispatchEvent(new Event("close"));
+        this.emit("close");
     }
-
-    private readonly handleConnectionStateChange = (): void => {
-        this.stateValue = toMediaSessionState(this.backend.connectionState);
-        this.dispatchEvent(
-            new CustomEvent<MediaSessionState>("statechange", {
-                detail: this.stateValue,
-            }),
-        );
-    };
-
-    private readonly handleSessionClose = (): void => {
-        void this.close();
-    };
-
-    private readonly handleMediaError = (event: Event): void => {
-        if (this.closed) {
-            return;
-        }
-
-        const { detail } = event as CustomEvent<Error>;
-        try {
-            this.signaling.onError?.(detail);
-        } catch {
-            // Application callbacks must not prevent resource shutdown.
-        }
-
-        this.dispatchEvent(new CustomEvent<Error>("error", { detail }));
-        void this.close();
-    };
-}
-
-function toMediaSessionState(state: RTCPeerConnectionState): MediaSessionState {
-    return state;
 }

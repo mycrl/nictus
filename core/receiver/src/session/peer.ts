@@ -1,5 +1,6 @@
 import { decode } from "@msgpack/msgpack";
 
+import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
 import type { AdaptiveJitterBufferController } from "../jitter/index";
 import type { HostCursorState } from "../input/index";
 import type { MediaSessionRtcConfiguration } from "./index";
@@ -40,11 +41,13 @@ export interface IceCandidate {
     sdpMlineIndex: number;
 }
 
-type ConnectionStateListener = (state: RTCPeerConnectionState) => void;
-type IceCandidateListener = (candidate: IceCandidate) => void;
-type InputChannelStateListener = (state: RTCDataChannelState) => void;
-type HostCursorStateListener = (state: HostCursorState) => void;
-type MediaTrackListener = (track: MediaStreamTrack) => void;
+interface PeerConnectionEvents {
+    connectionstatechange: RTCPeerConnectionState;
+    icecandidate: IceCandidate;
+    inputchannelstate: RTCDataChannelState;
+    hostcursorstate: HostCursorState;
+    track: MediaStreamTrack;
+}
 
 interface PeerConnectionControllerOptions {
     iceServers: IceServer[];
@@ -61,19 +64,20 @@ interface PeerConnectionControllerOptions {
  * controller exposes observable state and peer operations through methods, so
  * callers never manipulate RTCPeerConnection directly.
  */
-export class PeerConnectionController {
+export interface PeerConnectionController extends TypedEventTarget<PeerConnectionEvents> {}
+
+export class PeerConnectionController extends EventEmitter<PeerConnectionController> {
     private readonly peer: RTCPeerConnection;
     private readonly mediaStream = new MediaStream();
     private readonly inputChannel: RTCDataChannel;
-    private readonly connectionStateListeners = new Set<ConnectionStateListener>();
-    private readonly iceCandidateListeners = new Set<IceCandidateListener>();
-    private readonly inputChannelStateListeners = new Set<InputChannelStateListener>();
-    private readonly hostCursorStateListeners = new Set<HostCursorStateListener>();
-    private readonly mediaTrackListeners = new Set<MediaTrackListener>();
+    private readonly peerListeners: EventSubscription;
+    private readonly inputChannelListeners: EventSubscription;
     private hostCursorState?: HostCursorState;
     private closed = false;
 
     public constructor(private readonly options: PeerConnectionControllerOptions) {
+        super();
+
         // ICE servers always come from the session provider. Application options may add
         // transport policy, but cannot replace server-provided credentials.
         this.peer = new RTCPeerConnection({
@@ -99,13 +103,54 @@ export class PeerConnectionController {
             this.peer.addTransceiver("audio", { direction: "recvonly" });
         }
 
-        this.peer.addEventListener("track", this.handleTrack);
-        this.peer.addEventListener("icecandidate", this.handleIceCandidate);
-        this.peer.addEventListener("connectionstatechange", this.handleConnectionStateChange);
-        this.inputChannel.addEventListener("open", this.handleInputChannelState);
-        this.inputChannel.addEventListener("closing", this.handleInputChannelState);
-        this.inputChannel.addEventListener("close", this.handleInputChannelState);
-        this.inputChannel.addEventListener("message", this.handleInputChannelMessage);
+        this.peerListeners = new EventEmitter(this.peer).on({
+            track: (event) => {
+                if (!this.mediaStream.getTracks().some((track) => track.id === event.track.id)) {
+                    this.mediaStream.addTrack(event.track);
+                }
+
+                this.emit("track", event.track);
+
+                try {
+                    this.options.jitterBuffer.addReceiver(event.receiver);
+                } catch {
+                    // Jitter-buffer tuning is optional and must never block media.
+                }
+            },
+            icecandidate: (event) => {
+                if (!event.candidate || this.closed) {
+                    return;
+                }
+
+                // Keep the WebRTC conversion inside this owner so callers receive only
+                // transport-neutral IceCandidate values.
+                this.emit("icecandidate", toRtcIceCandidate(event.candidate));
+            },
+            connectionstatechange: () => {
+                this.emit("connectionstatechange", this.peer.connectionState);
+            },
+        });
+
+        this.inputChannelListeners = new EventEmitter(this.inputChannel).on({
+            open: () => {
+                this.emit("inputchannelstate", this.inputChannel.readyState);
+            },
+            closing: () => {
+                this.emit("inputchannelstate", this.inputChannel.readyState);
+            },
+            close: () => {
+                this.emit("inputchannelstate", this.inputChannel.readyState);
+            },
+            message: (event) => {
+                const state = decodeHostCursorState(event.data);
+                if (!state || state.visible === this.hostCursorState?.visible) {
+                    return;
+                }
+
+                this.hostCursorState = state;
+                this.emit("hostcursorstate", state);
+            },
+        });
     }
 
     /**
@@ -139,54 +184,66 @@ export class PeerConnectionController {
     /**
      * Subscribes to peer state changes and emits the current state immediately.
      */
-    public subscribeConnectionState(listener: ConnectionStateListener): () => void {
-        this.connectionStateListeners.add(listener);
+    public subscribeConnectionState(
+        listener: (state: RTCPeerConnectionState) => void,
+    ): EventSubscription {
+        const subscription = this.on({
+            connectionstatechange: listener,
+        }).connectionstatechange;
         listener(this.peer.connectionState);
 
-        return () => this.connectionStateListeners.delete(listener);
+        return subscription;
     }
 
     /**
      * Subscribes to local ICE candidates for forwarding through signaling.
      */
-    public subscribeIceCandidates(listener: IceCandidateListener): () => void {
-        this.iceCandidateListeners.add(listener);
-
-        return () => this.iceCandidateListeners.delete(listener);
+    public subscribeIceCandidates(listener: (candidate: IceCandidate) => void): EventSubscription {
+        return this.on({
+            icecandidate: listener,
+        }).icecandidate;
     }
 
     /**
      * Subscribes to input-channel readiness and emits the current state.
      */
-    public subscribeInputChannelState(listener: InputChannelStateListener): () => void {
-        this.inputChannelStateListeners.add(listener);
+    public subscribeInputChannelState(
+        listener: (state: RTCDataChannelState) => void,
+    ): EventSubscription {
+        const subscription = this.on({
+            inputchannelstate: listener,
+        }).inputchannelstate;
         listener(this.inputChannel.readyState);
 
-        return () => this.inputChannelStateListeners.delete(listener);
+        return subscription;
     }
 
     /**
      * Subscribes to host cursor visibility and emits the latest cached state.
      */
-    public subscribeHostCursorState(listener: HostCursorStateListener): () => void {
-        this.hostCursorStateListeners.add(listener);
+    public subscribeHostCursorState(listener: (state: HostCursorState) => void): EventSubscription {
+        const subscription = this.on({
+            hostcursorstate: listener,
+        }).hostcursorstate;
         if (this.hostCursorState) {
             listener(this.hostCursorState);
         }
 
-        return () => this.hostCursorStateListeners.delete(listener);
+        return subscription;
     }
 
     /**
      * Subscribes to inbound media tracks and emits tracks already received.
      */
-    public subscribeMediaTracks(listener: MediaTrackListener): () => void {
-        this.mediaTrackListeners.add(listener);
+    public subscribeMediaTracks(listener: (track: MediaStreamTrack) => void): EventSubscription {
+        const subscription = this.on({
+            track: listener,
+        }).track;
         for (const track of this.mediaStream.getTracks()) {
             listener(track);
         }
 
-        return () => this.mediaTrackListeners.delete(listener);
+        return subscription;
     }
 
     public async createOffer(): Promise<RTCSessionDescriptionInit> {
@@ -221,13 +278,9 @@ export class PeerConnectionController {
             return false;
         }
 
-        // Copy the caller's buffer before handing it to the browser. Input
-        // producers commonly reuse their encoding buffers.
-        const payload = new Uint8Array(message.byteLength);
-        payload.set(message);
-
         try {
-            this.inputChannel.send(payload);
+            // Input producers commonly reuse their encoding buffers.
+            this.inputChannel.send(new Uint8Array(message));
 
             return true;
         } catch {
@@ -244,79 +297,13 @@ export class PeerConnectionController {
         }
 
         this.closed = true;
-        this.peer.removeEventListener("track", this.handleTrack);
-        this.peer.removeEventListener("icecandidate", this.handleIceCandidate);
-        this.peer.removeEventListener("connectionstatechange", this.handleConnectionStateChange);
-        this.inputChannel.removeEventListener("open", this.handleInputChannelState);
-        this.inputChannel.removeEventListener("closing", this.handleInputChannelState);
-        this.inputChannel.removeEventListener("close", this.handleInputChannelState);
-        this.inputChannel.removeEventListener("message", this.handleInputChannelMessage);
+        this.peerListeners.dispose();
+        this.inputChannelListeners.dispose();
+
         // Close input first so no new input callbacks race with peer teardown.
         this.inputChannel.close();
         this.peer.close();
-        this.connectionStateListeners.clear();
-        this.iceCandidateListeners.clear();
-        this.inputChannelStateListeners.clear();
-        this.hostCursorStateListeners.clear();
-        this.mediaTrackListeners.clear();
     }
-
-    private readonly handleTrack = (event: RTCTrackEvent): void => {
-        if (!this.mediaStream.getTracks().some((track) => track.id === event.track.id)) {
-            this.mediaStream.addTrack(event.track);
-        }
-
-        for (const listener of this.mediaTrackListeners) {
-            try {
-                listener(event.track);
-            } catch {
-                // One media consumer must not prevent track delivery to others.
-            }
-        }
-
-        try {
-            this.options.jitterBuffer.addReceiver(event.receiver);
-        } catch {
-            // Jitter-buffer tuning is optional and must never block media.
-        }
-    };
-
-    private readonly handleIceCandidate = (event: RTCPeerConnectionIceEvent): void => {
-        if (!event.candidate || this.closed) {
-            return;
-        }
-
-        // Keep the WebRTC conversion inside this owner so callers receive only
-        // transport-neutral IceCandidate values.
-        const candidate = toRtcIceCandidate(event.candidate);
-        for (const listener of this.iceCandidateListeners) {
-            listener(candidate);
-        }
-    };
-
-    private readonly handleConnectionStateChange = (): void => {
-        for (const listener of this.connectionStateListeners) {
-            listener(this.peer.connectionState);
-        }
-    };
-
-    private readonly handleInputChannelState = (): void => {
-        for (const listener of this.inputChannelStateListeners) {
-            listener(this.inputChannel.readyState);
-        }
-    };
-
-    private readonly handleInputChannelMessage = (event: MessageEvent<unknown>): void => {
-        const state = decodeHostCursorState(event.data);
-        if (!state || state.visible === this.hostCursorState?.visible) {
-            return;
-        }
-
-        this.hostCursorState = state;
-        for (const listener of this.hostCursorStateListeners) {
-            listener(state);
-        }
-    };
 }
 
 function toRtcIceServer(server: IceServer): RTCIceServer {
@@ -357,9 +344,9 @@ function decodeHostCursorState(data: unknown): HostCursorState | undefined {
         return undefined;
     }
 
-    const visible = message.cursor.visible;
-
-    return typeof visible === "boolean" ? { visible } : undefined;
+    return typeof message.cursor.visible === "boolean"
+        ? { visible: message.cursor.visible }
+        : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

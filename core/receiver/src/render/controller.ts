@@ -1,6 +1,19 @@
 import type { InputGeometry } from "../input/index";
-import type { CanvasOutputProvider, FrameTextureProcessor, MediaSessionOutput } from "./";
+import { EventEmitter, type TypedEventTarget } from "../events";
+import type {
+    AsyncFrameTextureProcessor,
+    CanvasOutputProvider,
+    FrameTextureProcessor,
+    MediaSessionOutput,
+    VideoEnhancementState,
+} from "./";
 import { MediaRenderer } from "./direct/renderer";
+
+interface MediaOutputControllerEvents {
+    error: Error;
+    audiostatechange: boolean;
+    enhancementstatechange: VideoEnhancementState;
+}
 
 /**
  * Owns WebGPU video presentation and Web Audio playback for one session.
@@ -9,15 +22,29 @@ import { MediaRenderer } from "./direct/renderer";
  * capabilities, invalid canvas elements, and other output contract errors
  * fail session creation directly.
  */
-export class MediaOutputController extends EventTarget {
+export interface MediaOutputController
+    extends TypedEventTarget<MediaOutputControllerEvents> {}
+
+export class MediaOutputController extends EventEmitter<MediaOutputController> {
     private readonly renderer: MediaRenderer;
+    private readonly rendererListeners: ReturnType<MediaRenderer["on"]>;
     private closed = false;
 
     private constructor(renderer: MediaRenderer) {
         super();
+
         this.renderer = renderer;
-        this.renderer.addEventListener("error", this.handleRendererError);
-        this.renderer.addEventListener("audiostatechange", this.handleAudioStateChange);
+        this.rendererListeners = this.renderer.on({
+            error: (error) => {
+                this.emit("error", error);
+            },
+            audiostatechange: (enabled) => {
+                this.emit("audiostatechange", enabled);
+            },
+            enhancementstatechange: (state) => {
+                this.emit("enhancementstatechange", state);
+            },
+        });
     }
 
     /**
@@ -26,8 +53,15 @@ export class MediaOutputController extends EventTarget {
     public static async create(
         provideOutput: CanvasOutputProvider,
         frameProcessor?: FrameTextureProcessor,
+        asyncFrameProcessors: readonly AsyncFrameTextureProcessor[] = [],
     ): Promise<MediaOutputController> {
-        return new MediaOutputController(await MediaRenderer.create(provideOutput, frameProcessor));
+        return new MediaOutputController(
+            await MediaRenderer.create(
+                provideOutput,
+                frameProcessor,
+                asyncFrameProcessors,
+            ),
+        );
     }
 
     /**
@@ -42,6 +76,20 @@ export class MediaOutputController extends EventTarget {
      */
     public get isAudioEnabled(): boolean {
         return this.renderer.isAudioEnabled;
+    }
+
+    /**
+     * Returns the current state of optional asynchronous video enhancement.
+     */
+    public get videoEnhancementState(): VideoEnhancementState {
+        return this.renderer.videoEnhancementState;
+    }
+
+    /**
+     * Enables or bypasses asynchronous video enhancement on future frames.
+     */
+    public setVideoEnhancementEnabled(enabled: boolean): Promise<void> {
+        return this.renderer.setVideoEnhancementEnabled(enabled);
     }
 
     /**
@@ -81,18 +129,7 @@ export class MediaOutputController extends EventTarget {
         }
 
         this.closed = true;
-        this.renderer.removeEventListener("error", this.handleRendererError);
-        this.renderer.removeEventListener("audiostatechange", this.handleAudioStateChange);
+        this.rendererListeners.dispose();
         await this.renderer.close();
     }
-
-    private readonly handleRendererError = (event: Event): void => {
-        const { detail } = event as CustomEvent<Error>;
-        this.dispatchEvent(new CustomEvent<Error>("error", { detail }));
-    };
-
-    private readonly handleAudioStateChange = (event: Event): void => {
-        const { detail } = event as CustomEvent<boolean>;
-        this.dispatchEvent(new CustomEvent<boolean>("audiostatechange", { detail }));
-    };
 }

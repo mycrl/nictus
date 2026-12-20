@@ -20,11 +20,17 @@ export type { AdaptiveJitterBufferOptions } from "./jitter/index";
 export type { StreamStatsSubscriptionOptions } from "./connection/stats";
 export type { StreamingInputOptions } from "./connection/input";
 export type { MediaSessionConfigOptions } from "./media/session";
+export { EventEmitter } from "./events";
+export type { EventSubscription, TypedEventTarget } from "./events";
 export type {
+    AsyncFrameTextureProcessor,
     CanvasOutputProvider,
-    MediaSessionOutput,
     FrameTextureProcessor,
+    MediaSessionOutput,
+    VideoEnhancementState,
 } from "./render/index";
+export { VideoEnhancementUnavailableError } from "./render/index";
+export { VideoEnhancer } from "./enhancement";
 export { MediaSession, MediaSessionConfig, MediaSessionMedia } from "./media/session";
 
 /**
@@ -103,10 +109,15 @@ export class Nictus {
         }
 
         this.sessions.set(session.session.id, session);
-        session.addEventListener("close", () => {
-            if (this.sessions.get(session.session.id) === session) {
-                this.sessions.delete(session.session.id);
-            }
+        session.on({
+            close: {
+                listener: () => {
+                    if (this.sessions.get(session.session.id) === session) {
+                        this.sessions.delete(session.session.id);
+                    }
+                },
+                once: true,
+            },
         });
 
         return session;

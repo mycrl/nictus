@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { VideoEnhancementState } from "@nictus/core";
 import { setLanguage } from "../i18n";
 import type { StatsMode } from "./StreamStats";
 
@@ -29,10 +30,12 @@ export function StreamControls({
     fullscreen,
     hostCursorVisible,
     pointerLockActive,
+    videoEnhancementState,
     onCycleStats,
     onToggleControl,
     onToggleAudio,
     onToggleFullscreen,
+    onToggleVideoEnhancement,
 }: {
     statsMode: StatsMode;
     controlEnabled: boolean;
@@ -40,10 +43,12 @@ export function StreamControls({
     fullscreen: boolean;
     hostCursorVisible: boolean;
     pointerLockActive: boolean;
+    videoEnhancementState: VideoEnhancementState;
     onCycleStats: () => void;
     onToggleControl: () => void;
     onToggleAudio: () => void;
     onToggleFullscreen: () => void;
+    onToggleVideoEnhancement: () => void;
 }) {
     const { i18n, t } = useTranslation();
     const mouseStatus =
@@ -122,6 +127,13 @@ export function StreamControls({
                         label={t("stream.audio")}
                         onClick={onToggleAudio}
                         value={t(audioEnabled ? "stream.on" : "stream.off")}
+                    />
+                    <ToolButton
+                        active={videoEnhancementState === "enabled"}
+                        disabled={videoEnhancementState === "initializing"}
+                        label={t("stream.videoEnhancement")}
+                        onClick={onToggleVideoEnhancement}
+                        value={t(`stream.enhancement.${videoEnhancementState}`)}
                     />
                     <ToolButton
                         label={t("stream.language")}

@@ -1,8 +1,5 @@
-import {
-    InputController,
-    type HostCursorState,
-    type InputControllerOptions,
-} from "../input/index";
+import { InputController, type HostCursorState, type InputControllerOptions } from "../input/index";
+import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
 
 /**
  * Browser input behavior applied when an input element is attached.
@@ -13,8 +10,14 @@ export type StreamingInputOptions = Omit<InputControllerOptions, "element" | "se
 
 interface StreamingInputTransport {
     sendInput(message: Uint8Array): boolean;
-    subscribeInputChannelState(listener: (state: RTCDataChannelState) => void): () => void;
-    subscribeHostCursorState(listener: (state: HostCursorState) => void): () => void;
+    subscribeInputChannelState(listener: (state: RTCDataChannelState) => void): EventSubscription;
+    subscribeHostCursorState(listener: (state: HostCursorState) => void): EventSubscription;
+}
+
+interface ConnectionInputEvents {
+    controlchange: boolean;
+    hostcursorchange: boolean;
+    pointercapturechange: boolean;
 }
 
 /**
@@ -25,12 +28,15 @@ interface StreamingInputTransport {
  * visibility. Visible cursors use absolute positions; hidden cursors use raw
  * relative movement through Pointer Lock.
  */
-export class ConnectionInputController extends EventTarget {
+export interface ConnectionInputController extends TypedEventTarget<ConnectionInputEvents> {}
+
+export class ConnectionInputController extends EventEmitter<ConnectionInputController> {
     private input?: InputController;
     private inputElement?: HTMLElement;
     private inputOptions: StreamingInputOptions;
-    private inputCleanup?: () => void;
-    private hostCursorCleanup?: () => void;
+    private inputCleanup?: EventSubscription;
+    private readonly hostCursorSubscription: EventSubscription;
+    private readonly pointerLockSubscription: EventSubscription;
     private controlEnabled = false;
     private hostCursorVisibleValue = true;
     private pointerCaptured = false;
@@ -42,11 +48,21 @@ export class ConnectionInputController extends EventTarget {
     ) {
         super();
         this.inputOptions = options;
-        this.hostCursorCleanup = transport.subscribeHostCursorState((state) => {
+
+        this.hostCursorSubscription = transport.subscribeHostCursorState((state) => {
             this.setHostCursorVisible(state.visible);
         });
 
-        document.addEventListener("pointerlockchange", this.handlePointerLockChange);
+        this.pointerLockSubscription = new EventEmitter(document).on({
+            pointerlockchange: () => {
+                const captured = document.pointerLockElement === this.inputElement;
+                this.setPointerCaptured(captured);
+
+                if (captured && this.hostCursorVisibleValue) {
+                    document.exitPointerLock();
+                }
+            },
+        }).pointerlockchange;
     }
 
     public get isControlEnabled(): boolean {
@@ -88,11 +104,7 @@ export class ConnectionInputController extends EventTarget {
         }
 
         this.controlEnabled = enabled;
-        this.dispatchEvent(
-            new CustomEvent<boolean>("controlchange", {
-                detail: enabled,
-            }),
-        );
+        this.emit("controlchange", enabled);
 
         if (enabled) {
             this.syncInput();
@@ -125,9 +137,8 @@ export class ConnectionInputController extends EventTarget {
         }
 
         this.closed = true;
-        document.removeEventListener("pointerlockchange", this.handlePointerLockChange);
-        this.hostCursorCleanup?.();
-        this.hostCursorCleanup = undefined;
+        this.hostCursorSubscription.dispose();
+        this.pointerLockSubscription.dispose();
         this.detachInput();
     }
 
@@ -138,11 +149,7 @@ export class ConnectionInputController extends EventTarget {
 
         this.hostCursorVisibleValue = visible;
         this.input?.setHostCursorVisible(visible);
-        this.dispatchEvent(
-            new CustomEvent<boolean>("hostcursorchange", {
-                detail: visible,
-            }),
-        );
+        this.emit("hostcursorchange", visible);
 
         this.applyHostCursorVisibility();
     }
@@ -163,7 +170,11 @@ export class ConnectionInputController extends EventTarget {
                 this.startInput();
             } else if (state === "closed") {
                 this.stopInput();
-                this.disableControl();
+
+                if (this.controlEnabled) {
+                    this.controlEnabled = false;
+                    this.emit("controlchange", false);
+                }
             }
         });
     }
@@ -177,9 +188,7 @@ export class ConnectionInputController extends EventTarget {
         const input = new InputController({
             ...this.inputOptions,
             element,
-            send: (message) => {
-                this.transport.sendInput(message);
-            },
+            send: (message) => this.transport.sendInput(message),
         });
 
         input.start();
@@ -215,7 +224,7 @@ export class ConnectionInputController extends EventTarget {
     }
 
     private stopInput(): void {
-        this.inputCleanup?.();
+        this.inputCleanup?.dispose();
         this.inputCleanup = undefined;
         this.input?.unlockKeyboard();
         this.input?.stop();
@@ -228,38 +237,12 @@ export class ConnectionInputController extends EventTarget {
         this.setPointerCaptured(false);
     }
 
-    private disableControl(): void {
-        if (!this.controlEnabled) {
-            return;
-        }
-
-        this.controlEnabled = false;
-        this.dispatchEvent(
-            new CustomEvent<boolean>("controlchange", {
-                detail: false,
-            }),
-        );
-    }
-
     private setPointerCaptured(captured: boolean): void {
         if (this.pointerCaptured === captured) {
             return;
         }
 
         this.pointerCaptured = captured;
-        this.dispatchEvent(
-            new CustomEvent<boolean>("pointercapturechange", {
-                detail: captured,
-            }),
-        );
+        this.emit("pointercapturechange", captured);
     }
-
-    private readonly handlePointerLockChange = (): void => {
-        const captured = document.pointerLockElement === this.inputElement;
-        this.setPointerCaptured(captured);
-
-        if (captured && this.hostCursorVisibleValue) {
-            document.exitPointerLock();
-        }
-    };
 }

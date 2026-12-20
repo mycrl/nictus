@@ -23,7 +23,8 @@ Read this page before changing WebGPU initialization, frame sampling, texture fo
 | Media renderer      | `core/receiver/src/render/direct/renderer/index.ts` |
 | Video renderer      | `core/receiver/src/render/direct/renderer/video/index.ts` |
 | Audio renderer      | `core/receiver/src/render/direct/renderer/audio.ts` |
-| Pipeline and shader | `core/receiver/src/render/direct/renderer/video/pipeline.ts` |
+| Presentation pipeline | `core/receiver/src/render/direct/renderer/video/pipeline.ts` |
+| Shader assets and loader | `core/receiver/src/shaders/`                   |
 | Viewport            | `core/receiver/src/render/direct/renderer/video/viewport.ts` |
 | Wake lock           | `core/receiver/src/render/direct/wake-lock.ts`     |
 
@@ -38,7 +39,7 @@ MediaStreamTrackProcessor
   -> VideoFrame
   -> copyExternalImageToTexture
   -> reusable rgba8unorm GPUTexture
-  -> optional FrameTextureProcessor
+  -> optional synchronous processor or ordered asynchronous processor chain
   -> presentation shader
   -> canvas
 ```
@@ -48,6 +49,12 @@ The explicit copy avoids the Chromium/Windows black-output behavior observed fro
 ### Drop Instead of Queue
 
 `MediaStreamTrackProcessor` uses `maxBufferSize: 1`. If GPU submission is still in flight, `draw()` returns without consuming extra frames for presentation. This preserves low latency.
+
+An asynchronous processor chain extends that busy interval through every
+pending `process()` call and the following presentation submission. New
+decoded frames are dropped rather than queued. Enabling is lazy, and a result
+is discarded when processing was disabled, the canvas target changed, or the
+video track generation was replaced while a processor was pending.
 
 ### Initialization Timeout
 
@@ -97,8 +104,9 @@ Changing or ending a video track:
 5. Creates a command encoder and gets the current canvas texture.
 6. Ensures a reusable source texture of matching size.
 7. Copies the `VideoFrame` with `copyExternalImageToTexture`.
-8. Runs the optional processor.
-9. Encodes a fullscreen triangle sampling the selected texture.
+8. Runs the optional synchronous processor, or feeds the source through every
+   enabled asynchronous processor in configured order.
+9. Encodes a fullscreen triangle sampling only the final processor texture.
 10. Submits the command buffer and requests a screen wake lock.
 11. Clears the GPU-busy flag after queue completion.
 
@@ -141,6 +149,7 @@ texture, unconfigures the canvas context, and destroys the device.
 | --------------------- | ------------------------------------------------- |
 | Peer track event      | Supplies decoded video/audio tracks               |
 | Application processor | Runs custom GPU work on the copied source texture |
+| ONNX enhancer         | Runs optional asynchronous GPU work before presentation |
 | Input controller      | Uses visible canvas aspect-fit geometry           |
 | Audio renderer        | Owns Web Audio playback on an independent track   |
 
@@ -151,6 +160,10 @@ texture, unconfigures the canvas context, and destroys the device.
 - Old track generations cannot present after replacement.
 - The current canvas texture is always a render attachment.
 - Application processors own returned textures.
+- Asynchronous enhancement has at most one frame in flight and never queues
+  decoded frames.
+- Enhancement initialization or inference failure returns to original frames
+  without turning into a fatal media error.
 - Device loss or uncaptured errors become fatal render errors.
 - Media closure disposes external processor resources best effort.
 

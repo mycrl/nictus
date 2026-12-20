@@ -1,8 +1,6 @@
 import { buttonFromEvent, clampI32, normalizedWheelDelta } from "./dom";
 import type { InputGeometry, InputMessage, KeyState, MouseButton } from "./index";
 
-type MessageEmitter = (message: InputMessage) => void;
-
 /**
  * Tracks pointer, button, wheel, and accumulated movement state.
  *
@@ -19,7 +17,7 @@ export class MouseInputState {
 
     public constructor(
         private readonly element: HTMLElement,
-        private readonly emitMessage: MessageEmitter,
+        private readonly emitMessage: (message: InputMessage) => void,
         private readonly preventDefault: boolean,
         private readonly resolveInputGeometry?: (element: HTMLElement) => InputGeometry,
     ) {}
@@ -33,25 +31,21 @@ export class MouseInputState {
             return;
         }
 
-        if (this.hostCursorVisible && document.pointerLockElement !== this.element) {
+        const pointerLocked = document.pointerLockElement === this.element;
+        if (this.hostCursorVisible && !pointerLocked) {
             this.emitAbsoluteMove(event);
 
             return;
         }
 
-        const geometry = this.resolveInputGeometry?.(this.element) ?? {
-            area: this.element.getBoundingClientRect(),
-            scaleX: 1,
-            scaleY: 1,
-        };
-        const pointerLocked = document.pointerLockElement === this.element;
+        const geometry = pointerLocked ? undefined : this.resolveInputGeometry?.(this.element);
 
         this.emitRelativeMove(
             event.movementX,
             event.movementY,
             event,
-            pointerLocked ? 1 : validScale(geometry.scaleX),
-            pointerLocked ? 1 : validScale(geometry.scaleY),
+            pointerLocked ? 1 : validScale(geometry?.scaleX ?? 1),
+            pointerLocked ? 1 : validScale(geometry?.scaleY ?? 1),
         );
     }
 
@@ -136,11 +130,9 @@ export class MouseInputState {
     }
 
     private emitAbsoluteMove(event: MouseEvent): void {
-        const geometry = this.resolveInputGeometry?.(this.element) ?? {
-            area: this.element.getBoundingClientRect(),
-        };
-
-        const { area } = geometry;
+        const area =
+            this.resolveInputGeometry?.(this.element)?.area ??
+            this.element.getBoundingClientRect();
         if (
             area.width <= 0 ||
             area.height <= 0 ||
@@ -169,8 +161,8 @@ export class MouseInputState {
         movementX: number,
         movementY: number,
         event: MouseEvent,
-        scaleX = 1,
-        scaleY = 1,
+        scaleX: number,
+        scaleY: number,
     ): void {
         // Accumulate sub-pixel/movement values and send whole integer deltas.
         // The remainder stays local so low-motion input is not lost.
@@ -227,19 +219,17 @@ export class MouseInputState {
             return true;
         }
 
-        const geometry = this.resolveInputGeometry?.(this.element);
-        if (geometry) {
-            const { area } = geometry;
-            if (
-                area.width <= 0 ||
+        const area = this.resolveInputGeometry?.(this.element)?.area;
+        if (
+            area &&
+            (area.width <= 0 ||
                 area.height <= 0 ||
                 event.clientX < area.left ||
                 event.clientX > area.right ||
                 event.clientY < area.top ||
-                event.clientY > area.bottom
-            ) {
-                return false;
-            }
+                event.clientY > area.bottom)
+        ) {
+            return false;
         }
 
         return event.target instanceof Node && this.element.contains(event.target);

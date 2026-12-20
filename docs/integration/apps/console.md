@@ -79,11 +79,24 @@ new MediaSessionConfig({
     audioEnabled: true,
     output,
     inputElement: outputContainer,
+    asyncFrameProcessors: [new VideoEnhancer()],
 });
 ```
 
 The SDK owns media binding, WebRTC, input behavior, jitter buffering, and
 statistics. The React page owns DOM mounting and lifecycle.
+
+The in-page controls include a local enhancement toggle. It calls
+`MediaSessionMedia.setVideoEnhancementEnabled` and renders the
+`enhancementstatechange` event. This is receiver-only work and sends nothing to
+the Agent. The current `VideoEnhancer` model-acquisition hook is
+intentionally empty, so the control reports an unavailable state and original
+rendering continues until the model task supplies bytes. The rest of the ONNX
+WebGPU path is already connected and is loaded only after a model exists.
+
+`VideoEnhancer` is only one external implementation of
+`AsyncFrameTextureProcessor`. The renderer receives the ordered processor list
+and does not depend on ONNX-specific behavior.
 
 ## Implementation
 
@@ -116,8 +129,8 @@ The Stream page:
 2. Creates the output provider.
 3. Opens a `MediaSession`.
 4. Calls `session.start()`.
-5. Attaches state, host-cursor, pointer-capture, audio, error, and close
-   listeners.
+5. Attaches state, host-cursor, pointer-capture, audio, enhancement, error, and
+   close listeners.
 6. Subscribes to real `StreamStats`.
 7. Closes the session and removes generated elements on unmount.
 

@@ -45,23 +45,23 @@ export class JitterBufferPolicy {
         }
 
         const receivedDelta = Math.max(0, sample.framesReceived - previous.framesReceived);
-        const droppedDelta = Math.max(0, sample.framesDropped - previous.framesDropped);
-        const freezeDelta = Math.max(0, sample.freezeCount - previous.freezeCount);
         const emittedDelta = Math.max(
             0,
             sample.jitterBufferEmittedCount - previous.jitterBufferEmittedCount,
         );
-
         const minimumDelayDelta = Math.max(
             0,
             sample.jitterBufferMinimumDelay - previous.jitterBufferMinimumDelay,
         );
-
         const minimumDelayMs = emittedDelta > 0 ? (minimumDelayDelta / emittedDelta) * 1000 : 0;
 
         // Decoder drops and freezes are immediate pressure signals. Increase the
         // target at once so replay can smooth the next frames.
-        if (receivedDelta > 0 && (droppedDelta > 0 || freezeDelta > 0)) {
+        if (
+            receivedDelta > 0 &&
+            (sample.framesDropped > previous.framesDropped ||
+                sample.freezeCount > previous.freezeCount)
+        ) {
             this.pressureSamples = 0;
             this.targetMs = Math.min(this.options.maxTargetMs, this.targetMs + this.options.stepMs);
             this.stableSinceMs = sample.timestampMs;
@@ -94,11 +94,9 @@ export class JitterBufferPolicy {
 
         // Reduce only after a stable period and only when the network-reported
         // minimum delay no longer requires the current target.
-        const canReduce =
-            minimumDelayMs <= this.targetMs + this.options.stepMs / 2 || minimumDelayMs === 0;
-
         if (
-            canReduce &&
+            (minimumDelayMs === 0 ||
+                minimumDelayMs <= this.targetMs + this.options.stepMs / 2) &&
             this.targetMs > this.options.minTargetMs &&
             sample.timestampMs - this.stableSinceMs >= this.options.stableMs
         ) {

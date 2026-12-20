@@ -203,7 +203,7 @@ export class StreamStatsReader {
 
         // Reduce the larger browser report to the three sections needed by the
         // public stats model.
-        report.forEach((stats) => {
+        for (const stats of report.values()) {
             if (stats.type === "inbound-rtp" && stats.kind === "video") {
                 video = stats as VideoInboundStats;
             } else if (stats.type === "transport") {
@@ -211,7 +211,7 @@ export class StreamStatsReader {
             } else if (stats.type === "candidate-pair") {
                 candidatePairs.push(stats as IceCandidatePairStats);
             }
-        });
+        }
 
         // RTT can be exposed either by the selected transport or by an
         // individual succeeded candidate pair depending on browser version.
@@ -321,12 +321,14 @@ function candidateRoundTripTime(candidatePair?: IceCandidatePairStats): number |
         return undefined;
     }
 
-    if ((candidatePair.currentRoundTripTime ?? 0) > 0) {
-        return candidatePair.currentRoundTripTime! * 1000;
+    const currentRoundTripTime = candidatePair.currentRoundTripTime;
+    if (currentRoundTripTime !== undefined && currentRoundTripTime > 0) {
+        return currentRoundTripTime * 1000;
     }
 
-    if ((candidatePair.responsesReceived ?? 0) > 0) {
-        return ((candidatePair.totalRoundTripTime ?? 0) / candidatePair.responsesReceived!) * 1000;
+    const responsesReceived = candidatePair.responsesReceived;
+    if (responsesReceived !== undefined && responsesReceived > 0) {
+        return ((candidatePair.totalRoundTripTime ?? 0) / responsesReceived) * 1000;
     }
 
     return undefined;

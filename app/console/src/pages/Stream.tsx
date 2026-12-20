@@ -3,10 +3,12 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 
 import {
+    VideoEnhancer,
     type CanvasOutputProvider,
     type MediaSession,
     type MediaSessionState,
     type StreamStats,
+    type VideoEnhancementState,
     type VideoCodec,
     type VideoSettings,
 } from "@nictus/core";
@@ -36,6 +38,8 @@ export default function StreamPage() {
     const [hostCursorVisible, setHostCursorVisible] = useState(true);
     const [pointerLockActive, setPointerLockActive] = useState(false);
     const [audioEnabled, setAudioEnabled] = useState(false);
+    const [videoEnhancementState, setVideoEnhancementState] =
+        useState<VideoEnhancementState>("disabled");
     const [fullscreen, setFullscreen] = useState(false);
 
     useEffect(() => {
@@ -55,6 +59,7 @@ export default function StreamPage() {
         let handlePointerCapture: ((event: Event) => void) | undefined;
         let handleControl: ((event: Event) => void) | undefined;
         let handleAudioState: ((event: Event) => void) | undefined;
+        let handleEnhancementState: ((event: Event) => void) | undefined;
         let handleError: ((event: Event) => void) | undefined;
         let handleClose: (() => void) | undefined;
 
@@ -80,6 +85,7 @@ export default function StreamPage() {
                 provideOutput,
                 {
                     inputElement: output,
+                    asyncFrameProcessors: [new VideoEnhancer()],
                 },
             )
             .then((opened) => {
@@ -94,6 +100,7 @@ export default function StreamPage() {
                 setSettings(opened.session.settings);
                 setConnectionState(opened.state);
                 setAudioEnabled(opened.media.audioEnabled);
+                setVideoEnhancementState(opened.media.videoEnhancementState);
                 opened.media.setControlEnabled(false);
                 setHostCursorVisible(opened.media.hostCursorVisible);
                 setPointerLockActive(opened.media.pointerLockActive);
@@ -128,6 +135,14 @@ export default function StreamPage() {
                     }
                 };
 
+                handleEnhancementState = (event: Event) => {
+                    if (active) {
+                        setVideoEnhancementState(
+                            (event as CustomEvent<VideoEnhancementState>).detail,
+                        );
+                    }
+                };
+
                 handleError = (event: Event) => {
                     if (active) {
                         const reason = (event as CustomEvent<Error>).detail;
@@ -146,6 +161,10 @@ export default function StreamPage() {
                 opened.media.addEventListener("pointercapturechange", handlePointerCapture);
                 opened.media.addEventListener("controlchange", handleControl);
                 opened.media.addEventListener("audiostatechange", handleAudioState);
+                opened.media.addEventListener(
+                    "enhancementstatechange",
+                    handleEnhancementState,
+                );
                 opened.addEventListener("error", handleError);
                 opened.addEventListener("close", handleClose);
 
@@ -190,6 +209,13 @@ export default function StreamPage() {
                     stream.media.removeEventListener("audiostatechange", handleAudioState);
                 }
 
+                if (handleEnhancementState) {
+                    stream.media.removeEventListener(
+                        "enhancementstatechange",
+                        handleEnhancementState,
+                    );
+                }
+
                 if (handleError) {
                     stream.removeEventListener("error", handleError);
                 }
@@ -206,6 +232,7 @@ export default function StreamPage() {
             connection.current = null;
             setSettings(undefined);
             setStats(undefined);
+            setVideoEnhancementState("disabled");
         };
     }, [requestKey]);
 
@@ -242,6 +269,22 @@ export default function StreamPage() {
         }
 
         setAudioEnabled(stream.media.audioEnabled);
+    };
+
+    const toggleVideoEnhancement = async () => {
+        const stream = connection.current;
+        if (!stream) {
+            return;
+        }
+
+        try {
+            await stream.media.setVideoEnhancementEnabled(
+                stream.media.videoEnhancementState !== "enabled",
+            );
+        } catch {
+            // Enhancement is optional. The media event reports the fallback
+            // state while the original video path remains active.
+        }
     };
 
     const cycleStatsMode = () => {
@@ -351,6 +394,8 @@ export default function StreamPage() {
                     onToggleFullscreen={() => void toggleFullscreen()}
                     pointerLockActive={pointerLockActive}
                     statsMode={statsMode}
+                    onToggleVideoEnhancement={() => void toggleVideoEnhancement()}
+                    videoEnhancementState={videoEnhancementState}
                 />
             )}
         </main>

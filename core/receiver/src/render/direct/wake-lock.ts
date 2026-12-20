@@ -1,3 +1,5 @@
+import { EventEmitter, type EventSubscription } from "../../events";
+
 /**
  * Keeps the display awake while the WebGPU renderer is presenting video.
  *
@@ -6,13 +8,23 @@
  * when the document becomes visible again.
  */
 export class ScreenWakeLockController {
+    private readonly visibilitySubscription: EventSubscription;
     private sentinel?: WakeLockSentinel;
+    private sentinelSubscription?: EventSubscription;
     private pendingRequest?: Promise<void>;
     private active = false;
     private closed = false;
 
     public constructor() {
-        document.addEventListener("visibilitychange", this.handleVisibilityChange);
+        this.visibilitySubscription = new EventEmitter(document).on({
+            visibilitychange: () => {
+                if (document.visibilityState === "visible") {
+                    this.request();
+                } else {
+                    void this.release();
+                }
+            },
+        }).visibilitychange;
     }
 
     /**
@@ -45,7 +57,9 @@ export class ScreenWakeLockController {
 
         this.closed = true;
         this.active = false;
-        document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+        this.visibilitySubscription.dispose();
+        this.sentinelSubscription?.dispose();
+        this.sentinelSubscription = undefined;
         await this.release();
     }
 
@@ -80,7 +94,14 @@ export class ScreenWakeLockController {
                 return;
             }
 
-            sentinel.addEventListener("release", this.handleRelease, { once: true });
+            this.sentinelSubscription = new EventEmitter(sentinel).on({
+                release: {
+                    listener: () => {
+                        this.sentinel = undefined;
+                    },
+                    once: true,
+                },
+            }).release;
             this.sentinel = sentinel;
         } catch {
             // Wake Lock is an optional enhancement. Playback and session
@@ -95,7 +116,8 @@ export class ScreenWakeLockController {
             return;
         }
 
-        sentinel.removeEventListener("release", this.handleRelease);
+        this.sentinelSubscription?.dispose();
+        this.sentinelSubscription = undefined;
         try {
             await sentinel.release();
         } catch {
@@ -103,16 +125,4 @@ export class ScreenWakeLockController {
             // is hidden. A failed explicit release needs no further cleanup.
         }
     }
-
-    private readonly handleRelease = (): void => {
-        this.sentinel = undefined;
-    };
-
-    private readonly handleVisibilityChange = (): void => {
-        if (document.visibilityState === "visible") {
-            this.request();
-        } else {
-            void this.release();
-        }
-    };
 }

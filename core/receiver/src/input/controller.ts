@@ -1,5 +1,6 @@
 import { encode } from "@msgpack/msgpack";
 
+import { EventEmitter, type EventSubscription } from "../events";
 import { KeyboardInputState } from "./keyboard";
 import { DEFAULT_KEYBOARD_LOCK_CODES, KeyboardLockController } from "./keyboard-lock";
 import { MouseInputState } from "./mouse";
@@ -17,6 +18,9 @@ export class InputController {
     private readonly keyboardLock: KeyboardLockController;
     private readonly mouse: MouseInputState;
     private readonly pointerLock: PointerLockController;
+    private windowListeners?: EventSubscription;
+    private documentListeners?: EventSubscription;
+    private elementListeners?: EventSubscription;
     private active = false;
 
     public constructor({
@@ -59,22 +63,75 @@ export class InputController {
 
         this.active = true;
 
-        window.addEventListener("keydown", this.handleKeyDown, true);
-        window.addEventListener("keyup", this.handleKeyUp, true);
-        window.addEventListener("blur", this.handleBlur);
-
-        document.addEventListener("visibilitychange", this.handleVisibility);
-        document.addEventListener("mousemove", this.handleMouseMove, true);
-        document.addEventListener("mousedown", this.handleMouseDown, true);
-        document.addEventListener("mouseup", this.handleMouseUp, true);
-        document.addEventListener("pointerlockchange", this.handlePointerLockChange);
-        document.addEventListener("wheel", this.handleWheel, {
-            capture: true,
-            passive: false,
+        this.windowListeners = new EventEmitter(window).on({
+            keydown: {
+                listener: (event) => {
+                    this.keyboard.keyDown(event);
+                },
+                capture: true,
+            },
+            keyup: {
+                listener: (event) => {
+                    this.keyboard.keyUp(event);
+                },
+                capture: true,
+            },
+            blur: () => {
+                // Losing focus hides key-up and button-up events, so release everything
+                // remotely to avoid stuck input on the host.
+                this.releaseAll();
+            },
         });
 
-        this.element.addEventListener("click", this.handleClick);
-        this.element.addEventListener("contextmenu", this.handleContextMenu);
+        this.documentListeners = new EventEmitter(document).on({
+            visibilitychange: () => {
+                // Hidden pages do not receive reliable keyboard and pointer transitions.
+                if (document.visibilityState !== "visible") {
+                    this.releaseAll();
+                }
+            },
+            pointerlockchange: () => {
+                // Leaving pointer lock ends relative movement. Release held state before
+                // the application resumes native cursor interaction.
+                if (document.pointerLockElement !== this.element) {
+                    this.releaseAll();
+                }
+            },
+            mousemove: {
+                listener: (event) => {
+                    this.mouse.move(event);
+                },
+                capture: true,
+            },
+            mousedown: {
+                listener: (event) => {
+                    this.mouse.buttonDown(event);
+                },
+                capture: true,
+            },
+            mouseup: {
+                listener: (event) => {
+                    this.mouse.buttonUp(event);
+                },
+                capture: true,
+            },
+            wheel: {
+                listener: (event) => {
+                    this.mouse.wheel(event);
+                },
+                capture: true,
+                passive: false,
+            },
+        });
+
+        this.elementListeners = new EventEmitter(this.element).on({
+            click: () => {
+                this.pointerLock.handleClick();
+            },
+            contextmenu: (event) => {
+                event.preventDefault();
+            },
+        });
     }
 
     /**
@@ -90,20 +147,12 @@ export class InputController {
         this.releaseAll();
 
         this.active = false;
-
-        window.removeEventListener("keydown", this.handleKeyDown, true);
-        window.removeEventListener("keyup", this.handleKeyUp, true);
-        window.removeEventListener("blur", this.handleBlur);
-
-        document.removeEventListener("visibilitychange", this.handleVisibility);
-        document.removeEventListener("mousemove", this.handleMouseMove, true);
-        document.removeEventListener("mousedown", this.handleMouseDown, true);
-        document.removeEventListener("mouseup", this.handleMouseUp, true);
-        document.removeEventListener("pointerlockchange", this.handlePointerLockChange);
-        document.removeEventListener("wheel", this.handleWheel, true);
-
-        this.element.removeEventListener("click", this.handleClick);
-        this.element.removeEventListener("contextmenu", this.handleContextMenu);
+        this.windowListeners?.dispose();
+        this.documentListeners?.dispose();
+        this.elementListeners?.dispose();
+        this.windowListeners = undefined;
+        this.documentListeners = undefined;
+        this.elementListeners = undefined;
 
         this.pointerLock.release();
     }
@@ -161,75 +210,6 @@ export class InputController {
         this.keyboard.releaseAll();
         this.mouse.releaseAll();
     }
-
-    private readonly handleKeyDown = (event: KeyboardEvent): void => {
-        if (this.active) {
-            this.keyboard.keyDown(event);
-        }
-    };
-
-    private readonly handleKeyUp = (event: KeyboardEvent): void => {
-        if (this.active) {
-            this.keyboard.keyUp(event);
-        }
-    };
-
-    private readonly handleMouseMove = (event: MouseEvent): void => {
-        if (this.active) {
-            this.mouse.move(event);
-        }
-    };
-
-    private readonly handleMouseDown = (event: MouseEvent): void => {
-        if (this.active) {
-            this.mouse.buttonDown(event);
-        }
-    };
-
-    private readonly handleMouseUp = (event: MouseEvent): void => {
-        if (this.active) {
-            this.mouse.buttonUp(event);
-        }
-    };
-
-    private readonly handleWheel = (event: WheelEvent): void => {
-        if (this.active) {
-            this.mouse.wheel(event);
-        }
-    };
-
-    private readonly handleClick = (): void => {
-        if (this.active) {
-            this.pointerLock.handleClick();
-        }
-    };
-
-    private readonly handleContextMenu = (event: Event): void => {
-        if (this.active) {
-            event.preventDefault();
-        }
-    };
-
-    private readonly handleBlur = (): void => {
-        // Losing focus hides key-up and button-up events, so release everything
-        // remotely to avoid stuck input on the host.
-        this.releaseAll();
-    };
-
-    private readonly handleVisibility = (): void => {
-        // Hidden pages do not receive reliable keyboard and pointer transitions.
-        if (document.visibilityState !== "visible") {
-            this.releaseAll();
-        }
-    };
-
-    private readonly handlePointerLockChange = (): void => {
-        // Leaving pointer lock ends relative movement. Release held state before
-        // the application resumes native cursor interaction.
-        if (document.pointerLockElement !== this.element) {
-            this.releaseAll();
-        }
-    };
 
     private emit(message: InputMessage): void {
         try {

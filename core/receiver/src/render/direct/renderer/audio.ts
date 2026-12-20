@@ -1,3 +1,9 @@
+import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../../../events";
+
+interface WebAudioRendererEvents {
+    audiostatechange: boolean;
+}
+
 /**
  * Owns Web Audio playback for the current inbound audio track.
  *
@@ -5,12 +11,15 @@
  * AudioDestinationNode without creating or mounting an HTML audio element.
  * The interactive latency hint favors low-latency remote gameplay.
  */
-export class WebAudioRenderer extends EventTarget {
+export interface WebAudioRenderer extends TypedEventTarget<WebAudioRendererEvents> {}
+
+export class WebAudioRenderer extends EventEmitter<WebAudioRenderer> {
     private readonly context: AudioContext;
     private readonly gain: GainNode;
     private source?: MediaStreamAudioSourceNode;
     private sourceStream?: MediaStream;
     private track?: MediaStreamTrack;
+    private trackSubscription?: EventSubscription;
     private enabled = false;
     private closed = false;
     private generation = 0;
@@ -43,7 +52,11 @@ export class WebAudioRenderer extends EventTarget {
         this.sourceStream = new MediaStream([track]);
         this.source = this.context.createMediaStreamSource(this.sourceStream);
         this.source.connect(this.gain);
-        track.addEventListener("ended", this.handleTrackEnded);
+        this.trackSubscription = new EventEmitter(track).on({
+            ended: () => {
+                this.detachTrack();
+            },
+        }).ended;
 
         if (this.enabled) {
             const generation = ++this.generation;
@@ -55,17 +68,14 @@ export class WebAudioRenderer extends EventTarget {
      * Disconnects the current audio track without releasing its transport.
      */
     public detachTrack(track?: MediaStreamTrack): void {
-        if (track && track !== this.track) {
-            return;
-        }
-
-        if (!this.track) {
+        if (!this.track || (track && track !== this.track)) {
             return;
         }
 
         this.generation += 1;
         this.setGain(false);
-        this.track.removeEventListener("ended", this.handleTrackEnded);
+        this.trackSubscription?.dispose();
+        this.trackSubscription = undefined;
         this.track = undefined;
         this.source?.disconnect();
         this.source = undefined;
@@ -152,10 +162,6 @@ export class WebAudioRenderer extends EventTarget {
         }
 
         this.enabled = enabled;
-        this.dispatchEvent(new CustomEvent<boolean>("audiostatechange", { detail: enabled }));
+        this.emit("audiostatechange", enabled);
     }
-
-    private readonly handleTrackEnded = (): void => {
-        this.detachTrack();
-    };
 }

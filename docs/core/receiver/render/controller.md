@@ -4,7 +4,7 @@
 
 ## Read This When
 
-Read this page before changing the output-provider contract, frame processor integration, canvas validation, audio control, or renderer cleanup.
+Read this page before changing the output-provider contract, frame processor integration, asynchronous video enhancement, canvas validation, audio control, or renderer cleanup.
 
 ## Responsibilities
 
@@ -20,6 +20,7 @@ Read this page before changing the output-provider contract, frame processor int
 | Item                           | Path                                                               |
 | ------------------------------ | ------------------------------------------------------------------ |
 | Output controller and types    | `core/receiver/src/render/controller.ts`, `core/receiver/src/render/index.ts` |
+| Video enhancement              | `core/receiver/src/enhancement/`                                   |
 | Media renderer                 | `core/receiver/src/render/direct/renderer/index.ts`                |
 | WebGPU video renderer          | `core/receiver/src/render/direct/renderer/video/index.ts`          |
 | Web Audio renderer             | `core/receiver/src/render/direct/renderer/audio.ts`                |
@@ -55,6 +56,36 @@ instead of creating a native video fallback.
 
 It returns a presentation texture owned by the processor. The SDK borrows that
 texture for the current submission and calls `dispose()` at session shutdown.
+
+`AsyncFrameTextureProcessor` is a separate contract for backends that own their
+GPU submissions and complete asynchronously. `MediaSessionConfig` accepts an
+ordered `asyncFrameProcessors` list. The renderer passes the decoded source
+texture to the first processor, passes every returned texture to the next one,
+and presents only the final result.
+
+Only one complete chain runs at a time, so decoded frames are dropped rather
+than queued while any processor is pending. A processor must have submitted all
+commands needed to produce its returned texture before its promise resolves.
+The next processor and final presentation therefore execute after it on the
+same GPU queue without the renderer knowing what work the processor performed.
+
+The renderer invokes `initialize()` in chain order on first enable and
+`dispose()` in reverse order during retry or shutdown. Rejection in any stage
+disables the optional chain and resumes original frames without closing the
+session.
+
+`MediaSessionMedia.setVideoEnhancementEnabled` controls this stage after the
+session opens. Initialization is lazy and runs only on the first enable.
+Disabling increments a generation token so an in-flight result cannot appear
+after the user has selected the original path. State changes are reported
+through `enhancementstatechange`.
+
+`VideoEnhancer` is one external processor implementation, with ONNX Runtime
+WebGPU encapsulated behind it. Its model-loading method currently returns no
+bytes, so enabling the chain reports `unavailable` and leaves native frames
+untouched. Once it returns model bytes, the FP16 packing, inference, residual
+fusion, and cleanup path described in [Video enhancement](enhancement.md) runs
+as one stage in the ordered chain.
 
 ## Implementation
 

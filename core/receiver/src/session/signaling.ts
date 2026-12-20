@@ -1,3 +1,4 @@
+import type { EventSubscription } from "../events";
 import type { IceCandidate, PeerConnectionController } from "./peer";
 
 /**
@@ -62,7 +63,7 @@ export type Signal =
  */
 export class SignalChannel {
     private readonly pendingCandidates: IceCandidate[] = [];
-    private readonly unsubscribeCandidates: () => void;
+    private readonly candidateSubscription: EventSubscription;
     private remoteDescriptionSet = false;
     private closed = false;
 
@@ -75,7 +76,7 @@ export class SignalChannel {
     ) {
         // Subscribe once so every local ICE candidate is forwarded automatically.
         // The peer controller owns candidate generation; this class owns delivery.
-        this.unsubscribeCandidates = peer.subscribeIceCandidates((candidate) => {
+        this.candidateSubscription = peer.subscribeIceCandidates((candidate) => {
             if (!this.closed) {
                 const signal: Signal = {
                     kind: "iceCandidate",
@@ -118,7 +119,7 @@ export class SignalChannel {
         }
 
         this.closed = true;
-        this.unsubscribeCandidates();
+        this.candidateSubscription.dispose();
         await Promise.allSettled([this.signalReader.cancel(), this.signalWriter.close()]);
     }
 
@@ -150,36 +151,28 @@ export class SignalChannel {
         // ICE candidates may arrive before the answer. Queue them until a remote
         // description establishes the media sections they reference.
         switch (signal.kind) {
-            case "offer":
-                await this.applyRemoteDescription({
-                    type: signal.value.type,
-                    sdp: signal.value.sdp,
-                });
+            case "offer": {
+                await this.applyRemoteDescription(signal.value);
 
-                {
-                    // Apply the remote offer first, then create and publish the
-                    // complete answer in the same signal-processing step.
-                    const answer = await this.peer.createAnswer();
-                    await this.peer.setLocalDescription(answer);
+                // Apply the remote offer first, then create and publish the
+                // complete answer in the same signal-processing step.
+                const answer = await this.peer.createAnswer();
+                await this.peer.setLocalDescription(answer);
+                const answerSignal: Signal = {
+                    kind: "answer",
+                    value: {
+                        type: "answer",
+                        sdp: answer.sdp ?? "",
+                    },
+                };
 
-                    const signal: Signal = {
-                        kind: "answer",
-                        value: {
-                            type: "answer",
-                            sdp: answer.sdp ?? "",
-                        },
-                    };
-
-                    this.onLocalSignal(signal);
-                    await this.signalWriter.write(signal);
-                }
+                this.onLocalSignal(answerSignal);
+                await this.signalWriter.write(answerSignal);
 
                 break;
+            }
             case "answer":
-                await this.applyRemoteDescription({
-                    type: signal.value.type,
-                    sdp: signal.value.sdp,
-                });
+                await this.applyRemoteDescription(signal.value);
 
                 break;
             case "iceCandidate":
@@ -193,7 +186,7 @@ export class SignalChannel {
         }
     }
 
-    private async applyRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
+    private async applyRemoteDescription(description: SessionDescription): Promise<void> {
         await this.peer.setRemoteDescription(description);
         this.remoteDescriptionSet = true;
 

@@ -59,7 +59,8 @@ canvas for presentation. The application mounts and removes the canvas.
 - Statistics sampler.
 - Track subscription.
 
-It republishes `controlchange`, `hostcursorchange`, `pointercapturechange`, `audiostatechange`, and fatal `error` events.
+It republishes `controlchange`, `hostcursorchange`, `pointercapturechange`,
+`audiostatechange`, `enhancementstatechange`, and fatal `error` events.
 
 ## Implementation
 
@@ -75,7 +76,8 @@ It republishes `controlchange`, `hostcursorchange`, `pointercapturechange`, `aud
 
 `MediaSession.open`:
 
-1. Creates `MediaOutputController` from the provider and optional frame processor.
+1. Creates `MediaOutputController` from the provider, optional synchronous frame
+   processor, or an ordered asynchronous processor list.
 2. Opens `MediaSessionBackend`.
 3. Closes output controller if backend creation fails.
 4. Constructs the media facade and event forwarding.
@@ -88,6 +90,11 @@ It republishes `controlchange`, `hostcursorchange`, `pointercapturechange`, `aud
 
 `subscribeStats` delegates to one shared `StatsSampler` used by all listeners.
 
+`setVideoEnhancementEnabled` controls the local asynchronous processor chain
+without signaling the sender. The first enable initializes every processor in
+order. Later enables reuse them. Disable bypasses the chain and prevents an
+in-flight result from being presented.
+
 ### Events
 
 `MediaSession` emits:
@@ -98,12 +105,31 @@ It republishes `controlchange`, `hostcursorchange`, `pointercapturechange`, `aud
 
 A media error is forwarded to `MediaSessionSignaling.onError`, emitted to application listeners, and followed by session close.
 
+SDK events retain the native `EventTarget` interface. Code inside the receiver
+uses `on` and disposable subscriptions instead of handler fields:
+
+```ts
+const listeners = session.media.on({
+    controlchange: (enabled) => {
+        console.log(enabled);
+    },
+    audiostatechange: (enabled) => {
+        console.log(enabled);
+    },
+});
+
+listeners.controlchange.dispose();
+```
+
+See [Event subscriptions](events.md) for object-form registrations, target
+inheritance/composition, and direct subscription ownership.
+
 ### Close
 
 ```text
-remove backend/session listeners
+dispose backend/session subscriptions
   -> close media facade
-    -> remove input/output/stats listeners
+    -> dispose input/output subscriptions and stop stats
     -> close input and renderer
   -> close backend
     -> close signaling
@@ -127,6 +153,14 @@ remove backend/session listeners
 - `MediaSessionConfig.output` is mandatory.
 - WebGPU initialization failures prevent session creation.
 - `FrameTextureProcessor` runs in the WebGPU presentation pipeline.
+- Synchronous and asynchronous frame processors cannot be configured together.
+- Asynchronous processors run strictly in configured order, with each output
+  becoming the next input.
+- Optional enhancement failures fall back to original frames and do not close
+  the session.
+- `VideoEnhancer` currently leaves only model acquisition unimplemented.
+  Supplying the fixed-contract FP16 model activates its GPU processing path;
+  without model bytes, enabling it reports an unavailable state.
 - The SDK never mounts the output element; the application owns DOM lifecycle.
 - Session start is explicit and only begins negotiation.
 - Fatal renderer errors close the whole session.
@@ -144,5 +178,6 @@ Pointer Lock, audio autoplay, WebGPU, and codec behavior require browser validat
 ## Related Documents
 
 - [Session backend](session-backend.md)
+- [Event subscriptions](events.md)
 - [Peer and signaling](../session/peer-signaling.md)
 - [Canvas output controller](../render/controller.md)

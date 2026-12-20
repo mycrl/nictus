@@ -2,8 +2,6 @@ import { isEditableTarget } from "./dom";
 import { keyFromEvent, keyId } from "./scan";
 import type { InputKey, InputMessage } from "./index";
 
-type MessageEmitter = (message: InputMessage) => void;
-
 /**
  * Tracks locally pressed keys and emits keyboard transitions.
  *
@@ -14,7 +12,7 @@ export class KeyboardInputState {
     private readonly pressedKeys = new Map<string, InputKey>();
 
     public constructor(
-        private readonly emitMessage: MessageEmitter,
+        private readonly emitMessage: (message: InputMessage) => void,
         private readonly preventDefault: boolean,
     ) {}
 

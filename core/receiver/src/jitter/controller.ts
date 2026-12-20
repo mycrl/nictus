@@ -45,8 +45,7 @@ export class AdaptiveJitterBufferController {
             return;
         }
 
-        const lowLatencyReceiver = receiver as LowLatencyReceiver;
-        this.receivers.add(lowLatencyReceiver);
+        this.receivers.add(receiver as LowLatencyReceiver);
         this.applyTarget();
 
         // Older browsers expose playoutDelayHint instead of jitterBufferTarget.

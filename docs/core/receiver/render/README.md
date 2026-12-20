@@ -8,4 +8,5 @@
 | -------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------ |
 | [Canvas output](controller.md)   | Output provider contract, frame processors, media routing, and ownership.          | canvas, controller, WebGPU     |
 | [WebGPU renderer](webgpu.md)     | Video track processing, texture copy, shader pipeline, resizing, and wake lock.    | WebGPU, GPUTexture, VideoFrame |
+| [Video enhancement](enhancement.md) | Model contract, GPU tensor packing, residual fusion, and unavailable state.    | ONNX, FP16, luminance, residual |
 | [Web Audio renderer](audio.md)   | Direct streaming audio playback, autoplay recovery, gain control, and cleanup.     | AudioContext, MediaStream, Web Audio |

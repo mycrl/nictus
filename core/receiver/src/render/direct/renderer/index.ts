@@ -1,7 +1,20 @@
-import type { CanvasOutputProvider, FrameTextureProcessor, MediaSessionOutput } from "../../";
+import type {
+    AsyncFrameTextureProcessor,
+    CanvasOutputProvider,
+    FrameTextureProcessor,
+    MediaSessionOutput,
+    VideoEnhancementState,
+} from "../../";
+import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../../../events";
 import type { InputGeometry } from "../../../input/index";
 import { WebAudioRenderer } from "./audio";
 import { WebGpuVideoRenderer } from "./video";
+
+interface MediaRendererEvents {
+    error: Error;
+    audiostatechange: boolean;
+    enhancementstatechange: VideoEnhancementState;
+}
 
 /**
  * Coordinates WebGPU video presentation and Web Audio playback for one media
@@ -11,8 +24,13 @@ import { WebGpuVideoRenderer } from "./video";
  * the inbound MediaStream, routes each track to its renderer, and republishes
  * their lifecycle events to the output controller.
  */
-export class MediaRenderer extends EventTarget {
+export interface MediaRenderer extends TypedEventTarget<MediaRendererEvents> {}
+
+export class MediaRenderer extends EventEmitter<MediaRenderer> {
     private attachedStream?: MediaStream;
+    private streamListeners?: EventSubscription;
+    private readonly videoListeners: ReturnType<WebGpuVideoRenderer["on"]>;
+    private readonly audioStateSubscription: EventSubscription;
     private closed = false;
 
     private constructor(
@@ -20,8 +38,21 @@ export class MediaRenderer extends EventTarget {
         private readonly audio: WebAudioRenderer,
     ) {
         super();
-        this.video.addEventListener("error", this.handleVideoError);
-        this.audio.addEventListener("audiostatechange", this.handleAudioStateChange);
+
+        this.videoListeners = this.video.on({
+            error: (error) => {
+                this.emit("error", error);
+            },
+            enhancementstatechange: (state) => {
+                this.emit("enhancementstatechange", state);
+            },
+        });
+
+        this.audioStateSubscription = this.audio.on({
+            audiostatechange: (enabled) => {
+                this.emit("audiostatechange", enabled);
+            },
+        }).audiostatechange;
     }
 
     /**
@@ -30,8 +61,9 @@ export class MediaRenderer extends EventTarget {
     public static async create(
         provideOutput: CanvasOutputProvider,
         processor?: FrameTextureProcessor,
+        asyncProcessors: readonly AsyncFrameTextureProcessor[] = [],
     ): Promise<MediaRenderer> {
-        const video = await WebGpuVideoRenderer.create(provideOutput, processor);
+        const video = await WebGpuVideoRenderer.create(provideOutput, processor, asyncProcessors);
 
         try {
             return new MediaRenderer(video, new WebAudioRenderer());
@@ -57,6 +89,20 @@ export class MediaRenderer extends EventTarget {
     }
 
     /**
+     * Returns the current state of the optional asynchronous video enhancer.
+     */
+    public get videoEnhancementState(): VideoEnhancementState {
+        return this.video.videoEnhancementState;
+    }
+
+    /**
+     * Enables or bypasses asynchronous video enhancement for future frames.
+     */
+    public setVideoEnhancementEnabled(enabled: boolean): Promise<void> {
+        return this.video.setVideoEnhancementEnabled(enabled);
+    }
+
+    /**
      * Binds inbound tracks and listens for tracks added after negotiation.
      */
     public attachStream(stream: MediaStream): void {
@@ -66,8 +112,14 @@ export class MediaRenderer extends EventTarget {
 
         this.detachStream();
         this.attachedStream = stream;
-        stream.addEventListener("addtrack", this.handleTrackAdded);
-        stream.addEventListener("removetrack", this.handleTrackRemoved);
+        this.streamListeners = new EventEmitter(stream).on({
+            addtrack: (event) => {
+                this.attachTrackInternal(event.track);
+            },
+            removetrack: (event) => {
+                this.detachTrack(event.track);
+            },
+        });
 
         for (const track of stream.getTracks()) {
             this.attachTrackInternal(track);
@@ -106,15 +158,9 @@ export class MediaRenderer extends EventTarget {
         }
 
         this.closed = true;
-        const stream = this.attachedStream;
-        if (stream) {
-            stream.removeEventListener("addtrack", this.handleTrackAdded);
-            stream.removeEventListener("removetrack", this.handleTrackRemoved);
-            this.attachedStream = undefined;
-        }
-
-        this.video.removeEventListener("error", this.handleVideoError);
-        this.audio.removeEventListener("audiostatechange", this.handleAudioStateChange);
+        this.detachStream();
+        this.videoListeners.dispose();
+        this.audioStateSubscription.dispose();
         await Promise.all([this.video.close(), this.audio.close()]);
     }
 
@@ -144,26 +190,8 @@ export class MediaRenderer extends EventTarget {
             this.detachTrack(track);
         }
 
-        stream.removeEventListener("addtrack", this.handleTrackAdded);
-        stream.removeEventListener("removetrack", this.handleTrackRemoved);
+        this.streamListeners?.dispose();
+        this.streamListeners = undefined;
         this.attachedStream = undefined;
     }
-
-    private readonly handleTrackAdded = (event: Event): void => {
-        this.attachTrackInternal((event as MediaStreamTrackEvent).track);
-    };
-
-    private readonly handleTrackRemoved = (event: Event): void => {
-        this.detachTrack((event as MediaStreamTrackEvent).track);
-    };
-
-    private readonly handleVideoError = (event: Event): void => {
-        const { detail } = event as CustomEvent<Error>;
-        this.dispatchEvent(new CustomEvent<Error>("error", { detail }));
-    };
-
-    private readonly handleAudioStateChange = (event: Event): void => {
-        const { detail } = event as CustomEvent<boolean>;
-        this.dispatchEvent(new CustomEvent<boolean>("audiostatechange", { detail }));
-    };
 }

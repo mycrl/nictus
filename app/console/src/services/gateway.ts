@@ -7,6 +7,7 @@ import {
 } from "@nictus/gateway";
 
 import {
+    type AsyncFrameTextureProcessor,
     type CanvasOutputProvider,
     type MediaSession,
     type SessionParams,
@@ -157,6 +158,7 @@ interface GatewayClientApi {
 
 interface SessionOpenOptions {
     inputElement?: HTMLElement;
+    asyncFrameProcessors?: readonly AsyncFrameTextureProcessor[];
 }
 
 class GatewayRuntime implements GatewayClientApi {
@@ -209,6 +211,7 @@ class GatewayRuntime implements GatewayClientApi {
                 audioEnabled: true,
                 output,
                 inputElement: options.inputElement,
+                asyncFrameProcessors: options.asyncFrameProcessors,
             }),
             params,
             {},
