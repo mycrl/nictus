@@ -74,7 +74,7 @@ When console input is enabled, the
 driver are required. Enable input when starting the Agent:
 
 ```powershell
-nictus-agent.exe --input true ...
+agent.exe --input true ...
 ```
 
 Nictus starts a loopback USB/IP server and connects it with `usbip.exe`.
@@ -187,7 +187,7 @@ The complete distribution is written to `dist/`:
 ```text
 dist/
   agent/
-    nictus-agent.exe
+    agent.exe
     <runtime DLLs>
   broker/
   console/
@@ -195,7 +195,7 @@ dist/
   manifest.json
 ```
 
-The Agent directory contains the standalone `nictus-agent.exe` and the runtime
+The Agent directory contains the standalone `agent.exe` and the runtime
 DLLs it loads directly from its directory. The Agent has no configuration file,
 Windows service, installer, or child worker executable.
 
@@ -266,6 +266,6 @@ $env:USBIP_EXE = "C:\Program Files\USBip\usbip.exe"
 Confirm usbip-win2 and its UDE driver are installed, reboot after driver
 installation, and run the agent with the privileges required by `usbip.exe`.
 
-### Staging fails because `dist/agent/nictus-agent.exe` is in use
+### Staging fails because `dist/agent/agent.exe` is in use
 
 Close any running Agent copied from `dist/agent`, then rerun the build.

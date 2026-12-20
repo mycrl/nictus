@@ -36,8 +36,8 @@ export class Distribution {
         const cargoOutput = path.join(this.paths.root, "target", this.cargoProfile);
         if (hasAgent) {
             await copyFile(
-                path.join(cargoOutput, this.filesystem.executableName("nictus-agent")),
-                path.join(agentOutput, this.filesystem.executableName("nictus-agent")),
+                path.join(cargoOutput, this.filesystem.executableName("agent")),
+                path.join(agentOutput, this.filesystem.executableName("agent")),
             );
         }
 

@@ -5,6 +5,10 @@ edition = "2024"
 license = "MIT"
 description = "Nictus headless streaming agent"
 
+[[bin]]
+name = "agent"
+path = "src/main.rs"
+
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true }

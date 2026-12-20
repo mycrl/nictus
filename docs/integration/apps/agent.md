@@ -35,7 +35,7 @@ child processes.
 ### Command Line
 
 ```powershell
-nictus-agent.exe `
+agent.exe `
   --name "Nictus Agent" `
   --broker-url http://127.0.0.1:8080 `
   --graphics-adapter auto `
@@ -68,7 +68,7 @@ nictus-agent.exe `
 | `--stream-ice-candidate-pool-size` | Candidates gathered before the offer is sent.                           |
 | `--stream-codecs`                  | Comma-separated codec IDs with optional exact encoder names.            |
 
-Run `nictus-agent.exe --help` to inspect the complete generated option list and
+Run `agent.exe --help` to inspect the complete generated option list and
 defaults.
 
 ### Broker Lifecycle
@@ -90,7 +90,7 @@ Sessions.
 
 ```text
 dist/agent/
-    nictus-agent.exe
+    agent.exe
     <runtime DLLs>
 ```
 
@@ -102,7 +102,7 @@ executable in the distribution.
 ### Startup
 
 ```text
-nictus-agent.exe [command-line options]
+agent.exe [command-line options]
   -> initialize tracing
   -> initialize nictus-core
   -> create one Nictus instance with the selected adapter policy
