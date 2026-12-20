@@ -25,6 +25,7 @@ export class OnnxVideoRuntime {
     private packedInputBuffer?: GPUBuffer;
     private inputTensor?: Tensor;
     private pendingOutput?: Tensor;
+    private inferenceLogged = false;
 
     /**
      * Width declared by the fixed-shape ONNX input.
@@ -61,8 +62,11 @@ export class OnnxVideoRuntime {
         this.device = device;
 
         try {
+            console.info("[Nictus enhancement] creating ONNX Runtime WebGPU session", {
+                modelBytes: model.byteLength,
+                shaderF16: device.features.has("shader-f16"),
+            });
             const ort = await import("onnxruntime-web/webgpu");
-            ort.env.webgpu.device = device;
             const session = await ort.InferenceSession.create(
                 model instanceof Uint8Array ? model : new Uint8Array(model),
                 {
@@ -70,6 +74,7 @@ export class OnnxVideoRuntime {
                         {
                             name: "webgpu",
                             preferredLayout: "NCHW",
+                            device,
                         },
                     ],
                     graphOptimizationLevel: "all",
@@ -78,7 +83,18 @@ export class OnnxVideoRuntime {
             );
 
             this.session = session;
+            console.info("[Nictus enhancement] ONNX Runtime session created", {
+                inputs: session.inputMetadata,
+                outputs: session.outputMetadata,
+            });
             const inputDims = this.configureModel(session);
+            console.info("[Nictus enhancement] ONNX model contract validated", {
+                inputName: this.inputName,
+                outputName: this.outputName,
+                inputDims,
+                width: this.modelWidth,
+                height: this.modelHeight,
+            });
 
             const pixelCount = this.modelWidth * this.modelHeight;
             const wordCount = Math.ceil(pixelCount / 2);
@@ -96,7 +112,12 @@ export class OnnxVideoRuntime {
                 dataType: "float16",
                 dims: inputDims,
             });
+            console.info("[Nictus enhancement] ONNX GPU input tensor ready", {
+                bufferBytes: inputBuffer.size,
+                dims: inputDims,
+            });
         } catch (error) {
+            console.error("[Nictus enhancement] ONNX Runtime initialization failed", error);
             await this.dispose();
 
             throw error;
@@ -125,6 +146,8 @@ export class OnnxVideoRuntime {
                 [this.inputName]: this.inputTensor,
             });
         } catch (error) {
+            console.error("[Nictus enhancement] ONNX inference failed", error);
+
             throw new Error("the ONNX video enhancement inference failed", {
                 cause: error,
             });
@@ -132,12 +155,21 @@ export class OnnxVideoRuntime {
 
         const output = outputs[this.outputName];
         if (!output || output.location !== "gpu-buffer") {
+            console.error("[Nictus enhancement] ONNX output is not a GPU buffer", {
+                outputName: this.outputName,
+                location: output?.location,
+            });
             output?.dispose();
 
             throw new Error(`the ONNX model output '${this.outputName}' is not a GPU buffer`);
         }
 
         if ((output.gpuBuffer.usage & GPU_BUFFER_USAGE_STORAGE) === 0) {
+            console.error("[Nictus enhancement] ONNX output buffer is not storage-readable", {
+                outputName: this.outputName,
+                usage: output.gpuBuffer.usage,
+                size: output.gpuBuffer.size,
+            });
             output.dispose();
 
             throw new Error(
@@ -146,6 +178,15 @@ export class OnnxVideoRuntime {
         }
 
         this.pendingOutput = output;
+
+        if (!this.inferenceLogged) {
+            this.inferenceLogged = true;
+            console.info("[Nictus enhancement] first ONNX inference completed", {
+                outputName: this.outputName,
+                outputBytes: output.gpuBuffer.size,
+                outputUsage: output.gpuBuffer.usage,
+            });
+        }
 
         return output.gpuBuffer;
     }
@@ -179,6 +220,7 @@ export class OnnxVideoRuntime {
             this.modelWidth = 0;
             this.modelHeight = 0;
             this.device = undefined;
+            this.inferenceLogged = false;
         }
     }
 

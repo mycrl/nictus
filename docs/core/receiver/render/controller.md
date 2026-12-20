@@ -81,11 +81,12 @@ after the user has selected the original path. State changes are reported
 through `enhancementstatechange`.
 
 `VideoEnhancer` is one external processor implementation, with ONNX Runtime
-WebGPU encapsulated behind it. Its model-loading method currently returns no
-bytes, so enabling the chain reports `unavailable` and leaves native frames
-untouched. Once it returns model bytes, the FP16 packing, inference, residual
-fusion, and cleanup path described in [Video enhancement](enhancement.md) runs
-as one stage in the ordered chain.
+WebGPU encapsulated behind it. Applications configure its model URL, `URL`, or
+loader explicitly. The first enable fetches and initializes the model; later
+disable and enable operations bypass or resume the initialized processor
+without recreating the session. The FP16 packing, inference, residual fusion,
+and cleanup path described in [Video enhancement](enhancement.md) runs as one
+stage in the ordered chain.
 
 ## Implementation
 

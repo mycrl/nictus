@@ -64,7 +64,7 @@ No separate Console signaling endpoint is required.
 Example:
 
 ```text
-/stream?agent=<id>&codec=h264&width=1920&height=1080&fps=60&bitrate=12000
+/stream?agent=<id>&codec=h264&width=1920&height=1080&fps=60&bitrate=3000
 ```
 
 The Agent page generates this URL only from capabilities advertised by the
@@ -79,7 +79,7 @@ new MediaSessionConfig({
     audioEnabled: true,
     output,
     inputElement: outputContainer,
-    asyncFrameProcessors: [new VideoEnhancer()],
+    asyncFrameProcessors: [new VideoEnhancer("/assets/models/latest/model.onnx")],
 });
 ```
 
@@ -89,10 +89,12 @@ statistics. The React page owns DOM mounting and lifecycle.
 The in-page controls include a local enhancement toggle. It calls
 `MediaSessionMedia.setVideoEnhancementEnabled` and renders the
 `enhancementstatechange` event. This is receiver-only work and sends nothing to
-the Agent. The current `VideoEnhancer` model-acquisition hook is
-intentionally empty, so the control reports an unavailable state and original
-rendering continues until the model task supplies bytes. The rest of the ONNX
-WebGPU path is already connected and is loaded only after a model exists.
+the Agent. The model URL points to the Console's static
+`app/console/public/assets/models/latest/model.onnx` asset. The Broker already
+serves the Console's `/assets` directory, so this path does not require a
+separate model route. The model is fetched lazily only when enhancement is
+first enabled. Disabling bypasses the initialized processor; enabling again
+resumes it without fetching or initializing the model again.
 
 `VideoEnhancer` is only one external implementation of
 `AsyncFrameTextureProcessor`. The renderer receives the ordered processor list

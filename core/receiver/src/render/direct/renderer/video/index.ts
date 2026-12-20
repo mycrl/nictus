@@ -148,6 +148,9 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
             }
 
             device = await requestDeviceWithTimeout(adapter);
+            console.info("[Nictus enhancement] WebGPU device ready", {
+                shaderF16: device.features.has("shader-f16"),
+            });
         } catch (error) {
             throw new Error("WebGPU device initialization failed", { cause: error });
         }
@@ -239,6 +242,13 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
             throw new Error("the WebGPU video renderer is closed");
         }
 
+        console.info("[Nictus enhancement] enhancement state requested", {
+            enabled,
+            currentState: this.enhancementState,
+            ready: this.enhancementReady,
+            processors: this.asyncProcessors.length,
+        });
+
         if (!enabled) {
             this.enhancementEnabled = false;
             this.enhancementGeneration += 1;
@@ -248,6 +258,7 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
         }
 
         if (this.asyncProcessors.length === 0) {
+            console.warn("[Nictus enhancement] no enhancement processors are configured");
             this.setVideoEnhancementState("unavailable");
 
             throw new Error("video enhancement is not configured for this session");
@@ -263,6 +274,7 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
 
         if (!this.enhancementReady) {
             try {
+                console.info("[Nictus enhancement] starting processor initialization");
                 this.enhancementInitialization ??= withTimeout(
                     Promise.resolve().then(async () => {
                         for (const processor of this.asyncProcessors) {
@@ -273,7 +285,9 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
                 );
                 await this.enhancementInitialization;
                 this.enhancementReady = true;
+                console.info("[Nictus enhancement] processors initialized");
             } catch (error) {
+                console.error("[Nictus enhancement] processor initialization failed", error);
                 this.enhancementInitialization = undefined;
                 this.enhancementReady = false;
 
@@ -521,6 +535,8 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
         this.enhancementWork = work;
         void work
             .finally(() => {
+                this.gpuBusy = false;
+
                 if (this.enhancementWork === work) {
                     this.enhancementWork = undefined;
                 }
@@ -555,8 +571,8 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
                 }
             }
         } catch (error) {
+            console.error("[Nictus enhancement] frame processing failed", error);
             await this.device.queue.onSubmittedWorkDone().catch(() => {});
-            this.gpuBusy = false;
             await this.failEnhancement();
 
             return;
@@ -583,11 +599,10 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
             this.pipelines.encodeTexture(encoder, target, processed, viewport);
             this.device.queue.submit([encoder.finish()]);
             this.wakeLock.setActive(true);
+
             await this.device.queue.onSubmittedWorkDone();
         } catch (error) {
             this.reportError(error);
-        } finally {
-            this.gpuBusy = false;
         }
     }
 
@@ -596,6 +611,7 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
             return;
         }
 
+        console.error("[Nictus enhancement] disabling enhancement after failure");
         this.enhancementEnabled = false;
         this.enhancementReady = false;
         this.enhancementGeneration += 1;
@@ -699,7 +715,12 @@ async function disposeProcessor(
 
 async function requestDeviceWithTimeout(adapter: GPUAdapter): Promise<GPUDevice> {
     let timedOut = false;
-    const request = adapter.requestDevice().then((device) => {
+    const requiredFeatures: GPUFeatureName[] = [];
+    if (adapter.features.has("shader-f16")) {
+        requiredFeatures.push("shader-f16");
+    }
+
+    const request = adapter.requestDevice({ requiredFeatures }).then((device) => {
         if (timedOut) {
             device.destroy();
 

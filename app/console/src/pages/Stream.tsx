@@ -85,7 +85,9 @@ export default function StreamPage() {
                 provideOutput,
                 {
                     inputElement: output,
-                    asyncFrameProcessors: [new VideoEnhancer()],
+                    asyncFrameProcessors: [
+                        new VideoEnhancer("/assets/models/latest/model.onnx"),
+                    ],
                 },
             )
             .then((opened) => {
@@ -277,13 +279,18 @@ export default function StreamPage() {
             return;
         }
 
+        const enabled = stream.media.videoEnhancementState !== "enabled";
+        console.info("[Nictus console] toggling video enhancement", {
+            enabled,
+            state: stream.media.videoEnhancementState,
+        });
+
         try {
-            await stream.media.setVideoEnhancementEnabled(
-                stream.media.videoEnhancementState !== "enabled",
-            );
-        } catch {
+            await stream.media.setVideoEnhancementEnabled(enabled);
+        } catch (error) {
             // Enhancement is optional. The media event reports the fallback
             // state while the original video path remains active.
+            console.error("Failed to update video enhancement", error);
         }
     };
 

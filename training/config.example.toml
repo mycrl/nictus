@@ -1,0 +1,45 @@
+[capture]
+# Zero (or omitted) selects the primary monitor and reads its physical size.
+monitor_index = 0
+width = 0
+height = 0
+fps = 10
+cursor = false
+draw_border = false
+queue_capacity = 8
+
+[encoder]
+codec = "av1"
+gpu_id = 0
+bitrates_bps = [250_000, 500_000, 1_000_000]
+
+[model]
+channels = 16
+blocks = 6
+residual_limit = 0.25
+
+[training]
+gpu_id = 0
+batch_size = 16
+patch_size = 256
+halo = 8
+replay_windows = 64
+minimum_windows = 32
+learning_rate = 0.001
+weight_decay = 0.0001
+gradient_accumulation = 1
+gradient_clip = 1.0
+steps = 100_000
+save_every = 500
+validation_every = 100
+validation_batches = 16
+output_dir = "training/runs"
+charbonnier_weight = 1.0
+gradient_weight = 0.1
+temporal_weight = 0.2
+residual_weight = 0.01
+
+[preview]
+enabled = false
+fps = 4
+panel_width = 480

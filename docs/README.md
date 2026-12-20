@@ -11,3 +11,4 @@
 | [Architecture index](architecture/README.md) | System layers, end-to-end media flow, lifecycle, and threading.                       | architecture, data flow, threads   |
 | [Core index](core/README.md)                 | Implementation of the native `core/sender` SDK and browser `core/receiver` SDK.       | core, SDK, media                   |
 | [Integration index](integration/README.md)   | Responsibilities and collaboration of `gateway`, `agent`, `broker`, and `console`.    | gateway, applications, integration |
+| [Training guide](../training/README.md)      | Live NVIDIA capture, codec sampling, PyTorch training, and ONNX export.              | training, PyTorch, NVENC, NVDEC    |

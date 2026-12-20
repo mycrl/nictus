@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nictus-training"
+version = "0.1.0"
+description = "Live NVIDIA pipeline and PyTorch trainer for Nictus luminance enhancement"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy==2.5.5",
+    "onnx==1.24.0",
+    "onnxconverter-common==1.16.0",
+    "onnxruntime==1.32.0",
+    "PyNvVideoCodec==3.0.0; sys_platform == 'win32'",
+    "PySide6-Essentials==6.12.1",
+    "torch==2.11.0",
+    "windows-capture==2.0.1; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.8",
+]
+
+[project.scripts]
+nictus-training = "nictus_training.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

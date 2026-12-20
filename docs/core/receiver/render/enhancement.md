@@ -22,9 +22,8 @@ residual fusion, or diagnosing the enhancement state.
 
 | Item                       | Path                                                    |
 | -------------------------- | ------------------------------------------------------- |
-| Video enhancement pipeline | `core/receiver/src/enhancement/video.ts`                 |
-| ONNX runtime wrapper       | `core/receiver/src/enhancement/onnx.ts`                  |
-| Public enhancement export  | `core/receiver/src/enhancement/index.ts`                 |
+| Video enhancement pipeline | `core/receiver/src/enhancement/index.ts`                 |
+| ONNX runtime wrapper       | `core/receiver/src/enhancement/runtime.ts`               |
 | Packing shader             | `core/receiver/src/shaders/onnx-luma.wgsl`                |
 | Residual shader            | `core/receiver/src/shaders/onnx-residual.wgsl`            |
 | Shader asset URLs and loader | `core/receiver/src/shaders/index.ts`                   |
@@ -87,14 +86,35 @@ previous ONNX output tensor.
 one texture and returns the next one. It can run other asynchronous processors
 before or after this enhancer without depending on ONNX Runtime.
 
+The application owns model storage and supplies a model URL, path, or loader
+to `VideoEnhancer`. Core does not contain a trained model or a fixed application
+asset path. The Console supplies `/assets/models/latest/model.onnx`, which Vite
+copies from `app/console/public/assets/models/latest`.
+
 ## Implementation
 
 `VideoEnhancer` owns the GPU image processing and calls `OnnxVideoRuntime` for
 model inference. The runtime wrapper imports `onnxruntime-web/webgpu`
-dynamically, sets `ort.env.webgpu.device` to the renderer device, creates the
-Session with the WebGPU execution provider, validates the model metadata, and
-requests GPU-buffer output. Dynamic import keeps ORT WASM and JavaScript out of
-the initial Console startup path.
+dynamically, passes the renderer device directly to the WebGPU execution
+provider, validates the model metadata, and requests GPU-buffer output. Passing
+the device in the provider options keeps ORT input and output buffers on the
+same `GPUDevice` as the renderer shaders. Dynamic import keeps ORT WASM and
+JavaScript out of the initial Console startup path.
+
+The renderer requests the adapter's `shader-f16` feature when creating its
+`GPUDevice`. Adapter features are not enabled on a device automatically, and
+the native WebGPU execution provider requires `shader-f16` to compile its
+FP16 Transpose program. The receiver's packing and fusion shaders use
+`pack2x16float`/`unpack2x16float` and do not themselves require WGSL's
+optional `enable f16` syntax.
+
+`onnxruntime-web` is pinned to `1.30.0`. Version `1.31.x` has an upstream
+regression where a Session created with a page-supplied `GPUDevice` binds
+external `gpu-buffer` tensors with device ID zero while the Session runs on a
+custom device ID. That breaks the receiver's same-device input and output
+buffers with a "no data transfer registered" error. Remove the pin only after
+the upstream fix is included in a published package and verified in the
+browser.
 
 The WGSL sources are separate package assets under `core/receiver/src/shaders`.
 Core resolves them with static `new URL("./...wgsl", import.meta.url)`
@@ -110,6 +130,14 @@ them as separate assets, replacing the former inline shader strings.
 The Session metadata must describe one FP16 input and one FP16 output with
 identical fixed shapes. Input and output names come from the metadata.
 
+`VideoEnhancer` accepts a model URL, `URL`, or lazy loader returning
+`ArrayBuffer` or `Uint8Array`. URL and loader acquisition runs only when
+enhancement is first enabled. The first enable fetches the bytes, creates the
+ONNX Session, and creates the GPU pipelines. Disabling bypasses the processor
+without destroying those resources; enabling again resumes the existing
+pipeline. An initialization failure releases partial resources so a later
+enable can retry.
+
 The compute shader uses `pack2x16float` without requiring WGSL's optional
 shader-f16 type. The fusion shader uses `unpack2x16float`. A maximum of one
 frame is processed at a time.
@@ -120,11 +148,10 @@ output texture. The renderer awaits that promise and passes the returned
 texture to the next configured processor. Queue order remains explicit at each
 external boundary because every stage runs on the renderer device queue.
 
-`loadModel` is the only intentionally empty implementation point. It returns
-model bytes after the training task defines how artifacts are stored or
-fetched. Returning `undefined` raises `VideoEnhancementUnavailableError`,
-reported to the application as `unavailable`. All session creation, tensor
-packing, inference, fusion, and disposal code is already connected.
+An enhancer constructed without a model source raises
+`VideoEnhancementUnavailableError`, reported to the application as
+`unavailable`. Fetching a missing or invalid configured model reports `error`;
+the original video path remains active in either case.
 
 ## Collaborators
 
@@ -142,14 +169,14 @@ packing, inference, fusion, and disposal code is already connected.
 - The model has one FP16 luminance input and one same-shape residual output.
 - Input dimensions match the decoded frame; no implicit scaling or tiling is
   performed.
-- Model loading failure reports `unavailable`; invalid metadata or runtime
-  inference failure reports `error`.
+- A missing model source reports `unavailable`; a failed fetch, invalid model
+  metadata, or runtime inference failure reports `error`.
 - Any initialization or processing failure falls back to original frames
   without closing the media session.
 - A pending inference result is discarded after enhancement is disabled or the
   video track generation changes.
-- Model bytes and the trained artifact format remain outside this implementation
-  until the training task supplies them.
+- Model files remain application assets; core only consumes the configured
+  bytes or URL.
 
 ## Change Checklist
 

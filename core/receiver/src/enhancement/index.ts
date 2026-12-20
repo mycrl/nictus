@@ -8,16 +8,38 @@ const GPU_TEXTURE_USAGE_TEXTURE_BINDING = 0x0004;
 const GPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 0x0010;
 
 /**
+ * Loads ONNX model bytes when video enhancement is first enabled.
+ *
+ * The callback is invoked lazily and may fetch the model from application
+ * storage or return bytes that are already in memory. Returning a rejected
+ * promise or invalid model follows the normal enhancement error path and
+ * leaves the original video stream active.
+ */
+export type VideoEnhancerModelLoader = () =>
+    | ArrayBuffer
+    | Uint8Array
+    | Promise<ArrayBuffer | Uint8Array>;
+
+/**
+ * Application-owned source for the ONNX enhancement model.
+ *
+ * A URL or path is fetched only when enhancement is enabled. A loader may be
+ * used instead when the model is bundled, authenticated, or otherwise managed
+ * by the application.
+ */
+export type VideoEnhancerModelSource = string | URL | VideoEnhancerModelLoader;
+
+/**
  * GPU video enhancement stage for one media session.
  *
  * The stage packs normalized luminance from the renderer texture, asks the
  * ONNX runtime for one residual, and fuses that residual back into an RGBA
- * texture. Model acquisition is the only intentionally empty integration
- * point; the runtime and GPU processing path are otherwise connected.
+ * texture.
  *
  * The model contract is one fixed-shape FP16 luminance input and one
- * same-shape FP16 luminance residual output. See `loadModel` for where trained
- * model bytes enter the pipeline.
+ * same-shape FP16 luminance residual output. Model loading and ONNX Runtime
+ * initialization happen lazily on the first enable operation. Subsequent
+ * disable and enable operations reuse the initialized GPU resources.
  */
 export class VideoEnhancer implements AsyncFrameTextureProcessor {
     private device?: GPUDevice;
@@ -34,6 +56,14 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
     private pendingOutputWork?: Promise<void>;
 
     /**
+     * Creates one enhancer backed by the supplied model or lazy model loader.
+     *
+     * Omitting the source keeps enhancement unavailable without affecting
+     * normal video rendering.
+     */
+    public constructor(private readonly modelSource?: VideoEnhancerModelSource) {}
+
+    /**
      * Prepares the ONNX runtime and the two GPU processing pipelines.
      */
     public async initialize(device: GPUDevice): Promise<void> {
@@ -41,21 +71,34 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
             throw new Error("the video enhancer is already initialized");
         }
 
+        console.info("[Nictus enhancement] initializing video enhancer", {
+            shaderF16: device.features.has("shader-f16"),
+        });
         this.device = device;
 
         try {
-            const model = await this.loadModel(device);
+            const model = await this.loadModel();
             if (!model) {
                 throw new VideoEnhancementUnavailableError(
                     "the video enhancement model is not configured",
                 );
             }
 
+            console.info("[Nictus enhancement] model bytes loaded", {
+                bytes: model.byteLength,
+            });
             await this.runtime.initialize(device, model);
+
             this.width = this.runtime.width;
             this.height = this.runtime.height;
+
             await this.createResources(device);
+            console.info("[Nictus enhancement] GPU enhancement pipeline ready", {
+                width: this.width,
+                height: this.height,
+            });
         } catch (error) {
+            console.error("[Nictus enhancement] video enhancer initialization failed", error);
             await this.dispose();
 
             throw error;
@@ -82,6 +125,11 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
         }
 
         if (source.width !== this.width || source.height !== this.height) {
+            console.error("[Nictus enhancement] source size does not match the model", {
+                expected: [this.width, this.height],
+                received: [source.width, source.height],
+            });
+
             throw new RangeError(
                 `the enhancement model expects ${this.width}x${this.height}, received ${source.width}x${source.height}`,
             );
@@ -117,12 +165,15 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
 
         const pixelCount = this.width * this.height;
         const wordCount = Math.ceil(pixelCount / 2);
+
         const packEncoder = device.createCommandEncoder({
             label: "nictus-enhancement-pack",
         });
+
         const packPass = packEncoder.beginComputePass({
             label: "nictus-enhancement-pack",
         });
+
         packPass.setPipeline(this.packPipeline);
         packPass.setBindGroup(0, this.packBindGroup);
         packPass.dispatchWorkgroups(Math.ceil(wordCount / 256));
@@ -153,9 +204,11 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
                     },
                 ],
             });
+
             const encoder = device.createCommandEncoder({
                 label: "nictus-enhancement-residual",
             });
+
             const pass = encoder.beginRenderPass({
                 label: "nictus-enhancement-residual",
                 colorAttachments: [
@@ -167,6 +220,7 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
                     },
                 ],
             });
+
             pass.setPipeline(this.postPipeline);
             pass.setBindGroup(0, bindGroup);
             pass.draw(3);
@@ -187,6 +241,10 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
      * Waits for residual work and releases all enhancer-owned resources.
      */
     public async dispose(): Promise<void> {
+        if (this.device) {
+            console.info("[Nictus enhancement] disposing video enhancer");
+        }
+
         try {
             try {
                 await this.releasePendingOutput();
@@ -211,14 +269,44 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
     }
 
     /**
-     * Supplies the trained ONNX model bytes.
-     *
-     * Model acquisition and export validation are intentionally left to the
-     * training task. Returning bytes from this method activates the rest of
-     * the GPU inference path.
+     * Resolves the configured model source to bytes consumed by ONNX Runtime.
      */
-    protected async loadModel(_device: GPUDevice): Promise<OnnxModelBytes | undefined> {
-        return undefined;
+    private async loadModel(): Promise<OnnxModelBytes | undefined> {
+        const source = this.modelSource;
+        if (!source) {
+            return undefined;
+        }
+
+        console.info("[Nictus enhancement] resolving model source", {
+            kind: typeof source === "function" ? "loader" : source instanceof URL ? "URL" : source,
+        });
+
+        const model = typeof source === "function" ? await source() : source;
+        if (typeof model !== "string" && !(model instanceof URL)) {
+            return model;
+        }
+
+        console.info("[Nictus enhancement] fetching model", { url: String(model) });
+        const response = await fetch(model);
+        if (!response.ok) {
+            console.error("[Nictus enhancement] model request failed", {
+                url: String(model),
+                status: response.status,
+                statusText: response.statusText,
+            });
+
+            throw new Error(
+                `failed to load the video enhancement model: HTTP ${response.status} ${response.statusText}`,
+            );
+        }
+
+        console.info("[Nictus enhancement] model response received", {
+            url: String(model),
+            status: response.status,
+            contentLength: response.headers.get("content-length"),
+        });
+
+        return response.arrayBuffer();
     }
 
     private async createResources(device: GPUDevice): Promise<void> {
@@ -237,6 +325,7 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
                 size: 16,
                 usage: GPU_BUFFER_USAGE_UNIFORM | GPU_BUFFER_USAGE_COPY_DST,
             });
+
             const postUniform = device.createBuffer({
                 label: "nictus-enhancement-post-parameters",
                 size: 16,
@@ -251,6 +340,7 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
 
             const postParameters = new ArrayBuffer(16);
             const postView = new DataView(postParameters);
+
             postView.setUint32(0, this.width, true);
             postView.setUint32(4, this.height, true);
             postView.setUint32(8, pixelCount, true);
@@ -264,10 +354,12 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
                 label: "nictus-enhancement-luma",
                 code: lumaShader,
             });
+
             const residualModule = device.createShaderModule({
                 label: "nictus-enhancement-residual",
                 code: residualShader,
             });
+
             this.packPipeline = await device.createComputePipelineAsync({
                 label: "nictus-enhancement-luma",
                 layout: "auto",
@@ -276,6 +368,7 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
                     entryPoint: "pack_luma",
                 },
             });
+
             this.postPipeline = await device.createRenderPipelineAsync({
                 label: "nictus-enhancement-residual",
                 layout: "auto",
@@ -292,6 +385,7 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
                     topology: "triangle-list",
                 },
             });
+
             this.outputTexture = device.createTexture({
                 label: "nictus-enhancement-output",
                 size: [this.width, this.height],

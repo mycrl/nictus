@@ -255,7 +255,7 @@ function AgentRow({ agent, snapshot, session, onConnect }: AgentRowProps) {
     const [codec, setCodec] = useState<VideoCodec>(agent.capabilities.codecs[0] ?? "h264");
     const [resolutionIndex, setResolutionIndex] = useState(0);
     const [fps, setFps] = useState(agent.capabilities.frameRates[0] ?? 0);
-    const [bitrateKbps, setBitrateKbps] = useState(12000);
+    const [bitrateKbps, setBitrateKbps] = useState(3000);
     const selectedCodec = agent.capabilities.codecs.includes(codec)
         ? codec
         : agent.capabilities.codecs[0];

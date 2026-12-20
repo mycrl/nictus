@@ -1,0 +1,9 @@
+name: nictus-training
+channels:
+  - defaults
+dependencies:
+  - python=3.12.16
+  - pip
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cu128
+      - -e .[dev]

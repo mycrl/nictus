@@ -1,0 +1,35 @@
+{
+    "format": "nictus.luminance-residual.v1",
+    "model": "model.onnx",
+    "sha256": "ce5a0b0177d3226628254db504689038e1ee7c9c4c03f60ac0cc9e30cedb8928",
+    "input": {
+        "name": "luminance",
+        "shape": [1, 1, 1080, 1920],
+        "layout": "NCHW",
+        "dtype": "float16",
+        "range": [0.0, 1.0],
+        "formula": "0.2126*R + 0.7152*G + 0.0722*B"
+    },
+    "output": {
+        "name": "residual",
+        "shape": [1, 1, 1080, 1920],
+        "layout": "NCHW",
+        "dtype": "float16",
+        "semantics": "clamp(luminance + residual, 0, 1)",
+        "limit": 0.25
+    },
+    "training": {
+        "step": 52794,
+        "codec": "av1",
+        "bitrates_bps": [250000, 500000, 1000000],
+        "nvenc_profile": {
+            "preset": "P3"
+        },
+        "fp16_maximum_error": 0.0009761005640029907
+    },
+    "model_config": {
+        "channels": 16,
+        "blocks": 6,
+        "residual_limit": 0.25
+    }
+}

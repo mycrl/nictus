@@ -30,7 +30,11 @@ export type {
     VideoEnhancementState,
 } from "./render/index";
 export { VideoEnhancementUnavailableError } from "./render/index";
-export { VideoEnhancer } from "./enhancement";
+export {
+    VideoEnhancer,
+    type VideoEnhancerModelLoader,
+    type VideoEnhancerModelSource,
+} from "./enhancement";
 export { MediaSession, MediaSessionConfig, MediaSessionMedia } from "./media/session";
 
 /**
