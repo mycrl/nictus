@@ -1,10 +1,6 @@
 /**
  * Keeps the display awake while the WebGPU renderer is presenting video.
  *
- * Native video playback already participates in browser media power
- * management. Canvas presentation does not, so this controller is used only by
- * the WebGPU output path.
- *
  * Browsers release screen wake locks when a document becomes hidden. This
  * controller retains the requested playback state and asks for another lock
  * when the document becomes visible again.

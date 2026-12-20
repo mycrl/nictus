@@ -14,7 +14,7 @@ The crate provides:
 - One shared D3D11 Graphics device per `Nictus` instance.
 - A source-agnostic `MediaSession` that accepts native video and audio frames.
 - A desktop adapter that attaches WGC video, WASAPI audio, and browser input.
-- HAL texture ownership and reusable texture slots.
+- D3D11 graphics texture ownership and reusable texture slots.
 - FFmpeg hardware and software encoders with runtime probing.
 - A safe Rust wrapper over the librtc C ABI.
 - Keyboard and mouse injection through a USB/IP HID device.
@@ -27,13 +27,13 @@ The crate provides:
 | Session         | `core/sender/src/session.rs`  | Source-agnostic WebRTC session and signaling state      |
 | Desktop         | `core/sender/src/desktop.rs`  | Desktop capture, system audio, and input attachment     |
 | Capture         | `core/sender/src/capture/`    | WGC, audio loopback, snapshots, runtime                 |
-| HAL             | `core/sender/src/hal/`        | Device, texture, conversion target, and slot leasing    |
-| Convert         | `core/sender/src/convert/`    | libplacebo and FFmpeg conversion                        |
+| Graphics        | `core/sender/src/graphics/`   | Device, texture, conversion target, and slot leasing    |
+| Convert         | `core/sender/src/convert/`    | D3D11 Video Processor and FFmpeg conversion             |
 | Codec           | `core/sender/src/codec/`      | Frame types, probe cache, encoder facade, backends      |
 | Adapter         | `core/sender/src/adapter.rs`  | FFmpeg backends exposed through WebRTC codec interfaces |
 | Streamer        | `core/sender/src/streamer/`   | Rust WebRTC wrappers and C ABI                          |
 | Input           | `core/sender/src/input/`      | Input protocol and USB/IP HID injection                 |
-| Native bindings | `core/sender/src/lib.rs::cxx` | Generated convert and streamer bindings                 |
+| Native bindings | `core/sender/src/lib.rs::cxx` | Generated librtc bindings                               |
 
 ## Design
 
@@ -44,7 +44,7 @@ lib / desktop
   -> session
     -> adapter
       -> codec
-        -> hal
+        -> graphics
           -> convert
     -> streamer
       -> librtc / WebRTC C ABI
@@ -56,17 +56,21 @@ desktop
 
 The dependency direction is intentionally shallow:
 
-- `capture` produces HAL textures and PCM chunks.
-- `hal` owns D3D11 COM access and texture lifetime.
-- `convert` performs frame-format work but does not define media sessions.
-- `codec` uses HAL textures but does not perform direct D3D11 COM orchestration.
+- `capture` produces graphics textures and PCM chunks.
+- `graphics` owns D3D11 COM access, texture lifetime, and reusable slot leasing.
+- `convert` uses the shared graphics device for D3D11 Video Processor blits and
+  FFmpeg software conversion.
+- `codec` uses graphics textures but does not perform direct D3D11 COM
+  orchestration.
 - `streamer` owns librtc objects and transport behavior; concrete encoders are injected.
 - `session` combines tracks, signaling, codecs, and input without knowing desktop capture.
 - `desktop` is an adapter over `session`, `capture`, and `input`.
 
 ### Generated Native Boundary
 
-`cxx::convert` and `cxx::streamer` contain generated bindings and are hidden from normal documentation. Rust modules wrap them so unsafe pointer ownership and callback lifetimes remain concentrated near the ABI.
+`cxx` contains generated librtc bindings and is hidden from normal
+documentation. Rust modules wrap it so unsafe pointer ownership and callback
+lifetimes remain concentrated near the ABI.
 
 ## Implementation
 
@@ -77,7 +81,7 @@ The normal desktop application path is:
 3. Optionally create a source-agnostic `MediaSession`.
 4. Or create a `DesktopMediaSession`, which validates a hardware encoder, builds a core session, then attaches capture, audio, and input.
 5. Exchange SDP and ICE through the application's signaling transport.
-6. Produce HAL-backed video frames and S16 audio frames until shutdown.
+6. Produce graphics-backed video frames and S16 audio frames until shutdown.
 
 Engines can bypass `desktop` and retain `MediaSession::media()`, then submit their own `VideoFrame` and `AudioFrame` values.
 
@@ -85,9 +89,9 @@ Engines can bypass `desktop` and retain `MediaSession::media()`, then submit the
 
 | Consumer           | Contract                                                                                             |
 | ------------------ | ---------------------------------------------------------------------------------------------------- |
-| `apps/agent`       | Loads config, owns `Nictus`, adapts Gateway signals, and runs each session on its own runtime thread |
+| `app/agent`        | Parses command-line options, owns `Nictus`, adapts Gateway signals, and runs each session on its own runtime thread |
 | Engine integration | Creates `Nictus`, optionally with a known adapter LUID, and submits native frames                    |
-| Codec backend      | Receives HAL textures and returns encoded packets                                                    |
+| Codec backend      | Receives graphics textures and returns encoded packets                                               |
 | librtc             | Receives tracks, MediaStream frames, data channels, and observer callbacks                           |
 
 ## Invariants and Failure Handling
@@ -107,7 +111,7 @@ cargo clippy -p nictus-core -p nictus-agent -p nictus-broker -p nictus-gateway -
 cargo test -p nictus-core --doc
 ```
 
-Format changed Rust with scoped `cargo fmt`. Rebuild the native librtc bridge when `core/sender/cxx/streamer/rtc.h` changes.
+Format changed Rust with scoped `cargo fmt`. Rebuild the native librtc bridge when `core/sender/cxx/rtc.h` changes.
 
 ## Related Documents
 

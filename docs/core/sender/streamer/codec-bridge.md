@@ -20,7 +20,7 @@ Read this page before changing codec interface layouts, method ordering, factory
 | ----------------------- | ------------------------------------------ |
 | Rust trait definitions  | `core/sender/src/streamer/codec/mod.rs`    |
 | C bridge implementation | `core/sender/src/streamer/codec/bridge.rs` |
-| Codec C declarations    | `core/sender/cxx/streamer/rtc.h`           |
+| Codec C declarations    | `core/sender/cxx/rtc.h`                    |
 | Concrete WebRTC adapter | `core/sender/src/adapter.rs`               |
 
 ## Design

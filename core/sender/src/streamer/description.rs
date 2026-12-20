@@ -77,22 +77,22 @@ pub enum CreateDescriptionError {
     CallbackDropped,
 }
 
-impl From<crate::cxx::streamer::RTCCreateDescriptionError> for CreateDescriptionError {
-    fn from(error: crate::cxx::streamer::RTCCreateDescriptionError) -> Self {
+impl From<crate::cxx::RTCCreateDescriptionError> for CreateDescriptionError {
+    fn from(error: crate::cxx::RTCCreateDescriptionError) -> Self {
         match error {
-            crate::cxx::streamer::RTCCreateDescriptionError::RTCCreateDescriptionErrorNone => {
+            crate::cxx::RTCCreateDescriptionError::RTCCreateDescriptionErrorNone => {
                 unreachable!("RTCCreateDescriptionErrorNone is not a valid CreateDescriptionError")
             }
-            crate::cxx::streamer::RTCCreateDescriptionError::RTCCreateDescriptionErrorPeerConnectionClosed => {
+            crate::cxx::RTCCreateDescriptionError::RTCCreateDescriptionErrorPeerConnectionClosed => {
                 Self::PeerConnectionClosed
             }
-            crate::cxx::streamer::RTCCreateDescriptionError::RTCCreateDescriptionErrorResourceExhausted => {
+            crate::cxx::RTCCreateDescriptionError::RTCCreateDescriptionErrorResourceExhausted => {
                 Self::ResourceExhausted
             }
-            crate::cxx::streamer::RTCCreateDescriptionError::RTCCreateDescriptionErrorWebRtcFailure => {
+            crate::cxx::RTCCreateDescriptionError::RTCCreateDescriptionErrorWebRtcFailure => {
                 Self::WebRtcFailure
             }
-            crate::cxx::streamer::RTCCreateDescriptionError::RTCCreateDescriptionErrorSerializationFailed => {
+            crate::cxx::RTCCreateDescriptionError::RTCCreateDescriptionErrorSerializationFailed => {
                 Self::SerializationFailed
             }
         }
@@ -121,8 +121,8 @@ pub enum CreateDescriptionKind {
 }
 
 unsafe extern "C" fn create_description_callback(
-    error: crate::cxx::streamer::RTCCreateDescriptionError,
-    desc: *mut crate::cxx::streamer::RTCSessionDescription,
+    error: crate::cxx::RTCCreateDescriptionError,
+    desc: *mut crate::cxx::RTCSessionDescription,
     ctx: *mut c_void,
 ) {
     if !ctx.is_null() {
@@ -134,7 +134,7 @@ unsafe extern "C" fn create_description_callback(
 
         let result = if !matches!(
             error,
-            crate::cxx::streamer::RTCCreateDescriptionError::RTCCreateDescriptionErrorNone
+            crate::cxx::RTCCreateDescriptionError::RTCCreateDescriptionErrorNone
         ) {
             Err(error.into())
         } else if desc.is_null() {
@@ -151,16 +151,16 @@ unsafe extern "C" fn create_description_callback(
             match unsafe { CStr::from_ptr(desc.sdp) }.to_str() {
                 Ok(sdp) => Ok(RTCSessionDescription {
                     kind: match desc.type_ {
-                        crate::cxx::streamer::RTCSessionDescriptionType::RTCSessionDescriptionTypeAnswer => {
+                        crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeAnswer => {
                             RTCSessionDescriptionType::Answer
                         }
-                        crate::cxx::streamer::RTCSessionDescriptionType::RTCSessionDescriptionTypeOffer => {
+                        crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeOffer => {
                             RTCSessionDescriptionType::Offer
                         }
-                        crate::cxx::streamer::RTCSessionDescriptionType::RTCSessionDescriptionTypePrAnswer => {
+                        crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypePrAnswer => {
                             RTCSessionDescriptionType::PrAnswer
                         }
-                        crate::cxx::streamer::RTCSessionDescriptionType::RTCSessionDescriptionTypeRollback => {
+                        crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeRollback => {
                             RTCSessionDescriptionType::Rollback
                         }
                     },
@@ -201,7 +201,7 @@ impl RTCPeerConnection {
 
         if kind == CreateDescriptionKind::Offer {
             unsafe {
-                crate::cxx::streamer::rtc_create_offer(
+                crate::cxx::rtc_create_offer(
                     self.as_ptr().cast_mut(),
                     Some(create_description_callback),
                     ctx.cast(),
@@ -209,7 +209,7 @@ impl RTCPeerConnection {
             };
         } else {
             unsafe {
-                crate::cxx::streamer::rtc_create_answer(
+                crate::cxx::rtc_create_answer(
                     self.as_ptr().cast_mut(),
                     Some(create_description_callback),
                     ctx.cast(),
@@ -242,22 +242,22 @@ pub enum SetDescriptionError {
     CallbackDropped,
 }
 
-impl From<crate::cxx::streamer::RTCSetDescriptionError> for SetDescriptionError {
-    fn from(error: crate::cxx::streamer::RTCSetDescriptionError) -> Self {
+impl From<crate::cxx::RTCSetDescriptionError> for SetDescriptionError {
+    fn from(error: crate::cxx::RTCSetDescriptionError) -> Self {
         match error {
-            crate::cxx::streamer::RTCSetDescriptionError::RTCSetDescriptionErrorNone => {
+            crate::cxx::RTCSetDescriptionError::RTCSetDescriptionErrorNone => {
                 unreachable!("RTCSetDescriptionErrorNone is not a valid SetDescriptionError")
             }
-            crate::cxx::streamer::RTCSetDescriptionError::RTCSetDescriptionErrorInvalidArgument => {
+            crate::cxx::RTCSetDescriptionError::RTCSetDescriptionErrorInvalidArgument => {
                 Self::InvalidDescription
             }
-            crate::cxx::streamer::RTCSetDescriptionError::RTCSetDescriptionErrorPeerConnectionClosed => {
+            crate::cxx::RTCSetDescriptionError::RTCSetDescriptionErrorPeerConnectionClosed => {
                 Self::PeerConnectionClosed
             }
-            crate::cxx::streamer::RTCSetDescriptionError::RTCSetDescriptionErrorResourceExhausted => {
+            crate::cxx::RTCSetDescriptionError::RTCSetDescriptionErrorResourceExhausted => {
                 Self::ResourceExhausted
             }
-            crate::cxx::streamer::RTCSetDescriptionError::RTCSetDescriptionErrorWebRtcFailure => {
+            crate::cxx::RTCSetDescriptionError::RTCSetDescriptionErrorWebRtcFailure => {
                 Self::WebRtcFailure
             }
         }
@@ -287,22 +287,22 @@ impl fmt::Display for AddIceCandidateError {
     }
 }
 
-impl From<crate::cxx::streamer::RTCAddIceCandidateError> for AddIceCandidateError {
-    fn from(error: crate::cxx::streamer::RTCAddIceCandidateError) -> Self {
+impl From<crate::cxx::RTCAddIceCandidateError> for AddIceCandidateError {
+    fn from(error: crate::cxx::RTCAddIceCandidateError) -> Self {
         match error {
-            crate::cxx::streamer::RTCAddIceCandidateError::RTCAddIceCandidateErrorNone => {
+            crate::cxx::RTCAddIceCandidateError::RTCAddIceCandidateErrorNone => {
                 unreachable!("RTCAddIceCandidateErrorNone is not a valid AddIceCandidateError")
             }
-            crate::cxx::streamer::RTCAddIceCandidateError::RTCAddIceCandidateErrorInvalidArgument => {
+            crate::cxx::RTCAddIceCandidateError::RTCAddIceCandidateErrorInvalidArgument => {
                 Self::InvalidCandidate
             }
-            crate::cxx::streamer::RTCAddIceCandidateError::RTCAddIceCandidateErrorPeerConnectionClosed => {
+            crate::cxx::RTCAddIceCandidateError::RTCAddIceCandidateErrorPeerConnectionClosed => {
                 Self::PeerConnectionClosed
             }
-            crate::cxx::streamer::RTCAddIceCandidateError::RTCAddIceCandidateErrorInvalidCandidate => {
+            crate::cxx::RTCAddIceCandidateError::RTCAddIceCandidateErrorInvalidCandidate => {
                 Self::InvalidCandidate
             }
-            crate::cxx::streamer::RTCAddIceCandidateError::RTCAddIceCandidateErrorRejected => Self::Rejected,
+            crate::cxx::RTCAddIceCandidateError::RTCAddIceCandidateErrorRejected => Self::Rejected,
         }
     }
 }
@@ -329,7 +329,7 @@ pub enum SetDescriptionKind {
 }
 
 unsafe extern "C" fn set_description_callback(
-    error: crate::cxx::streamer::RTCSetDescriptionError,
+    error: crate::cxx::RTCSetDescriptionError,
     ctx: *mut c_void,
 ) {
     if !ctx.is_null() {
@@ -338,7 +338,7 @@ unsafe extern "C" fn set_description_callback(
 
         let result = if !matches!(
             error,
-            crate::cxx::streamer::RTCSetDescriptionError::RTCSetDescriptionErrorNone
+            crate::cxx::RTCSetDescriptionError::RTCSetDescriptionErrorNone
         ) {
             Err(error.into())
         } else {
@@ -379,19 +379,19 @@ impl RTCPeerConnection {
         desc: RTCSessionDescription,
     ) -> Result<(), SetDescriptionError> {
         let sdp = CString::new(desc.sdp).map_err(SetDescriptionError::NulError)?;
-        let desc = crate::cxx::streamer::RTCSessionDescription {
+        let desc = crate::cxx::RTCSessionDescription {
             type_: match desc.kind {
                 RTCSessionDescriptionType::Offer => {
-                    crate::cxx::streamer::RTCSessionDescriptionType::RTCSessionDescriptionTypeOffer
+                    crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeOffer
                 }
                 RTCSessionDescriptionType::PrAnswer => {
-                    crate::cxx::streamer::RTCSessionDescriptionType::RTCSessionDescriptionTypePrAnswer
+                    crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypePrAnswer
                 }
                 RTCSessionDescriptionType::Answer => {
-                    crate::cxx::streamer::RTCSessionDescriptionType::RTCSessionDescriptionTypeAnswer
+                    crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeAnswer
                 }
                 RTCSessionDescriptionType::Rollback => {
-                    crate::cxx::streamer::RTCSessionDescriptionType::RTCSessionDescriptionTypeRollback
+                    crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeRollback
                 }
             },
             sdp: sdp.as_ptr().cast(),
@@ -402,7 +402,7 @@ impl RTCPeerConnection {
 
         if kind == SetDescriptionKind::Local {
             unsafe {
-                crate::cxx::streamer::rtc_set_local_description(
+                crate::cxx::rtc_set_local_description(
                     self.as_ptr().cast_mut(),
                     std::ptr::from_ref(&desc).cast_mut(),
                     Some(set_description_callback),
@@ -411,7 +411,7 @@ impl RTCPeerConnection {
             };
         } else {
             unsafe {
-                crate::cxx::streamer::rtc_set_remote_description(
+                crate::cxx::rtc_set_remote_description(
                     self.as_ptr().cast_mut(),
                     std::ptr::from_ref(&desc).cast_mut(),
                     Some(set_description_callback),
@@ -430,7 +430,7 @@ impl RTCPeerConnection {
 }
 
 unsafe extern "C" fn add_ice_candidate_callback(
-    error: crate::cxx::streamer::RTCAddIceCandidateError,
+    error: crate::cxx::RTCAddIceCandidateError,
     ctx: *mut c_void,
 ) {
     if !ctx.is_null() {
@@ -440,7 +440,7 @@ unsafe extern "C" fn add_ice_candidate_callback(
 
         let result = if !matches!(
             error,
-            crate::cxx::streamer::RTCAddIceCandidateError::RTCAddIceCandidateErrorNone
+            crate::cxx::RTCAddIceCandidateError::RTCAddIceCandidateErrorNone
         ) {
             Err(error.into())
         } else {
@@ -479,7 +479,7 @@ impl RTCPeerConnection {
     ) -> Result<(), AddIceCandidateError> {
         let sdp = CString::new(candidate.candidate).map_err(AddIceCandidateError::NulError)?;
         let sdp_mid = CString::new(candidate.sdp_mid).map_err(AddIceCandidateError::NulError)?;
-        let candidate = crate::cxx::streamer::RTCIceCandidate {
+        let candidate = crate::cxx::RTCIceCandidate {
             candidate: sdp.as_ptr().cast(),
             sdp_mid: sdp_mid.as_ptr().cast(),
             sdp_mline_index: candidate.sdp_mline_index as i32,
@@ -489,7 +489,7 @@ impl RTCPeerConnection {
         let ctx = Box::into_raw(Box::new(sender));
 
         unsafe {
-            crate::cxx::streamer::rtc_add_ice_candidate(
+            crate::cxx::rtc_add_ice_candidate(
                 self.as_ptr().cast_mut(),
                 std::ptr::from_ref(&candidate).cast_mut(),
                 Some(add_ice_candidate_callback),

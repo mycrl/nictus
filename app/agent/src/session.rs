@@ -9,7 +9,7 @@ use nictus_core::{
     capture::audio::{AudioCaptureOptions, list_audio_devices},
     codec::{VideoCodec as VideoCodecImplementation, VideoCodecId, VideoCodecType},
     desktop::{DesktopMediaSession, DesktopMediaSessionConfig},
-    hal::Graphics,
+    graphics::Graphics,
     session::{
         self, IceCandidate, IceServer, SessionDescription, SessionDescriptionType, SessionInfo,
         VideoSettings,

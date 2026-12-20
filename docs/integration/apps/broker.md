@@ -20,12 +20,12 @@ Read this page before changing Broker startup arguments, HTTP/WebSocket routes, 
 
 | Item                         | Path                           |
 | ---------------------------- | ------------------------------ |
-| Process and HTTP server      | `apps/broker/src/main.rs`      |
-| Agent/session registry       | `apps/broker/src/service.rs`   |
-| WebSocket connection manager | `apps/broker/src/transport.rs` |
-| Axum-to-Gateway transport    | `apps/broker/src/socket.rs`    |
+| Process and HTTP server      | `app/broker/src/main.rs`       |
+| Agent/session registry       | `app/broker/src/service.rs`    |
+| WebSocket connection manager | `app/broker/src/transport.rs`  |
+| Axum-to-Gateway transport    | `app/broker/src/socket.rs`     |
 | Gateway services             | `gateway/src/broker.rs`        |
-| Container image              | `apps/broker/Dockerfile`       |
+| Container image              | `app/broker/Dockerfile`        |
 
 ## Design
 
@@ -62,14 +62,14 @@ Build the Broker image from the repository root because it uses the Gateway
 workspace:
 
 ```bash
-docker build -f apps/broker/Dockerfile -t nictus-broker .
+docker build -f app/broker/Dockerfile -t nictus-broker .
 ```
 
 Mount the compiled Console directory and run without TLS:
 
 ```bash
 docker run --rm --publish 8080:8080 \
-  --volume "$PWD/apps/console/dist:/app/console:ro" \
+  --volume "$PWD/app/console/dist:/app/console:ro" \
   nictus-broker
 ```
 
@@ -77,7 +77,7 @@ Mount certificates read-only and append the normal TLS arguments:
 
 ```bash
 docker run --rm --publish 8443:8443 \
-  --volume "$PWD/apps/console/dist:/app/console:ro" \
+  --volume "$PWD/app/console/dist:/app/console:ro" \
   --volume "$PWD/certs:/certs:ro" \
   nictus-broker \
   --bind 0.0.0.0:8443 \

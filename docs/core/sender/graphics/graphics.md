@@ -1,6 +1,6 @@
-# HAL Graphics
+# Graphics
 
-> `Graphics` owns the one D3D11 device and immediate context shared by capture, libplacebo conversion, and FFmpeg hardware encoding.
+> `Graphics` owns the one D3D11 device and immediate context shared by capture, D3D11 Video Processor conversion, and FFmpeg hardware encoding.
 
 ## Read This When
 
@@ -11,17 +11,17 @@ Read this page before changing adapter enumeration, D3D11 flags, multithread beh
 - Enumerate DXGI adapters and software/hardware metadata.
 - Create a D3D11 device on the system default or a requested adapter.
 - Enable BGRA, video, and multithread-protected support.
-- Expose the device and immediate context to HAL-owned collaborators.
+- Expose the device and immediate context to graphics-owned collaborators.
 - Transfer separately retained COM references to FFmpeg when required.
 
 ## Source Map
 
 | Item                     | Path                                   |
 | ------------------------ | -------------------------------------- |
-| Graphics and adapters    | `core/sender/src/hal/mod.rs`           |
-| Texture slots            | `core/sender/src/hal/texture_slots.rs` |
+| Graphics and adapters    | `core/sender/src/graphics/mod.rs`           |
+| Texture slots            | `core/sender/src/graphics/texture_slots.rs` |
 | Adapter selection policy | `core/sender/src/lib.rs`               |
-| Hardware converter       | `core/sender/src/convert/video.rs`     |
+| D3D11 video converter    | `core/sender/src/convert/video.rs`     |
 
 ## Design
 
@@ -35,7 +35,10 @@ The SDK does not support copying raw textures between devices. Capture, conversi
 
 Capture and encoder work can reach the shared immediate context from different threads. `Graphics::create` obtains `ID3D11Multithread` and calls `SetMultithreadProtected(true)`.
 
-This protects command submission. The libplacebo converter is additionally serialized by its own mutex because the converter object is intentionally not `Sync`.
+This protects command submission. `HardwareConverter` casts this device and
+context to the D3D11 Video interfaces. Because the converter is intentionally
+not `Sync`, the owning `TextureSlots` pool serializes access through its
+converter mutex.
 
 ### Adapter Metadata
 
@@ -89,7 +92,7 @@ Callers must not treat these pointers as borrowed handles.
 | ------------------ | ----------------------------------------------------- |
 | WGC                | Creates capture API on the shared device/context      |
 | `TextureSlots`     | Creates NV12 targets on the same device               |
-| libplacebo         | Retains its own device reference for conversion       |
+| `HardwareConverter` | Uses the shared device for D3D11 Video Processor blits |
 | FFmpeg NVENC/QSV   | Receives retained device/context handles as required  |
 | Engine integration | Uses `new_for_adapter` to align with engine resources |
 
@@ -97,7 +100,7 @@ Callers must not treat these pointers as borrowed handles.
 
 - Raw textures are never shared or copied between D3D11 devices.
 - The shared immediate context is multithread-protected.
-- Hardware conversion remains serialized through its converter mutex.
+- Hardware conversion is serialized by the owning pool's converter mutex.
 - Missing device or immediate context is an error, not an optional state.
 - Retained native handles transfer ownership and must be released exactly once by the receiving native owner.
 - The Graphics value stays alive through `Arc` references held by textures and sessions.

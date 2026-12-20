@@ -93,7 +93,7 @@ If the track has initial video sender parameters, `add_video_track` applies them
 | Collaborator   | Interaction                                                     |
 | -------------- | --------------------------------------------------------------- |
 | `codec`        | Supplies source and encoded frame types                         |
-| HAL texture    | Provides the opaque owner transferred through native frames     |
+| Graphics texture | Provides the opaque owner transferred through native frames   |
 | WebRTC adapter | Decodes native frames into Rust codec frames                    |
 | `session`      | Installs `input` channel sink and retains cursor-state channels |
 | FFmpeg encoder | Retains a texture lease until the encoded frame completes       |
@@ -123,4 +123,4 @@ Texture ownership changes require hardware video validation by the user and nati
 
 - [ABI, peer, and signaling](abi-peer.md)
 - [Codec C bridge](codec-bridge.md)
-- [Textures and slots](../hal/textures.md)
+- [Textures and slots](../graphics/textures.md)

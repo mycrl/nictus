@@ -1,9 +1,9 @@
 //! Shared media frames and low-latency video encoding/decoding for D3D11
 //! textures and system memory.
 //!
-//! Hardware encoding accepts NV12 [`Texture`] surfaces from [`crate::hal`].
+//! Hardware encoding accepts NV12 [`Texture`] surfaces from [`crate::graphics`].
 //! Software encoding accepts a shared YUV420P byte buffer with explicit row
-//! strides or downloads a D3D11 texture into I420 through [`crate::hal`]. This
+//! strides or downloads a D3D11 texture into I420 through [`crate::graphics`]. This
 //! module never performs direct D3D11 COM operations.
 //!
 //! Runtime probing opens a short-lived encoder context for each candidate.
@@ -31,7 +31,7 @@
 //!         VideoFrameType,
 //!         encoder::{VideoEncoder, VideoEncoderOptions},
 //!     },
-//!     hal::{Graphics, Texture},
+//!     graphics::{Graphics, Texture},
 //! };
 //!
 //! fn encode_one(
@@ -96,7 +96,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     codec::encoder::{VideoEncoder, VideoEncoderError, VideoEncoderOptions},
-    hal::Texture,
+    graphics::Texture,
 };
 
 /// A video codec identity exposed by this module.
@@ -155,7 +155,7 @@ pub enum VideoFrameType {
 /// pointer alive.
 ///
 /// For a hardware frame, the texture must belong to the same
-/// [`crate::hal::Graphics`] device supplied to [`VideoEncoder::new`]. The
+/// [`crate::graphics::Graphics`] device supplied to [`VideoEncoder::new`]. The
 /// encoder validates that relationship before handing the texture to FFmpeg.
 #[derive(Clone)]
 pub enum VideoFramePayload {
@@ -196,7 +196,7 @@ pub enum VideoFramePayload {
 ///
 /// use nictus_core::{
 ///     codec::{VideoFrame, VideoFrameType},
-///     hal::Texture,
+///     graphics::Texture,
 /// };
 ///
 /// fn frame(texture: Arc<Texture>) -> VideoFrame {
@@ -230,7 +230,7 @@ impl VideoFrame {
     ///
     /// ```no_run
     /// # use std::sync::Arc;
-    /// # use nictus_core::hal::Texture;
+    /// # use nictus_core::graphics::Texture;
     /// # use nictus_core::codec::{VideoFrame, VideoFrameType};
     /// # fn frame(texture: Arc<Texture>) -> VideoFrame {
     /// VideoFrame::d3d11(
@@ -406,7 +406,7 @@ impl VideoCodec {
 ///
 /// use nictus_core::{
 ///     codec::{RuntimeCodecProbe, VideoCodecId, VideoCodecType},
-///     hal::Graphics,
+///     graphics::Graphics,
 /// };
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -419,11 +419,11 @@ impl VideoCodec {
 /// # }
 /// ```
 pub struct RuntimeCodecProbe {
-    graphics: Arc<crate::hal::Graphics>,
+    graphics: Arc<crate::graphics::Graphics>,
 }
 
 struct ProbeCacheEntry {
-    graphics: Weak<crate::hal::Graphics>,
+    graphics: Weak<crate::graphics::Graphics>,
     codecs: Vec<VideoCodec>,
 }
 
@@ -433,7 +433,7 @@ static PROBE_CACHE: OnceLock<ProbeCache> = OnceLock::new();
 
 impl RuntimeCodecProbe {
     /// Creates a probe bound to one shared graphics device.
-    pub fn new(graphics: Arc<crate::hal::Graphics>) -> Self {
+    pub fn new(graphics: Arc<crate::graphics::Graphics>) -> Self {
         Self { graphics }
     }
 

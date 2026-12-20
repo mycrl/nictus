@@ -14,10 +14,10 @@ This is a cross-module sequence map. It does not replace module pages for detail
 
 | Stage                          | Path                                                |
 | ------------------------------ | --------------------------------------------------- |
-| Agent startup and registration | `apps/agent/src/main.rs`, `apps/agent/src/agent.rs` |
-| Broker session validation      | `apps/broker/src/service.rs`                        |
-| Gateway session bridge         | `gateway/src/broker.rs`, `gateway/src/agent.rs`     |
-| Agent session adaptation       | `apps/agent/src/session.rs`                         |
+| Agent startup and registration | `app/agent/src/main.rs`, `app/agent/src/broker.rs` |
+| Broker session validation      | `app/broker/src/service.rs`                        |
+| Gateway session bridge         | `gateway/src/broker.rs`, `gateway/src/agent.rs`    |
+| Agent session adaptation       | `app/agent/src/session.rs`                         |
 | Native desktop session         | `core/sender/src/desktop.rs`                        |
 | Browser session facade         | `core/receiver/src/media/session.ts`                |
 | Browser signaling              | `core/receiver/src/session/signaling.ts`            |
@@ -43,7 +43,7 @@ The native `MediaSession::start()` API still supports a native offerer, but the 
 
 ### 1. Initialization
 
-The Agent loads `agent.toml`, calls `nictus_core::initialize()`, and creates `Nictus` with the configured adapter policy. `Nictus` probes encoders on DXGI adapters and fixes one shared D3D11 device for the instance.
+The Agent reads its command-line options, calls `nictus_core::initialize()`, and creates `Nictus` with the selected adapter policy. `Nictus` probes encoders on DXGI adapters and fixes one shared D3D11 device for the instance.
 
 ### 2. Registration and Capabilities
 
@@ -72,17 +72,18 @@ The Agent `SessionSignaling` adapter converts core signals to Gateway signals an
 WGC BGRA frame
   -> VideoFrameLimiter
   -> TextureSlots::reserve
-  -> libplacebo scale + BGRA/RGBA -> NV12
+  -> D3D11 Video Processor scale + BGRA/RGBA -> NV12
   -> VideoCapturedFrame
   -> MediaSessionMedia::submit_video
   -> librtc VideoAdapter
   -> injected FFmpeg encoder factory
   -> RTP / SRTP
   -> browser decoder
-  -> MediaStreamTrackProcessor (WebGPU) or <video> (fallback)
+  -> MediaStreamTrackProcessor
+  -> WebGPU canvas
 ```
 
-The original WGC frame is valid only during `on_frame_arrived`, so the capture layer converts it into a HAL texture lease before invoking the sink. If every slot is occupied, the newest frame is dropped; the path never waits or queues a stale frame.
+The original WGC frame is valid only during `on_frame_arrived`, so the capture layer converts it into a graphics texture lease before invoking the sink. If every slot is occupied, the newest frame is dropped; the path never waits or queues a stale frame.
 
 ### 6. Audio
 
@@ -135,8 +136,8 @@ stop input
 - A full input queue drops new input and never blocks media.
 - Native video timestamps become absolute Unix microseconds; RTP timestamps use the 90 kHz clock.
 - The first frame after encoder initialization is forced to a keyframe.
-- The native video fallback rejects `FrameTextureProcessor`.
-- Failed WebGPU initialization is a capability failure only through `WebGpuUnavailableError`; other application contract errors fail session creation.
+- Browser presentation requires WebGPU and an application-provided canvas.
+- Failed WebGPU initialization or an invalid canvas contract fails session creation.
 
 ## Change Checklist
 
@@ -153,4 +154,4 @@ stop input
 - [Lifecycle and threading](lifecycle.md)
 - [Desktop media session](../core/sender/sdk/desktop-session.md)
 - [WebRTC encoder adapter](../core/sender/codec/webrtc-adapter.md)
-- [Browser render backends](../core/receiver/render/backend.md)
+- [Canvas output controller](../core/receiver/render/controller.md)

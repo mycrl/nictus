@@ -3,7 +3,7 @@ use std::{
     ptr,
 };
 
-use crate::cxx::streamer::LoggingSeverity;
+use crate::cxx::LoggingSeverity;
 
 unsafe extern "C" fn logging_callback(
     message: *const c_char,
@@ -58,7 +58,7 @@ unsafe extern "C" fn logging_callback(
 /// Sets the log handler for the WebRTC library.
 pub fn set_log_handler() {
     unsafe {
-        crate::cxx::streamer::rtc_set_log_handler(
+        crate::cxx::rtc_set_log_handler(
             Some(logging_callback),
             LoggingSeverity::LoggingSeverityVerbose,
             ptr::null_mut(),
@@ -69,6 +69,6 @@ pub fn set_log_handler() {
 /// Removes the log handler for the WebRTC library.
 pub fn remove_log_handler() {
     unsafe {
-        crate::cxx::streamer::rtc_remove_log_handler();
+        crate::cxx::rtc_remove_log_handler();
     }
 }

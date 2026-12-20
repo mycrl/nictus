@@ -6,8 +6,7 @@ use std::{path::PathBuf, str::FromStr, sync::Arc};
 
 use anyhow::{Result, bail};
 use clap::{ArgAction, Parser, builder::PossibleValuesParser};
-use nictus_agent::config::VideoCodec;
-use nictus_core::{AdapterSelection, Nictus, streamer::VideoResolution};
+use nictus_core::{AdapterSelection, Nictus, codec::VideoCodecId, streamer::VideoResolution};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
 use url::Url;
@@ -30,6 +29,34 @@ pub static NvOptimusEnablement: u32 = 1;
 #[used]
 pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 
+#[derive(Debug, Clone)]
+pub struct VideoCodec {
+    pub id: VideoCodecId,
+    pub encoder: Option<String>,
+}
+
+impl FromStr for VideoCodec {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let (id, encoder) = match value.split_once('=') {
+            Some((id, encoder)) => (id, Some(encoder)),
+            None => (value, None),
+        };
+
+        let id = id
+            .parse::<VideoCodecId>()
+            .map_err(|error| format!("Invalid video codec: {error}"))?;
+        let encoder = encoder.map(str::to_owned);
+
+        if encoder.as_deref() == Some("") {
+            return Err("Encoder name cannot be empty".to_owned());
+        }
+
+        Ok(Self { id, encoder })
+    }
+}
+
 #[derive(Debug, Parser, Clone)]
 #[command(
     name = "agent-worker",
@@ -37,8 +64,6 @@ pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
     about = "Nictus headless streaming agent"
 )]
 pub struct Args {
-    #[arg(long)]
-    pub id: String,
     /// Name shown to consoles.
     #[arg(long)]
     pub name: String,
@@ -139,13 +164,13 @@ async fn main() -> Result<()> {
             tracing_subscriber::registry()
                 .with(tracing_layer_win_eventlog::EventLogLayer::new(&format!(
                     "NictusAgent-{}",
-                    args.id
+                    args.name
                 ))?)
                 .init();
         }
     }
 
-    tracing::info!(%args.id, %args.name, "Nictus agent starting");
+    tracing::info!(%args.name, "Nictus agent starting");
 
     if !nictus_core::initialize() {
         bail!("failed to initialize the Nictus SDK");

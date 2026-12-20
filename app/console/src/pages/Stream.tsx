@@ -3,12 +3,11 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 
 import {
+    type CanvasOutputProvider,
     type MediaSession,
     type MediaSessionState,
-    type RenderBackend,
     type StreamStats,
     type VideoCodec,
-    type VideoOutputKind,
     type VideoSettings,
 } from "@nictus/core";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
@@ -18,7 +17,6 @@ import { gatewayClient } from "../services/gateway";
 
 interface StreamRequest {
     agent: string;
-    renderBackend: RenderBackend;
     settings: VideoSettings;
 }
 
@@ -60,29 +58,17 @@ export default function StreamPage() {
         let handleError: ((event: Event) => void) | undefined;
         let handleClose: (() => void) | undefined;
 
-        const provideOutput = (kind: VideoOutputKind) => {
+        const provideOutput: CanvasOutputProvider = () => {
             if (!active) {
                 throw new Error("stream session creation was cancelled");
             }
 
-            if (kind === "webgpu") {
-                const canvas = document.createElement("canvas");
-                canvas.className = "block h-full w-full bg-black";
-                canvas.id = "stream-output";
-                output.replaceChildren(canvas);
+            const canvas = document.createElement("canvas");
+            canvas.className = "block h-full w-full bg-black";
+            canvas.id = "stream-output";
+            output.replaceChildren(canvas);
 
-                return canvas;
-            }
-
-            const video = document.createElement("video");
-            video.className = "h-full w-full bg-black object-contain";
-            video.id = "stream-output";
-            video.autoplay = true;
-            video.playsInline = true;
-            video.muted = true;
-            output.replaceChildren(video);
-
-            return video;
+            return canvas;
         };
 
         void gatewayClient
@@ -94,7 +80,6 @@ export default function StreamPage() {
                 provideOutput,
                 {
                     inputElement: output,
-                    renderBackend: request.renderBackend,
                 },
             )
             .then((opened) => {
@@ -379,12 +364,10 @@ function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined 
     const height = parsePositiveInteger(params.get("height"));
     const fps = parsePositiveInteger(params.get("fps"));
     const bitrateKbps = parsePositiveInteger(params.get("bitrate"));
-    const renderBackend = parseRenderBackend(params.get("renderer"));
 
     if (
         !agent ||
         !codec ||
-        !renderBackend ||
         width === undefined ||
         height === undefined ||
         fps === undefined ||
@@ -395,7 +378,6 @@ function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined 
 
     return {
         agent,
-        renderBackend,
         settings: {
             codec,
             resolution: {
@@ -406,14 +388,6 @@ function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined 
             bitrateKbps,
         },
     };
-}
-
-function parseRenderBackend(value: string | null): RenderBackend | undefined {
-    if (value === null) {
-        return "auto";
-    }
-
-    return value === "auto" || value === "webgpu" || value === "video" ? value : undefined;
 }
 
 function parseCodec(value: string | null): VideoCodec | undefined {

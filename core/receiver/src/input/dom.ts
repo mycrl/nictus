@@ -48,30 +48,6 @@ export function clampI32(value: number): number {
 }
 
 /**
- * Returns the visible video content rectangle, excluding letterbox padding.
- */
-export function contentArea(element: HTMLElement): DOMRect {
-    const bounds = element.getBoundingClientRect();
-    if (
-        !(element instanceof HTMLVideoElement) ||
-        element.videoWidth <= 0 ||
-        element.videoHeight <= 0
-    ) {
-        return bounds;
-    }
-
-    const scale = Math.min(bounds.width / element.videoWidth, bounds.height / element.videoHeight);
-    const width = element.videoWidth * scale;
-    const height = element.videoHeight * scale;
-    return new DOMRect(
-        bounds.left + (bounds.width - width) / 2,
-        bounds.top + (bounds.height - height) / 2,
-        width,
-        height,
-    );
-}
-
-/**
  * Returns whether a browser target should retain native keyboard behavior.
  */
 export function isEditableTarget(target: EventTarget | null): boolean {

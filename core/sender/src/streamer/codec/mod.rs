@@ -10,7 +10,7 @@ use std::{ffi::c_char, ptr, slice, sync::Arc};
 
 use crate::{
     codec::{VideoCodecId, VideoFrame, VideoFrameType},
-    cxx::streamer::{
+    cxx::{
         ICodecEncodedImage, ICodecEncoderInfo, ICodecImplementationNameCapacity,
         ICodecRateControlParameters, ICodecSdpVideoFormat, ICodecStatus,
         ICodecStatusInvalidArgument, ICodecStatusOk, ICodecVideoCodecAV1, ICodecVideoCodecH264,

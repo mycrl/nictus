@@ -3,9 +3,6 @@ export const FFMPEG_URL =
     `https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/` +
     `latest/${FFMPEG_ARCHIVE}`;
 
-export const LIBPLACEBO_VERSION = "v7.387.0";
-export const VCPKG_TRIPLET = "x64-windows-static";
-
 export const WEBRTC_BRANCH = "branch-heads/8037";
 export const WEBRTC_ARGS = {
     is_debug: false,

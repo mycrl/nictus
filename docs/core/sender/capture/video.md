@@ -1,6 +1,6 @@
 # Video Capture
 
-> Video capture uses Windows Graphics Capture on a dedicated WinRT thread, rate-limits frames before conversion, and renders each accepted frame into a reusable NV12 HAL texture slot.
+> Video capture uses Windows Graphics Capture on a dedicated WinRT thread, rate-limits frames before conversion, and renders each accepted frame into a reusable NV12 graphics texture slot.
 
 ## Read This When
 
@@ -12,7 +12,7 @@ Read this page before changing monitor discovery, WGC thread setup, frame pacing
 - Create and control one WGC monitor capture session.
 - Run the WGC message loop and WinRT apartment on a dedicated thread.
 - Drop excess source or in-flight frames without building latency.
-- Convert the current WGC texture directly into a HAL slot.
+- Convert the current WGC texture directly into a graphics slot.
 - Invoke a non-blocking `VideoFrameSink`.
 
 ## Source Map
@@ -20,7 +20,7 @@ Read this page before changing monitor discovery, WGC thread setup, frame pacing
 | Item                             | Path                                   |
 | -------------------------------- | -------------------------------------- |
 | Public monitor and capture types | `core/sender/src/capture/video.rs`     |
-| Texture-slot conversion          | `core/sender/src/hal/texture_slots.rs` |
+| Texture-slot conversion          | `core/sender/src/graphics/texture_slots.rs` |
 | Hardware converter               | `core/sender/src/convert/video.rs`     |
 | Desktop frame sink               | `core/sender/src/desktop.rs`           |
 
@@ -88,7 +88,7 @@ WGC frame
   -> read WGC timestamp
   -> TextureSlots::prepare(raw texture)
   -> reserve one slot or drop
-  -> libplacebo convert to NV12
+  -> D3D11 Video Processor convert to NV12
   -> VideoCapturedFrame
   -> sink.on_frame
 ```
@@ -107,7 +107,7 @@ The sink call is wrapped in `catch_unwind`. A panic is reported as `VideoCapture
 | ----------------------------- | ----------------------------------------------------- |
 | `capture::initialize_runtime` | Keeps process WinRT available                         |
 | `TextureSlots`                | Reserves and owns the output texture slot             |
-| `HardwareConverter`           | Performs GPU scaling and BGRA/RGBA-to-NV12 conversion |
+| `HardwareConverter`           | D3D11 Video Processor scaling and BGRA/RGBA-to-NV12 conversion |
 | `desktop::DesktopVideoSink`   | Assigns Unix/RTP timestamps and submits the frame     |
 | librtc / FFmpeg               | Retains texture ownership through encoding            |
 
@@ -132,6 +132,6 @@ WGC behavior, multi-monitor selection, cursor visibility, and frame pacing requi
 
 ## Related Documents
 
-- [Texture slots and ownership](../hal/textures.md)
+- [Texture slots and ownership](../graphics/textures.md)
 - [Video conversion](../convert/video.md)
 - [Desktop media session](../sdk/desktop-session.md)

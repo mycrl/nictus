@@ -1,6 +1,6 @@
 # Console
 
-> The Console is a browser application that discovers Agents through Gateway, opens SDK-managed sessions, supplies application-owned output elements, and presents real media and statistics.
+> The Console is a browser application that discovers Agents through Gateway, opens SDK-managed sessions, supplies application-owned canvases, and presents real media and statistics.
 
 ## Read This When
 
@@ -12,7 +12,7 @@ Read this page before changing Console routes, stream URL parameters, Gateway re
 - Respect Agent codec, resolution, and frame-rate capabilities.
 - Navigate to a stream session with explicit settings.
 - Create Gateway and `@nictus/core` runtime objects.
-- Supply the canvas or video element requested by the SDK.
+- Supply the canvas required by the SDK.
 - Attach input, audio, fullscreen, and statistics controls.
 - Close sessions and transport resources when leaving the page.
 
@@ -20,12 +20,12 @@ Read this page before changing Console routes, stream URL parameters, Gateway re
 
 | Item                          | Path                                             |
 | ----------------------------- | ------------------------------------------------ |
-| Application routes            | `apps/console/src/App.tsx`                       |
-| Gateway runtime and reconnect | `apps/console/src/services/gateway.ts`           |
-| Agent discovery page          | `apps/console/src/pages/Agents.tsx`              |
-| Stream page                   | `apps/console/src/pages/Stream.tsx`              |
-| Stream controls               | `apps/console/src/components/StreamControls.tsx` |
-| Statistics overlay            | `apps/console/src/components/StreamStats.tsx`    |
+| Application routes            | `app/console/src/App.tsx`                       |
+| Gateway runtime and reconnect | `app/console/src/services/gateway.ts`           |
+| Agent discovery page          | `app/console/src/pages/Agents.tsx`              |
+| Stream page                   | `app/console/src/pages/Stream.tsx`              |
+| Stream controls               | `app/console/src/components/StreamControls.tsx` |
+| Statistics overlay            | `app/console/src/components/StreamStats.tsx`    |
 
 ## Design
 
@@ -56,7 +56,6 @@ No separate Console signaling endpoint is required.
 | ---------- | -------------------------------- |
 | `agent`    | Selected Agent ID                |
 | `codec`    | `h264`, `hevc`, or `av1`         |
-| `renderer` | `auto`, `webgpu`, or `video`     |
 | `width`    | Positive output width            |
 | `height`   | Positive output height           |
 | `fps`      | Positive frame rate              |
@@ -65,7 +64,7 @@ No separate Console signaling endpoint is required.
 Example:
 
 ```text
-/stream?agent=<id>&codec=h264&renderer=auto&width=1920&height=1080&fps=60&bitrate=12000
+/stream?agent=<id>&codec=h264&width=1920&height=1080&fps=60&bitrate=12000
 ```
 
 The Agent page generates this URL only from capabilities advertised by the
@@ -80,7 +79,6 @@ new MediaSessionConfig({
     audioEnabled: true,
     output,
     inputElement: outputContainer,
-    renderBackend: request.renderBackend,
 });
 ```
 
@@ -123,15 +121,11 @@ The Stream page:
 6. Subscribes to real `StreamStats`.
 7. Closes the session and removes generated elements on unmount.
 
-### Renderer Selection
+### Canvas Output
 
-The `renderer` query value becomes `renderBackend`:
-
-- `auto`: WebGPU when available, native video otherwise.
-- `webgpu`: require a canvas and WebGPU.
-- `video`: use the native video path.
-
-The output provider creates only the element requested by the SDK.
+The output provider creates and mounts one canvas element. `@nictus/core`
+requires WebGPU, configures that canvas, and presents decoded frames through the
+WebGPU pipeline. WebGPU initialization failure is reported as a session error.
 
 ### Browser Input
 
@@ -172,5 +166,5 @@ require validation by the user.
 
 - [Broker](broker.md)
 - [Browser MediaSession](../../core/receiver/sdk/session.md)
-- [Browser render backends](../../core/receiver/render/backend.md)
+- [Browser canvas output](../../core/receiver/render/controller.md)
 - [Browser input](../../core/receiver/input/input.md)

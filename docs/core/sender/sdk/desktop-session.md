@@ -22,7 +22,7 @@ Read this page before changing desktop capture startup, frame timestamps, input 
 | ------------------------------ | ---------------------------- |
 | Desktop adapter                | `core/sender/src/desktop.rs` |
 | WGC and audio capture          | `core/sender/src/capture/`   |
-| Texture slots and HAL textures | `core/sender/src/hal/`       |
+| Texture slots and graphics textures | `core/sender/src/graphics/` |
 | Input worker and HID service   | `core/sender/src/input/`     |
 | Core session                   | `core/sender/src/session.rs` |
 
@@ -68,7 +68,7 @@ The capture worker creates a reusable NV12 `TextureSlots` pool at the requested 
 `DesktopVideoSink::on_frame`:
 
 1. Drops the frame immediately if the media session is inactive.
-2. Clones the HAL texture lease.
+2. Clones the graphics texture lease.
 3. Computes an absolute Unix timestamp and monotonic RTP timestamp.
 4. Creates a D3D11-backed `VideoFrame` with `VideoFrameType::Delta`.
 5. Submits it to `MediaSessionMedia`.
@@ -86,9 +86,9 @@ The capture worker creates a reusable NV12 `TextureSlots` pool at the requested 
 
 | Collaborator            | Interaction                                 |
 | ----------------------- | ------------------------------------------- |
-| `capture::video`        | Produces NV12 HAL texture leases            |
+| `capture::video`        | Produces NV12 graphics texture leases       |
 | `capture::audio`        | Produces fixed S16 PCM chunks               |
-| `hal::texture_slots`    | Enforces bounded in-flight frame ownership  |
+| `graphics::texture_slots` | Enforces bounded in-flight frame ownership |
 | `input::InputWorker`    | Decodes and injects remote input            |
 | `session::MediaSession` | Owns tracks, signaling, and peer connection |
 

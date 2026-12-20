@@ -1,9 +1,6 @@
 export { MediaOutputController } from "./controller";
 export type {
+    CanvasOutputProvider,
     MediaSessionOutput,
-    RenderBackend,
-    VideoOutputElement,
-    VideoOutputKind,
-    VideoOutputProvider,
     FrameTextureProcessor,
 } from "./provider";

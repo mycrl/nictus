@@ -8,7 +8,7 @@
 use std::ffi::{CStr, c_void};
 
 use crate::{
-    cxx::streamer::{IceConnectionState, IceGatheringState, PeerConnectionState, SignalingState},
+    cxx::{IceConnectionState, IceGatheringState, PeerConnectionState, SignalingState},
     streamer::{
         channel::RTCDataChannel,
         description::RTCIceCandidate,
@@ -134,13 +134,13 @@ pub trait RTCPeerConnectionObserver: Send + Sync {
     /// [`RTCDataChannel::register_sink`] to receive its messages, and
     /// [`RTCDataChannel::send`] once
     /// [`RTCDataChannel::get_state`] reports
-    /// [`DataState::DataStateOpen`](crate::cxx::streamer::DataState::DataStateOpen).
+    /// [`DataState::DataStateOpen`](crate::cxx::DataState::DataStateOpen).
     fn on_data_channel(&self, channel: RTCDataChannel) {}
 }
 
 unsafe extern "C" fn on_signaling_change_callback(
     ctx: *mut c_void,
-    state: crate::cxx::streamer::SignalingState,
+    state: crate::cxx::SignalingState,
 ) {
     if !ctx.is_null() {
         unsafe { &*ctx.cast::<ObserverContext>() }
@@ -156,7 +156,7 @@ unsafe extern "C" fn on_signaling_change_callback(
 
 unsafe extern "C" fn on_connection_change_callback(
     ctx: *mut c_void,
-    state: crate::cxx::streamer::PeerConnectionState,
+    state: crate::cxx::PeerConnectionState,
 ) {
     if !ctx.is_null() {
         unsafe { &*ctx.cast::<ObserverContext>() }
@@ -172,7 +172,7 @@ unsafe extern "C" fn on_connection_change_callback(
 
 unsafe extern "C" fn on_ice_gathering_change_callback(
     ctx: *mut c_void,
-    state: crate::cxx::streamer::IceGatheringState,
+    state: crate::cxx::IceGatheringState,
 ) {
     if !ctx.is_null() {
         unsafe { &*ctx.cast::<ObserverContext>() }
@@ -188,7 +188,7 @@ unsafe extern "C" fn on_ice_gathering_change_callback(
 
 unsafe extern "C" fn on_ice_candidate_callback(
     ctx: *mut c_void,
-    candidate: *mut crate::cxx::streamer::RTCIceCandidate,
+    candidate: *mut crate::cxx::RTCIceCandidate,
 ) {
     if !ctx.is_null() && !candidate.is_null() {
         let raw = unsafe { &*candidate };
@@ -252,7 +252,7 @@ unsafe extern "C" fn on_renegotiation_needed_callback(ctx: *mut c_void) {
 
 unsafe extern "C" fn on_ice_connection_change_callback(
     ctx: *mut c_void,
-    state: crate::cxx::streamer::IceConnectionState,
+    state: crate::cxx::IceConnectionState,
 ) {
     if !ctx.is_null() {
         unsafe { &*ctx.cast::<ObserverContext>() }
@@ -268,7 +268,7 @@ unsafe extern "C" fn on_ice_connection_change_callback(
 
 unsafe extern "C" fn on_datachannel_callback(
     ctx: *mut c_void,
-    channel: *mut crate::cxx::streamer::RTCDataChannel,
+    channel: *mut crate::cxx::RTCDataChannel,
 ) {
     if !ctx.is_null() && !channel.is_null() {
         if let Some(channel) = RTCDataChannel::from_raw(channel) {
@@ -286,20 +286,17 @@ unsafe extern "C" fn on_datachannel_callback(
     }
 }
 
-unsafe extern "C" fn on_track_callback(
-    ctx: *mut c_void,
-    track: *mut crate::cxx::streamer::MediaStreamTrack,
-) {
+unsafe extern "C" fn on_track_callback(ctx: *mut c_void, track: *mut crate::cxx::MediaStreamTrack) {
     if !ctx.is_null() && !track.is_null() {
         let observer = unsafe { &*ctx.cast::<ObserverContext>() }.observer.as_ref();
 
         match unsafe { (*track).kind } {
-            crate::cxx::streamer::MediaStreamTrackKind::MediaStreamTrackKindAudio => {
+            crate::cxx::MediaStreamTrackKind::MediaStreamTrackKindAudio => {
                 if let Some(track) = MediaStreamTrack::<AudioTrack>::from_raw(track) {
                     observer.on_audio_track(track);
                 }
             }
-            crate::cxx::streamer::MediaStreamTrackKind::MediaStreamTrackKindVideo => {
+            crate::cxx::MediaStreamTrackKind::MediaStreamTrackKindVideo => {
                 if let Some(track) = MediaStreamTrack::<VideoTrack>::from_raw(track) {
                     observer.on_video_track(track);
                 }
@@ -315,7 +312,7 @@ unsafe extern "C" fn on_track_callback(
     }
 }
 
-pub(crate) struct Observer(*const crate::cxx::streamer::RTCObserver);
+pub(crate) struct Observer(*const crate::cxx::RTCObserver);
 
 unsafe impl Send for Observer {}
 unsafe impl Sync for Observer {}
@@ -329,7 +326,7 @@ impl Observer {
             observer: Box::new(observer),
         }));
 
-        Self(Box::into_raw(Box::new(crate::cxx::streamer::RTCObserver {
+        Self(Box::into_raw(Box::new(crate::cxx::RTCObserver {
             ctx: ctx.cast(),
             on_signaling_change: Some(on_signaling_change_callback),
             on_datachannel: Some(on_datachannel_callback),
@@ -342,7 +339,7 @@ impl Observer {
         })))
     }
 
-    pub fn as_ptr(&self) -> *const crate::cxx::streamer::RTCObserver {
+    pub fn as_ptr(&self) -> *const crate::cxx::RTCObserver {
         self.0
     }
 }

@@ -23,8 +23,8 @@ use crate::{
     codec::{
         AudioFrame, VideoCodec as EncoderImplementation, VideoCodecId, VideoCodecType, VideoFrame,
     },
-    cxx::streamer::{DataState, PeerConnectionState},
-    hal::{Graphics, GraphicsError},
+    cxx::{DataState, PeerConnectionState},
+    graphics::{Graphics, GraphicsError},
     input::{HostCursorState, HostCursorStateMessage, InputMessage},
     streamer::{
         VideoSettings as StreamerVideoSettings,

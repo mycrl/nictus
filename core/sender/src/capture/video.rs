@@ -45,7 +45,7 @@ use windows_future::AsyncActionCompletedHandler;
 
 use crate::{
     capture::{CaptureError, Result},
-    hal::{Texture, texture_slots::TextureSlots},
+    graphics::{Texture, texture_slots::TextureSlots},
 };
 
 const EARLY_FRAME_TOLERANCE: Duration = Duration::from_micros(500);
@@ -213,7 +213,7 @@ impl Default for VideoCaptureOptions {
 ///
 /// use nictus_core::{
 ///     capture::video::{VideoCapture, VideoCapturedFrame, VideoFrameSink, list_monitors},
-///     hal::{Graphics, TextureFormat, texture_slots::TextureSlots},
+///     graphics::{Graphics, TextureFormat, texture_slots::TextureSlots},
 /// };
 ///
 /// struct Sink;
@@ -491,7 +491,7 @@ enum VideoCaptureHandlerError {
     Timestamp(#[from] windows::core::Error),
 
     #[error("failed to convert captured texture: {0}")]
-    Texture(#[from] crate::hal::GraphicsError),
+    Texture(#[from] crate::graphics::GraphicsError),
 }
 
 struct VideoCaptureWorker {

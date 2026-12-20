@@ -7,7 +7,7 @@ use crate::{
         RuntimeCodecProbe, VideoCodec, VideoCodecId, VideoCodecType, VideoFrame, VideoFrameType,
         encoder::{VideoEncoder, VideoEncoderError, VideoEncoderOptions},
     },
-    hal::Graphics,
+    graphics::Graphics,
     streamer::codec::{
         CodecResult, ICodecError, ICodecSupport, IEncodedImage, IEncoderInfo,
         IRateControlParameters, ISdpVideoFormat, IVideoCodecSettings, IVideoEncoder,
@@ -421,7 +421,7 @@ impl VideoCodecCatalog {
     /// ```no_run
     /// use std::sync::Arc;
     ///
-    /// use nictus_core::{adapter::VideoCodecCatalog, hal::Graphics};
+    /// use nictus_core::{adapter::VideoCodecCatalog, graphics::Graphics};
     ///
     /// fn list_available(graphics: &Arc<Graphics>) {
     ///     for codec in VideoCodecCatalog::available(graphics) {
@@ -455,7 +455,7 @@ impl VideoCodecCatalog {
     /// ```no_run
     /// use std::sync::Arc;
     ///
-    /// use nictus_core::{adapter::VideoCodecCatalog, codec::VideoCodecId, hal::Graphics};
+    /// use nictus_core::{adapter::VideoCodecCatalog, codec::VideoCodecId, graphics::Graphics};
     ///
     /// fn list_h264(graphics: &Arc<Graphics>) {
     ///     let encoders = VideoCodecCatalog::encoder_implementations(VideoCodecId::AVC, graphics);
@@ -486,7 +486,7 @@ impl VideoCodecCatalog {
     /// ```no_run
     /// use std::sync::Arc;
     ///
-    /// use nictus_core::{adapter::VideoCodecCatalog, hal::Graphics};
+    /// use nictus_core::{adapter::VideoCodecCatalog, graphics::Graphics};
     ///
     /// fn preferred_codec(graphics: &Arc<Graphics>) {
     ///     println!("{:?}", VideoCodecCatalog::default_encoder(graphics));

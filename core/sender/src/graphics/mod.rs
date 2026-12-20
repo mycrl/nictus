@@ -7,11 +7,11 @@
 //! ```no_run
 //! use std::sync::Arc;
 //!
-//! use nictus_core::hal::Graphics;
+//! use nictus_core::graphics::Graphics;
 //!
 //! let graphics = Arc::new(Graphics::new()?);
 //! let _device = graphics.device();
-//! # Ok::<(), nictus_core::hal::GraphicsError>(())
+//! # Ok::<(), nictus_core::graphics::GraphicsError>(())
 //! ```
 
 pub mod texture_slots;
@@ -47,7 +47,7 @@ use windows::{
     core::Interface,
 };
 
-use crate::hal::texture_slots::Slot;
+use crate::graphics::texture_slots::Slot;
 
 /// Failure while creating or using shared D3D11 graphics resources.
 #[derive(Debug, Error)]
@@ -144,11 +144,11 @@ impl Graphics {
     /// [`crate::Nictus::new_with_adapter_selection`] API.
     ///
     /// ```no_run
-    /// use nictus_core::hal::Graphics;
+    /// use nictus_core::graphics::Graphics;
     ///
     /// let graphics = Graphics::new()?;
     /// let _device = graphics.device();
-    /// # Ok::<(), nictus_core::hal::GraphicsError>(())
+    /// # Ok::<(), nictus_core::graphics::GraphicsError>(())
     /// ```
     pub fn new() -> Result<Self, GraphicsError> {
         Self::create(None)
@@ -160,12 +160,12 @@ impl Graphics {
     /// [`AdapterInfo::software`].
     ///
     /// ```no_run
-    /// use nictus_core::hal::Graphics;
+    /// use nictus_core::graphics::Graphics;
     ///
     /// for adapter in Graphics::available_adapters()? {
     ///     println!("{}: {:?}", adapter.name, adapter.luid);
     /// }
-    /// # Ok::<(), nictus_core::hal::GraphicsError>(())
+    /// # Ok::<(), nictus_core::graphics::GraphicsError>(())
     /// ```
     pub fn available_adapters() -> Result<Vec<AdapterInfo>, GraphicsError> {
         let factory = unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }?;
@@ -325,11 +325,11 @@ impl Graphics {
     /// Returns the DXGI adapter that owns this device.
     ///
     /// ```no_run
-    /// use nictus_core::hal::Graphics;
+    /// use nictus_core::graphics::Graphics;
     ///
     /// let graphics = Graphics::new()?;
     /// println!("{:?}", graphics.adapter_luid());
-    /// # Ok::<(), nictus_core::hal::GraphicsError>(())
+    /// # Ok::<(), nictus_core::graphics::GraphicsError>(())
     /// ```
     pub fn adapter_luid(&self) -> AdapterLuid {
         self.adapter_luid
@@ -339,11 +339,11 @@ impl Graphics {
     /// graphics context.
     ///
     /// ```no_run
-    /// use nictus_core::hal::Graphics;
+    /// use nictus_core::graphics::Graphics;
     ///
     /// let graphics = Graphics::new()?;
     /// assert!(graphics.uses_device(graphics.device()));
-    /// # Ok::<(), nictus_core::hal::GraphicsError>(())
+    /// # Ok::<(), nictus_core::graphics::GraphicsError>(())
     /// ```
     pub fn uses_device(&self, device: &ID3D11Device) -> bool {
         self.device.as_raw() == device.as_raw()
@@ -597,6 +597,11 @@ impl Texture {
             width,
             height,
         })
+    }
+
+    /// Returns the texture array size in pixels.
+    pub fn array_index(&self) -> u32 {
+        self.slot.description.ArraySize
     }
 
     /// Returns the texture width in pixels.

@@ -1,4 +1,8 @@
-import type { MediaSessionOutput, VideoOutputProvider, FrameTextureProcessor } from "../provider";
+import type {
+    CanvasOutputProvider,
+    FrameTextureProcessor,
+    MediaSessionOutput,
+} from "../provider";
 import type { InputGeometry } from "../../input/index";
 import { WebGpuPipelines } from "./pipeline";
 import { fitViewport } from "./viewport";
@@ -22,20 +26,6 @@ const WEBGPU_INITIALIZATION_TIMEOUT_MS = 5_000;
 const GPU_TEXTURE_USAGE_COPY_DST = 0x02;
 const GPU_TEXTURE_USAGE_TEXTURE_BINDING = 0x04;
 const GPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 0x10;
-
-/**
- * Signals that the current environment cannot initialize the WebGPU backend.
- *
- * The output controller uses this error to select the native video fallback
- * without treating ordinary application configuration errors as capability
- * failures.
- */
-export class WebGpuUnavailableError extends Error {
-    public constructor(message: string, cause?: unknown) {
-        super(message, { cause });
-        this.name = "WebGpuUnavailableError";
-    }
-}
 
 /**
  * Owns zero-copy WebGPU presentation, optional frame processing, and audio.
@@ -103,17 +93,15 @@ export class WebGpuVideoRenderer extends EventTarget {
      * supplied by the application.
      */
     public static async create(
-        provideOutput: VideoOutputProvider,
+        provideOutput: CanvasOutputProvider,
         processor?: FrameTextureProcessor,
     ): Promise<WebGpuVideoRenderer> {
         if (!navigator.gpu) {
-            throw new WebGpuUnavailableError("WebGPU is not available in this browser");
+            throw new Error("WebGPU is not available in this browser");
         }
 
         if (typeof MediaStreamTrackProcessor === "undefined") {
-            throw new WebGpuUnavailableError(
-                "MediaStreamTrackProcessor is not available in this browser",
-            );
+            throw new Error("MediaStreamTrackProcessor is not available in this browser");
         }
 
         let adapter: GPUAdapter | null;
@@ -131,7 +119,7 @@ export class WebGpuVideoRenderer extends EventTarget {
 
             device = await requestDeviceWithTimeout(adapter);
         } catch (error) {
-            throw new WebGpuUnavailableError("WebGPU device initialization failed", error);
+            throw new Error("WebGPU device initialization failed", { cause: error });
         }
 
         let processorInitialized = false;
@@ -149,13 +137,13 @@ export class WebGpuVideoRenderer extends EventTarget {
             await disposeProcessor(processor);
             device.destroy();
 
-            throw new WebGpuUnavailableError("WebGPU frame processor initialization failed", error);
+            throw new Error("WebGPU frame processor initialization failed", { cause: error });
         }
 
         try {
-            const element = await provideOutput("webgpu");
+            const element = await provideOutput();
             if (!(element instanceof HTMLCanvasElement)) {
-                throw new TypeError("the WebGPU output provider must return a canvas");
+                throw new TypeError("the canvas output provider must return a canvas");
             }
 
             const context = element.getContext("webgpu") as GPUCanvasContext | null;
@@ -185,11 +173,10 @@ export class WebGpuVideoRenderer extends EventTarget {
     }
 
     /**
-     * Selected backend and application-owned DOM element.
+     * Application-owned canvas configured for WebGPU presentation.
      */
     public get output(): MediaSessionOutput {
         return {
-            kind: "webgpu",
             element: this.canvas,
         };
     }
@@ -235,7 +222,7 @@ export class WebGpuVideoRenderer extends EventTarget {
      */
     public async setAudioEnabled(enabled: boolean): Promise<void> {
         if (this.closed) {
-            throw new Error("the video renderer is closed");
+            throw new Error("the renderer is closed");
         }
 
         if (!enabled) {

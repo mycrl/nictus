@@ -18,8 +18,8 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 | WGC thread                   | `core/sender/src/capture/video.rs`                                           |
 | Desktop capture worker       | `core/sender/src/desktop.rs`                                                 |
 | WebRTC object release        | `core/sender/src/streamer/connection.rs`                                     |
-| Agent session thread         | `apps/agent/src/session.rs`                                                  |
-| Broker connection management | `apps/broker/src/transport.rs`                                               |
+| Agent session thread         | `app/agent/src/session.rs`                                                   |
+| Broker connection management | `app/broker/src/transport.rs`                                                |
 | Browser shutdown             | `core/receiver/src/media/session.ts`, `core/receiver/src/session/backend.ts` |
 
 ## Design

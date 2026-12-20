@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 
 use crate::{
     codec::{VideoFrame, VideoFramePayload, VideoFrameType},
-    cxx::streamer::{
+    cxx::{
         ICodecCodecSupport, ICodecEncodedImage, ICodecEncoderInfo, ICodecRateControlParameters,
         ICodecSdpVideoFormat, ICodecStatus, ICodecStatusInternal, ICodecStatusInvalidArgument,
         ICodecStatusOk, ICodecStatusPending, ICodecStatusResourceExhausted,

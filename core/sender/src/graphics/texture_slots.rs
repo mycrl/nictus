@@ -19,7 +19,7 @@ use windows::Win32::Graphics::{
 
 use crate::{
     convert::video::HardwareConverter,
-    hal::{Graphics, GraphicsError, Texture, TextureFormat},
+    graphics::{Graphics, GraphicsError, Texture, TextureFormat},
 };
 
 /// Default number of reusable NV12 textures in one capture pipeline.
@@ -98,7 +98,7 @@ impl TextureSlots {
             MiscFlags: 0,
         };
 
-        let converter = Arc::new(Mutex::new(HardwareConverter::new(&graphics.device)?));
+        let converter = Arc::new(Mutex::new(HardwareConverter::new(graphics.clone())?));
 
         let mut slots = Vec::new();
         slots

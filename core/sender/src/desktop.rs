@@ -33,7 +33,7 @@ use crate::{
     codec::{
         AudioFrame, VideoCodec as EncoderImplementation, VideoCodecId, VideoFrame, VideoFrameType,
     },
-    hal::{
+    graphics::{
         Graphics, GraphicsError, TextureFormat,
         texture_slots::{DEFAULT_VIDEO_SLOT_COUNT, TextureSlots},
     },

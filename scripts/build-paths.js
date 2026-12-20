@@ -19,11 +19,6 @@ export class BuildPaths {
         this.webRtcRoot = path.join(this.streamerThirdPartyDir, "webrtc");
         this.webRtcSourceDir = path.join(this.webRtcRoot, "src");
         this.ffmpegDir = path.join(this.streamerThirdPartyDir, "ffmpeg");
-        this.convertThirdPartyDir = this.thirdPartyDir;
-        this.libplaceboSourceDir = path.join(this.convertThirdPartyDir, "libplacebo");
-        this.libplaceboBuildDir = path.join(this.convertThirdPartyDir, "libplacebo-build");
-        this.libplaceboInstallDir = path.join(this.convertThirdPartyDir, "libplacebo-install");
-        this.libplaceboInstallMarker = path.join(this.libplaceboInstallDir, ".nictus-build.json");
     }
 
     /**

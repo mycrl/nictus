@@ -49,13 +49,13 @@ report_missing_dependency("${LIBPLACEBO_DIR}/include/libplacebo/colorspace.h" "l
 # ===========================================================================
 
 file(GLOB_RECURSE STREAMER_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/streamer/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/streamer/*.h")
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/*.h")
 
 add_library(nictus_streamer_ide STATIC EXCLUDE_FROM_ALL ${STREAMER_SOURCES})
 
 target_include_directories(nictus_streamer_ide PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/streamer"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx"
     "${WEBRTC_SRC}"
     "${WEBRTC_SRC}/out/Release/gen"
     "${WEBRTC_SRC}/third_party/abseil-cpp"
@@ -126,38 +126,3 @@ endif()
 
 set_target_properties(nictus_streamer_ide PROPERTIES
     FOLDER "C++/Streamer")
-
-# ===========================================================================
-# Convert
-# ===========================================================================
-
-file(GLOB_RECURSE CONVERT_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/convert/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/convert/*.h")
-
-add_library(nictus_convert_ide STATIC EXCLUDE_FROM_ALL ${CONVERT_SOURCES})
-
-target_include_directories(nictus_convert_ide PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/convert"
-    "${FFMPEG_DIR}/include"
-    "${LIBPLACEBO_DIR}/include")
-
-target_link_directories(nictus_convert_ide PRIVATE
-    "${FFMPEG_DIR}/lib"
-    "${LIBPLACEBO_DIR}/lib")
-
-target_link_libraries(nictus_convert_ide PRIVATE
-    libplacebo
-    swresample
-    avutil
-    d3d11
-    dxgi)
-
-if (MSVC)
-    target_compile_options(nictus_convert_ide PRIVATE /utf-8 /bigobj /EHsc)
-    set_property(TARGET nictus_convert_ide PROPERTY
-                 MSVC_RUNTIME_LIBRARY "MultiThreaded")
-endif()
-
-set_target_properties(nictus_convert_ide PROPERTIES
-    FOLDER "C++/Convert")

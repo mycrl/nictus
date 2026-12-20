@@ -66,7 +66,9 @@ WebGPU adapter, device, and frame processor initialization use a 5-second timeou
 
 It configures the context with the preferred canvas format and `alphaMode: "opaque"`, then creates and validates the presentation pipeline.
 
-Capability failures become `WebGpuUnavailableError`. Incorrect application output contracts remain ordinary errors.
+Missing browser capabilities, initialization failures, and incorrect
+application output contracts all fail session creation directly. There is no
+video-element fallback.
 
 ### Track Consumption
 
@@ -153,6 +155,5 @@ WebGPU adapters, canvas output, frame processors, and wake lock require user val
 
 ## Related Documents
 
-- [Backend selection](backend.md)
-- [Video fallback](video.md)
+- [Canvas output controller](controller.md)
 - [Peer and signaling](../session/peer-signaling.md)

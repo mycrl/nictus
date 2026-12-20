@@ -26,7 +26,7 @@ use crate::{
             QuickSyncVideo::Encoder as QsvEncoder,
         },
     },
-    hal::{Graphics, Texture},
+    graphics::{Graphics, Texture},
 };
 
 /// Failure while configuring or using a [`VideoEncoder`].
@@ -388,7 +388,7 @@ impl VideoEncoder {
     ///         VideoCodecType,
     ///         encoder::{VideoEncoder, VideoEncoderOptions},
     ///     },
-    ///     hal::Graphics,
+    ///     graphics::Graphics,
     /// };
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {

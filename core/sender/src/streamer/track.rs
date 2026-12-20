@@ -101,16 +101,16 @@ macro_rules! impl_ffi_error {
     };
 }
 
-impl_ffi_error!(crate::cxx::streamer::RTCTrackAddError, TrackAddError,
-    crate::cxx::streamer::RTCTrackAddError::RTCTrackAddErrorNone,
+impl_ffi_error!(crate::cxx::RTCTrackAddError, TrackAddError,
+    crate::cxx::RTCTrackAddError::RTCTrackAddErrorNone,
     {
-        crate::cxx::streamer::RTCTrackAddError::RTCTrackAddErrorInvalidArgument => Self::InvalidArgument,
-        crate::cxx::streamer::RTCTrackAddError::RTCTrackAddErrorPeerConnectionClosed => Self::PeerConnectionClosed,
-        crate::cxx::streamer::RTCTrackAddError::RTCTrackAddErrorAlreadyAttached => Self::AlreadyAttached,
-        crate::cxx::streamer::RTCTrackAddError::RTCTrackAddErrorSourceUnavailable => Self::SourceUnavailable,
-        crate::cxx::streamer::RTCTrackAddError::RTCTrackAddErrorCreateTrackFailed => Self::CreateTrackFailed,
-        crate::cxx::streamer::RTCTrackAddError::RTCTrackAddErrorAddTrackFailed => Self::AddTrackFailed,
-        crate::cxx::streamer::RTCTrackAddError::RTCTrackAddErrorResourceExhausted => Self::ResourceExhausted,
+        crate::cxx::RTCTrackAddError::RTCTrackAddErrorInvalidArgument => Self::InvalidArgument,
+        crate::cxx::RTCTrackAddError::RTCTrackAddErrorPeerConnectionClosed => Self::PeerConnectionClosed,
+        crate::cxx::RTCTrackAddError::RTCTrackAddErrorAlreadyAttached => Self::AlreadyAttached,
+        crate::cxx::RTCTrackAddError::RTCTrackAddErrorSourceUnavailable => Self::SourceUnavailable,
+        crate::cxx::RTCTrackAddError::RTCTrackAddErrorCreateTrackFailed => Self::CreateTrackFailed,
+        crate::cxx::RTCTrackAddError::RTCTrackAddErrorAddTrackFailed => Self::AddTrackFailed,
+        crate::cxx::RTCTrackAddError::RTCTrackAddErrorResourceExhausted => Self::ResourceExhausted,
     }
 );
 
@@ -135,13 +135,13 @@ pub enum TrackRemoveError {
     RemoveTrackFailed,
 }
 
-impl_ffi_error!(crate::cxx::streamer::RTCTrackRemoveError, TrackRemoveError,
-    crate::cxx::streamer::RTCTrackRemoveError::RTCTrackRemoveErrorNone,
+impl_ffi_error!(crate::cxx::RTCTrackRemoveError, TrackRemoveError,
+    crate::cxx::RTCTrackRemoveError::RTCTrackRemoveErrorNone,
     {
-        crate::cxx::streamer::RTCTrackRemoveError::RTCTrackRemoveErrorInvalidArgument => Self::InvalidArgument,
-        crate::cxx::streamer::RTCTrackRemoveError::RTCTrackRemoveErrorPeerConnectionClosed => Self::PeerConnectionClosed,
-        crate::cxx::streamer::RTCTrackRemoveError::RTCTrackRemoveErrorNotAttached => Self::NotAttached,
-        crate::cxx::streamer::RTCTrackRemoveError::RTCTrackRemoveErrorRemoveTrackFailed => Self::RemoveTrackFailed,
+        crate::cxx::RTCTrackRemoveError::RTCTrackRemoveErrorInvalidArgument => Self::InvalidArgument,
+        crate::cxx::RTCTrackRemoveError::RTCTrackRemoveErrorPeerConnectionClosed => Self::PeerConnectionClosed,
+        crate::cxx::RTCTrackRemoveError::RTCTrackRemoveErrorNotAttached => Self::NotAttached,
+        crate::cxx::RTCTrackRemoveError::RTCTrackRemoveErrorRemoveTrackFailed => Self::RemoveTrackFailed,
     }
 );
 
@@ -168,13 +168,13 @@ pub enum TrackSinkError {
     CallbackDropped,
 }
 
-impl_ffi_error!(crate::cxx::streamer::RTCTrackSinkError, TrackSinkError,
-    crate::cxx::streamer::RTCTrackSinkError::RTCTrackSinkErrorNone,
+impl_ffi_error!(crate::cxx::RTCTrackSinkError, TrackSinkError,
+    crate::cxx::RTCTrackSinkError::RTCTrackSinkErrorNone,
     {
-        crate::cxx::streamer::RTCTrackSinkError::RTCTrackSinkErrorInvalidArgument => Self::InvalidArgument,
-        crate::cxx::streamer::RTCTrackSinkError::RTCTrackSinkErrorPeerConnectionClosed => Self::PeerConnectionClosed,
-        crate::cxx::streamer::RTCTrackSinkError::RTCTrackSinkErrorTrackUnavailable => Self::TrackUnavailable,
-        crate::cxx::streamer::RTCTrackSinkError::RTCTrackSinkErrorResourceExhausted => Self::ResourceExhausted,
+        crate::cxx::RTCTrackSinkError::RTCTrackSinkErrorInvalidArgument => Self::InvalidArgument,
+        crate::cxx::RTCTrackSinkError::RTCTrackSinkErrorPeerConnectionClosed => Self::PeerConnectionClosed,
+        crate::cxx::RTCTrackSinkError::RTCTrackSinkErrorTrackUnavailable => Self::TrackUnavailable,
+        crate::cxx::RTCTrackSinkError::RTCTrackSinkErrorResourceExhausted => Self::ResourceExhausted,
     }
 );
 
@@ -187,7 +187,7 @@ impl fmt::Display for TrackSinkError {
 }
 
 struct MediaStreamTrackInner<T> {
-    raw: *const crate::cxx::streamer::MediaStreamTrack,
+    raw: *const crate::cxx::MediaStreamTrack,
     label: String,
     kind: PhantomData<T>,
 }
@@ -195,7 +195,7 @@ struct MediaStreamTrackInner<T> {
 impl<T> Drop for MediaStreamTrackInner<T> {
     fn drop(&mut self) {
         unsafe {
-            crate::cxx::streamer::rtc_free_media_stream_track(self.raw.cast_mut());
+            crate::cxx::rtc_free_media_stream_track(self.raw.cast_mut());
         }
     }
 }
@@ -254,7 +254,7 @@ impl<T> MediaStreamTrack<T> {
     /// Returns the native media stream track pointer.
     ///
     /// The pointer stays valid until this value is dropped.
-    pub fn as_ptr(&self) -> *const crate::cxx::streamer::MediaStreamTrack {
+    pub fn as_ptr(&self) -> *const crate::cxx::MediaStreamTrack {
         self.0.raw
     }
 
@@ -265,8 +265,8 @@ impl<T> MediaStreamTrack<T> {
 
     fn create(
         label: &str,
-        create: impl FnOnce(*const c_char) -> *const crate::cxx::streamer::MediaStreamTrack,
-        expected_kind: crate::cxx::streamer::MediaStreamTrackKind,
+        create: impl FnOnce(*const c_char) -> *const crate::cxx::MediaStreamTrack,
+        expected_kind: crate::cxx::MediaStreamTrackKind,
     ) -> Result<Self, MediaStreamError> {
         let label_pointer = CString::new(label).map_err(MediaStreamError::NulError)?;
         let raw = create(label_pointer.as_ptr());
@@ -275,9 +275,9 @@ impl<T> MediaStreamTrack<T> {
     }
 
     fn from_raw_parts(
-        raw: *const crate::cxx::streamer::MediaStreamTrack,
+        raw: *const crate::cxx::MediaStreamTrack,
         label: String,
-        expected_kind: crate::cxx::streamer::MediaStreamTrackKind,
+        expected_kind: crate::cxx::MediaStreamTrackKind,
     ) -> Option<Self> {
         if raw.is_null() {
             tracing::error!(target: "rtc", "media stream track pointer is null");
@@ -301,7 +301,7 @@ impl<T> MediaStreamTrack<T> {
         })))
     }
 
-    fn label_from_raw(raw: *const crate::cxx::streamer::MediaStreamTrack) -> Option<String> {
+    fn label_from_raw(raw: *const crate::cxx::MediaStreamTrack) -> Option<String> {
         if raw.is_null() {
             tracing::error!(target: "rtc", "media stream track pointer is null");
 
@@ -382,60 +382,46 @@ pub trait MediaStreamTrackSink: Sync + Send {
 }
 
 type TrackSinkRegistrar<F> = unsafe fn(
-    *mut crate::cxx::streamer::MediaStreamTrack,
+    *mut crate::cxx::MediaStreamTrack,
     unsafe extern "C" fn(*mut c_void, *mut <F as MediaFrame>::Raw),
     unsafe extern "C" fn(*mut c_void),
     *mut c_void,
-    unsafe extern "C" fn(crate::cxx::streamer::RTCTrackSinkError, *mut c_void),
+    unsafe extern "C" fn(crate::cxx::RTCTrackSinkError, *mut c_void),
     *mut c_void,
-) -> *mut crate::cxx::streamer::RTCTrackSinkRegistration;
+) -> *mut crate::cxx::RTCTrackSinkRegistration;
 
 unsafe fn register_video_sink(
-    track: *mut crate::cxx::streamer::MediaStreamTrack,
-    on_frame: unsafe extern "C" fn(*mut c_void, *mut crate::cxx::streamer::IVideoFrame),
+    track: *mut crate::cxx::MediaStreamTrack,
+    on_frame: unsafe extern "C" fn(*mut c_void, *mut crate::cxx::IVideoFrame),
     destroy: unsafe extern "C" fn(*mut c_void),
     frame_ctx: *mut c_void,
-    on_complete: unsafe extern "C" fn(crate::cxx::streamer::RTCTrackSinkError, *mut c_void),
+    on_complete: unsafe extern "C" fn(crate::cxx::RTCTrackSinkError, *mut c_void),
     complete_ctx: *mut c_void,
-) -> *mut crate::cxx::streamer::RTCTrackSinkRegistration {
-    let sink = crate::cxx::streamer::RTCVideoTrackSink {
+) -> *mut crate::cxx::RTCTrackSinkRegistration {
+    let sink = crate::cxx::RTCVideoTrackSink {
         ctx: frame_ctx,
         on_frame: Some(on_frame),
         destroy: Some(destroy),
     };
 
-    unsafe {
-        crate::cxx::streamer::rtc_add_video_track_sink(
-            track,
-            &sink,
-            Some(on_complete),
-            complete_ctx,
-        )
-    }
+    unsafe { crate::cxx::rtc_add_video_track_sink(track, &sink, Some(on_complete), complete_ctx) }
 }
 
 unsafe fn register_audio_sink(
-    track: *mut crate::cxx::streamer::MediaStreamTrack,
-    on_frame: unsafe extern "C" fn(*mut c_void, *mut crate::cxx::streamer::IAudioFrame),
+    track: *mut crate::cxx::MediaStreamTrack,
+    on_frame: unsafe extern "C" fn(*mut c_void, *mut crate::cxx::IAudioFrame),
     destroy: unsafe extern "C" fn(*mut c_void),
     frame_ctx: *mut c_void,
-    on_complete: unsafe extern "C" fn(crate::cxx::streamer::RTCTrackSinkError, *mut c_void),
+    on_complete: unsafe extern "C" fn(crate::cxx::RTCTrackSinkError, *mut c_void),
     complete_ctx: *mut c_void,
-) -> *mut crate::cxx::streamer::RTCTrackSinkRegistration {
-    let sink = crate::cxx::streamer::RTCAudioTrackSink {
+) -> *mut crate::cxx::RTCTrackSinkRegistration {
+    let sink = crate::cxx::RTCAudioTrackSink {
         ctx: frame_ctx,
         on_frame: Some(on_frame),
         destroy: Some(destroy),
     };
 
-    unsafe {
-        crate::cxx::streamer::rtc_add_audio_track_sink(
-            track,
-            &sink,
-            Some(on_complete),
-            complete_ctx,
-        )
-    }
+    unsafe { crate::cxx::rtc_add_audio_track_sink(track, &sink, Some(on_complete), complete_ctx) }
 }
 
 type FrameSink<F> = dyn MediaStreamTrackSink<Frame = F>;
@@ -448,7 +434,7 @@ type FrameSink<F> = dyn MediaStreamTrackSink<Frame = F>;
 /// callback.
 #[must_use = "the sink is unregistered as soon as the listener is dropped"]
 pub struct TrackSinkListener {
-    registration: NonNull<crate::cxx::streamer::RTCTrackSinkRegistration>,
+    registration: NonNull<crate::cxx::RTCTrackSinkRegistration>,
 }
 
 unsafe impl Send for TrackSinkListener {}
@@ -457,7 +443,7 @@ unsafe impl Sync for TrackSinkListener {}
 impl Drop for TrackSinkListener {
     fn drop(&mut self) {
         unsafe {
-            crate::cxx::streamer::rtc_free_track_sink(self.registration.as_ptr());
+            crate::cxx::rtc_free_track_sink(self.registration.as_ptr());
         }
     }
 }
@@ -473,17 +459,17 @@ impl MediaStreamTrack<VideoTrack> {
     pub fn new(label: &str) -> Result<Self, MediaStreamError> {
         Self::create(
             label,
-            |label| unsafe { crate::cxx::streamer::rtc_create_video_track(label).cast() },
-            crate::cxx::streamer::MediaStreamTrackKind::MediaStreamTrackKindVideo,
+            |label| unsafe { crate::cxx::rtc_create_video_track(label).cast() },
+            crate::cxx::MediaStreamTrackKind::MediaStreamTrackKindVideo,
         )
     }
 
-    pub(crate) fn from_raw(raw: *const crate::cxx::streamer::MediaStreamTrack) -> Option<Self> {
+    pub(crate) fn from_raw(raw: *const crate::cxx::MediaStreamTrack) -> Option<Self> {
         let label = Self::label_from_raw(raw)?;
         Self::from_raw_parts(
             raw,
             label,
-            crate::cxx::streamer::MediaStreamTrackKind::MediaStreamTrackKindVideo,
+            crate::cxx::MediaStreamTrackKind::MediaStreamTrackKindVideo,
         )
     }
 
@@ -497,7 +483,7 @@ impl MediaStreamTrack<VideoTrack> {
         };
 
         let accepted = unsafe {
-            crate::cxx::streamer::rtc_add_video_track_frame(
+            crate::cxx::rtc_add_video_track_frame(
                 self.0.raw.cast_mut(),
                 std::ptr::from_ref(&raw.raw),
             )
@@ -534,17 +520,17 @@ impl MediaStreamTrack<AudioTrack> {
     pub fn new(label: &str) -> Result<Self, MediaStreamError> {
         Self::create(
             label,
-            |label| unsafe { crate::cxx::streamer::rtc_create_audio_track(label).cast() },
-            crate::cxx::streamer::MediaStreamTrackKind::MediaStreamTrackKindAudio,
+            |label| unsafe { crate::cxx::rtc_create_audio_track(label).cast() },
+            crate::cxx::MediaStreamTrackKind::MediaStreamTrackKindAudio,
         )
     }
 
-    pub(crate) fn from_raw(raw: *const crate::cxx::streamer::MediaStreamTrack) -> Option<Self> {
+    pub(crate) fn from_raw(raw: *const crate::cxx::MediaStreamTrack) -> Option<Self> {
         let label = Self::label_from_raw(raw)?;
         Self::from_raw_parts(
             raw,
             label,
-            crate::cxx::streamer::MediaStreamTrackKind::MediaStreamTrackKindAudio,
+            crate::cxx::MediaStreamTrackKind::MediaStreamTrackKindAudio,
         )
     }
 
@@ -554,10 +540,10 @@ impl MediaStreamTrack<AudioTrack> {
     /// librtc is [`AudioFrame::samples`]; `frames`, `channels`, and
     /// `sample_rate` are forwarded unchanged.
     pub fn add_frame(&self, frame: &AudioFrame) {
-        let raw = crate::cxx::streamer::IAudioFrame::from(frame);
+        let raw = crate::cxx::IAudioFrame::from(frame);
 
         unsafe {
-            crate::cxx::streamer::rtc_add_audio_track_frame(
+            crate::cxx::rtc_add_audio_track_frame(
                 self.0.raw.cast_mut(),
                 std::ptr::from_ref(&raw).cast_mut().cast(),
             );
@@ -579,11 +565,11 @@ impl MediaStreamTrack<AudioTrack> {
 }
 
 pub(crate) trait TrackOwner: Send + Sync {
-    fn raw(&self) -> *const crate::cxx::streamer::MediaStreamTrack;
+    fn raw(&self) -> *const crate::cxx::MediaStreamTrack;
 }
 
 impl<T: MediaStreamTrackType> TrackOwner for MediaStreamTrack<T> {
-    fn raw(&self) -> *const crate::cxx::streamer::MediaStreamTrack {
+    fn raw(&self) -> *const crate::cxx::MediaStreamTrack {
         self.0.raw
     }
 }
@@ -592,15 +578,12 @@ struct SinkCompletion {
     sender: Option<Sender<Option<TrackSinkError>>>,
 }
 
-unsafe extern "C" fn add_sink_callback(
-    error: crate::cxx::streamer::RTCTrackSinkError,
-    ctx: *mut c_void,
-) {
+unsafe extern "C" fn add_sink_callback(error: crate::cxx::RTCTrackSinkError, ctx: *mut c_void) {
     if !ctx.is_null() {
         let mut completion = unsafe { Box::from_raw(ctx.cast::<SinkCompletion>()) };
         if let Some(sender) = completion.sender.take() {
             let error = match error {
-                crate::cxx::streamer::RTCTrackSinkError::RTCTrackSinkErrorNone => None,
+                crate::cxx::RTCTrackSinkError::RTCTrackSinkErrorNone => None,
                 error => Some(error.into()),
             };
             let _ = sender.send(error);
@@ -690,16 +673,16 @@ macro_rules! track_callback {
 
 track_callback!(
     add_track_callback,
-    crate::cxx::streamer::RTCTrackAddError,
+    crate::cxx::RTCTrackAddError,
     TrackAddError,
-    crate::cxx::streamer::RTCTrackAddError::RTCTrackAddErrorNone,
+    crate::cxx::RTCTrackAddError::RTCTrackAddErrorNone,
     "add track"
 );
 track_callback!(
     remove_track_callback,
-    crate::cxx::streamer::RTCTrackRemoveError,
+    crate::cxx::RTCTrackRemoveError,
     TrackRemoveError,
-    crate::cxx::streamer::RTCTrackRemoveError::RTCTrackRemoveErrorNone,
+    crate::cxx::RTCTrackRemoveError::RTCTrackRemoveErrorNone,
     "remove track"
 );
 
@@ -735,7 +718,7 @@ impl RTCPeerConnection {
         }));
 
         unsafe {
-            crate::cxx::streamer::rtc_add_media_stream_track(
+            crate::cxx::rtc_add_media_stream_track(
                 self.as_ptr().cast_mut(),
                 raw_track.cast_mut().cast(),
                 stream_id.as_ptr(),
@@ -792,7 +775,7 @@ impl RTCPeerConnection {
         max_framerate: f64,
     ) -> bool {
         unsafe {
-            crate::cxx::streamer::rtc_set_video_track_sender_params(
+            crate::cxx::rtc_set_video_track_sender_params(
                 self.as_ptr().cast_mut(),
                 track.as_ptr().cast_mut().cast(),
                 min_bitrate_bps,
@@ -830,7 +813,7 @@ impl RTCPeerConnection {
         }));
 
         unsafe {
-            crate::cxx::streamer::rtc_remove_media_stream_track(
+            crate::cxx::rtc_remove_media_stream_track(
                 self.as_ptr().cast_mut(),
                 raw_track.cast_mut().cast(),
                 Some(remove_track_callback),
@@ -853,7 +836,7 @@ impl RTCPeerConnection {
     pub(crate) fn clear_tracks(&mut self) {
         for track in self.take_tracks() {
             unsafe {
-                crate::cxx::streamer::rtc_detach_media_stream_track(
+                crate::cxx::rtc_detach_media_stream_track(
                     self.as_ptr().cast_mut(),
                     track.raw().cast_mut().cast(),
                 )

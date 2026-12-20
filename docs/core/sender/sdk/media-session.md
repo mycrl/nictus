@@ -134,7 +134,7 @@ cargo test -p nictus-core --doc
 cargo clippy -p nictus-core --all-targets -- -D warnings
 ```
 
-When changing `core/sender/cxx/streamer/rtc.h`, update both ABI version constants and rebuild the native librtc bridge.
+When changing `core/sender/cxx/rtc.h`, update both ABI version constants and rebuild the native librtc bridge.
 
 ## Related Documents
 

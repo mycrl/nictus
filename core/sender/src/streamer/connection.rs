@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     codec::VideoCodecId,
-    cxx::streamer::{BundelPolicy, IceTransportPolicy, RtcpMuxPolicy},
+    cxx::{BundelPolicy, IceTransportPolicy, RtcpMuxPolicy},
     streamer::{
         codec::{
             RTCVideoCodecFactories,
@@ -490,9 +490,9 @@ impl RTCPeerConnection {
         let convert = |value: Option<u32>| value.map(|value| value as i32).unwrap_or(-1);
 
         unsafe {
-            crate::cxx::streamer::rtc_set_peer_connection_bitrate(
+            crate::cxx::rtc_set_peer_connection_bitrate(
                 self.as_ptr().cast_mut(),
-                crate::cxx::streamer::RTCBitrateSettings {
+                crate::cxx::RTCBitrateSettings {
                     min_bitrate_bps: convert(settings.min_bitrate_bps),
                     start_bitrate_bps: convert(settings.start_bitrate_bps),
                     max_bitrate_bps: convert(settings.max_bitrate_bps),
@@ -584,7 +584,7 @@ impl RTCPeerConnection {
             .iter()
             .zip(&url_ptrs)
             .map(
-                |((urls, username, credential), urls_ptr)| crate::cxx::streamer::RTCIceServer {
+                |((urls, username, credential), urls_ptr)| crate::cxx::RTCIceServer {
                     credential: optional_cstring_as_ptr(credential.as_ref()),
                     username: optional_cstring_as_ptr(username.as_ref()),
                     urls: urls_ptr.as_ptr(),
@@ -600,7 +600,7 @@ impl RTCPeerConnection {
             .transpose()
             .map_err(RTCError::NulError)?;
 
-        let config = crate::cxx::streamer::RTCPeerConnectionConfigure {
+        let config = crate::cxx::RTCPeerConnectionConfigure {
             bundle_policy: config.bundle_policy,
             ice_transport_policy: config.ice_transport_policy,
             rtcp_mux_policy: config.rtcp_mux_policy,
@@ -615,8 +615,8 @@ impl RTCPeerConnection {
             field_trials: optional_cstring_as_ptr(field_trials.as_ref()),
         };
 
-        let codecs = crate::cxx::streamer::RTCVideoCodecImplementation {
-            size: std::mem::size_of::<crate::cxx::streamer::RTCVideoCodecImplementation>(),
+        let codecs = crate::cxx::RTCVideoCodecImplementation {
+            size: std::mem::size_of::<crate::cxx::RTCVideoCodecImplementation>(),
             encoder: codecs
                 .encoder
                 .map(IEncoderFactoryHandle::create)
@@ -629,7 +629,7 @@ impl RTCPeerConnection {
 
         let observer = Observer::new(observer);
         let raw = unsafe {
-            crate::cxx::streamer::rtc_create_peer_connection_with_codecs(
+            crate::cxx::rtc_create_peer_connection_with_codecs(
                 ptr::from_ref(&config),
                 ptr::from_ref(&codecs),
                 observer.as_ptr(),
@@ -722,6 +722,6 @@ impl Drop for RTCPeerConnection {
 
         self.clear_tracks();
 
-        unsafe { crate::cxx::streamer::rtc_close_peer_connection(self.raw.cast_mut()) };
+        unsafe { crate::cxx::rtc_close_peer_connection(self.raw.cast_mut()) };
     }
 }

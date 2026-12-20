@@ -24,7 +24,7 @@ Read this page before changing the librtc ABI version, native peer configuration
 | SDP and ICE wrappers             | `core/sender/src/streamer/description.rs` |
 | Observer bridge                  | `core/sender/src/streamer/observer.rs`    |
 | Logging bridge                   | `core/sender/src/streamer/logger.rs`      |
-| C ABI declarations               | `core/sender/cxx/streamer/rtc.h`          |
+| C ABI declarations               | `core/sender/cxx/rtc.h`                   |
 
 ## Design
 
@@ -32,7 +32,7 @@ Read this page before changing the librtc ABI version, native peer configuration
 
 The Rust constant and C header currently declare ABI version 20. `streamer::initialize()` calls `rtc_get_abi_version()` before using other librtc functions. A mismatch returns both expected and actual versions.
 
-Any layout or semantic change to `core/sender/cxx/streamer/rtc.h` must update both ABI constants and rebuild the native bridge.
+Any layout or semantic change to `core/sender/cxx/rtc.h` must update both ABI constants and rebuild the native bridge.
 
 ### Runtime-Independent Futures
 

@@ -1,6 +1,6 @@
 # Textures and Slots
 
-> HAL texture leases decouple a WGC frame callback from downstream encoding; a reusable slot pool bounds in-flight frames and drops new work when full instead of increasing latency.
+> Graphics texture leases decouple a WGC frame callback from downstream encoding; a reusable slot pool bounds in-flight frames and drops new work when full instead of increasing latency.
 
 ## Read This When
 
@@ -18,9 +18,9 @@ Read this page before changing texture formats, conversion targets, slot counts,
 
 | Item                           | Path                                   |
 | ------------------------------ | -------------------------------------- |
-| Texture and frame buffer types | `core/sender/src/hal/mod.rs`           |
-| Slot pool                      | `core/sender/src/hal/texture_slots.rs` |
-| libplacebo converter           | `core/sender/src/convert/video.rs`     |
+| Texture and frame buffer types | `core/sender/src/graphics/mod.rs`           |
+| Slot pool                      | `core/sender/src/graphics/texture_slots.rs` |
+| D3D11 Video Processor converter| `core/sender/src/convert/video.rs`          |
 | WGC producer                   | `core/sender/src/capture/video.rs`     |
 
 ## Design
@@ -58,7 +58,9 @@ The slot pool preallocates single-mip, single-sample, default-usage textures wit
 
 `TextureSlots::new` validates non-zero dimensions and slot count. NV12 requires even width and height.
 
-It creates one `HardwareConverter` and shares that converter among slots. The converter mutex serializes libplacebo conversion while allowing the immediate context itself to be shared across subsystems.
+It creates one `HardwareConverter` and shares that converter among slots. The
+converter mutex serializes D3D11 Video Processor conversion while allowing the
+immediate context itself to be shared across subsystems.
 
 ### Preparing a Capture Frame
 

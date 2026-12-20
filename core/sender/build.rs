@@ -3,87 +3,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-type BuildResult<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-fn build_convert() -> BuildResult<()> {
-    println!("cargo:rerun-if-changed=cxx/convert");
-    println!("cargo:rerun-if-env-changed=LIBPLACEBO_DIR");
-    println!("cargo:rerun-if-env-changed=FFMPEG_DIR");
-
-    let out_dir = PathBuf::from(env::var("OUT_DIR")?);
-    let ffmpeg_dir = env::var("FFMPEG_DIR")?;
-    let libplacebo_dir = env::var("LIBPLACEBO_DIR")?;
-
-    println!(
-        "cargo:rustc-link-search=native={}",
-        joined(&ffmpeg_dir, "lib")
-    );
-
-    println!(
-        "cargo:rustc-link-search=native={}",
-        joined(&libplacebo_dir, "lib")
-    );
-
-    println!("cargo:rustc-link-lib=static=libplacebo");
-    for library in [
-        "shaderc",
-        "glslang",
-        "SPIRV-Tools-opt",
-        "SPIRV-Tools",
-        "shaderc_util",
-        "spirv-cross-c",
-        "spirv-cross-core",
-        "spirv-cross-glsl",
-        "spirv-cross-hlsl",
-        "spirv-cross-msl",
-        "spirv-cross-cpp",
-        "spirv-cross-reflect",
-        "spirv-cross-util",
-    ] {
-        println!("cargo:rustc-link-lib=static={library}");
-    }
-
-    println!("cargo:rustc-link-lib=dylib=avutil");
-    println!("cargo:rustc-link-lib=dylib=d3d11");
-    println!("cargo:rustc-link-lib=dylib=dxgi");
-    println!("cargo:rustc-link-lib=dylib=shlwapi");
-    println!("cargo:rustc-link-lib=dylib=version");
-
-    cc::Build::new()
-        .file("cxx/convert/convert.cpp")
-        .cpp(true)
-        .warnings(false)
-        .static_crt(true)
-        .define("PL_STATIC", None)
-        .include("cxx/convert")
-        .include(joined(&ffmpeg_dir, "include"))
-        .include(joined(&libplacebo_dir, "include"))
-        .compile("placebo_convert");
-
-    bindgen::Builder::default()
-        .default_enum_style(bindgen::EnumVariation::Rust {
-            non_exhaustive: false,
-        })
-        .generate_comments(true)
-        .clang_arg("-fparse-all-comments")
-        .prepend_enum_name(false)
-        .size_t_is_usize(true)
-        .header("cxx/convert/convert.h")
-        .generate()?
-        .write_to_file(out_dir.join("convert_bindings.rs"))?;
-
-    Ok(())
-}
-
-fn build_streamer() -> BuildResult<()> {
-    println!("cargo:rerun-if-changed=cxx/streamer");
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    println!("cargo:rerun-if-changed=cxx");
     println!("cargo:rerun-if-env-changed=FFMPEG_DIR");
     println!("cargo:rerun-if-env-changed=WEBRTC_DIR");
 
     if env::var_os("CARGO_CFG_WINDOWS").is_none() {
-        return Err(
-            io::Error::other("the streamer C++ build currently supports Windows only").into(),
-        );
+        return Err(io::Error::other("the C++ build currently supports Windows only").into());
     }
 
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
@@ -117,7 +43,7 @@ fn build_streamer() -> BuildResult<()> {
     }
 
     {
-        let mut sources = fs::read_dir("cxx/streamer")?
+        let mut sources = fs::read_dir("cxx")?
             .filter_map(|entry| entry.ok())
             .map(|entry| entry.path())
             .filter(|path| path.extension().is_some_and(|extension| extension == "cpp"))
@@ -125,7 +51,7 @@ fn build_streamer() -> BuildResult<()> {
 
         sources.sort();
         if sources.is_empty() {
-            return Err(io::Error::other("no streamer C++ sources were found").into());
+            return Err(io::Error::other("no C++ sources were found").into());
         }
 
         let mut build = cc::Build::new();
@@ -144,7 +70,7 @@ fn build_streamer() -> BuildResult<()> {
                     Some("0")
                 },
             )
-            .include("cxx/streamer")
+            .include("cxx")
             .include(
                 Path::new(&webrtc_src)
                     .join("third_party")
@@ -206,7 +132,7 @@ fn build_streamer() -> BuildResult<()> {
             build.file(source);
         }
 
-        build.compile("nictus_streamer_cxx");
+        build.compile("nictus_cxx");
     }
 
     {
@@ -249,26 +175,10 @@ fn build_streamer() -> BuildResult<()> {
             .clang_arg("-fparse-all-comments")
             .prepend_enum_name(false)
             .size_t_is_usize(true)
-            .header("cxx/streamer/rtc.h")
+            .header("cxx/rtc.h")
             .generate()?
-            .write_to_file(out_dir.join("streamer_bindings.rs"))?;
+            .write_to_file(out_dir.join("bindings.rs"))?;
     }
-
-    Ok(())
-}
-
-fn joined(root: &str, next: &str) -> String {
-    Path::new(root)
-        .join(next)
-        .to_str()
-        .expect("CXX dependency paths must be valid UTF-8")
-        .replace("\\\\?\\", "")
-        .replace('\\', "/")
-}
-
-fn main() -> BuildResult<()> {
-    build_convert()?;
-    build_streamer()?;
 
     Ok(())
 }

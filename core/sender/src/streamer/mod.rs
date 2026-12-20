@@ -185,7 +185,7 @@ pub enum InitializeError {
 /// }
 /// ```
 pub fn initialize() -> Result<(), InitializeError> {
-    let abi_version = unsafe { crate::cxx::streamer::rtc_get_abi_version() };
+    let abi_version = unsafe { crate::cxx::rtc_get_abi_version() };
     if abi_version != crate::streamer::ABI_VERSION {
         return Err(InitializeError::AbiMismatch {
             expected: crate::streamer::ABI_VERSION,
@@ -196,7 +196,7 @@ pub fn initialize() -> Result<(), InitializeError> {
     crate::streamer::logger::set_log_handler();
 
     unsafe {
-        if !crate::cxx::streamer::rtc_initialize() {
+        if !crate::cxx::rtc_initialize() {
             return Err(InitializeError::InitializeFailed);
         }
     }
@@ -236,7 +236,7 @@ pub fn initialize() -> Result<(), InitializeError> {
 /// ```
 pub fn shutdown() {
     unsafe {
-        crate::cxx::streamer::rtc_shutdown();
+        crate::cxx::rtc_shutdown();
     }
 
     crate::streamer::logger::remove_log_handler();

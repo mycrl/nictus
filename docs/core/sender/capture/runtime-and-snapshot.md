@@ -38,7 +38,7 @@ Initialization is cached in a `OnceLock<Result<(), String>>`, so later calls ret
 - It returns tightly packed BGRA rows.
 - It is not used by continuous video capture.
 
-Live media uses WGC and the HAL path described in [Video capture](video.md).
+Live media uses WGC and the graphics path described in [Video capture](video.md).
 
 ## Implementation
 

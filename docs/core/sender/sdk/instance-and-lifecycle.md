@@ -23,7 +23,7 @@ Read this page before changing SDK startup, adapter selection, GPU ownership, mu
 | WinRT runtime setup                 | `core/sender/src/capture/mod.rs`  |
 | librtc initialization and ABI check | `core/sender/src/streamer/mod.rs` |
 | Encoder catalog                     | `core/sender/src/adapter.rs`      |
-| Shared graphics                     | `core/sender/src/hal/mod.rs`      |
+| Shared graphics                     | `core/sender/src/graphics/mod.rs` |
 
 ## Design
 
@@ -120,5 +120,5 @@ drop DesktopMediaSession / MediaSession values
 
 - [MediaSession](media-session.md)
 - [Desktop media session](desktop-session.md)
-- [Graphics](../hal/graphics.md)
+- [Graphics](../graphics/graphics.md)
 - [Lifecycle and threading](../../../architecture/lifecycle.md)

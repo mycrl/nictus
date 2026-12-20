@@ -24,7 +24,7 @@ use crate::{
         VideoFramePayload, VideoFrameType,
         encoder::{D3D11FrameDescriptor, texture_owner_free},
     },
-    hal::{Graphics, TextureFormat},
+    graphics::{Graphics, TextureFormat},
 };
 
 /// QSV encoder state for one stream.

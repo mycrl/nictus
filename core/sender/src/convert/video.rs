@@ -1,13 +1,10 @@
 //! Video format conversion.
 //!
 //! [`HardwareConverter`] performs D3D11 scaling and format conversion through
-//! libplacebo. [`SoftwareConverter`] turns row-padded NV12 into FFmpeg I420
-//! frames in system memory.
+//! `ID3D11VideoProcessor`. [`SoftwareConverter`] turns row-padded NV12 into
+//! FFmpeg I420 frames in system memory.
 
-use std::{
-    ffi::{CStr, c_int},
-    ptr::{NonNull, null_mut},
-};
+use std::{mem::ManuallyDrop, ptr::null_mut, sync::Arc};
 
 use ffmpeg_sys_next::{
     AVFrame,
@@ -16,22 +13,62 @@ use ffmpeg_sys_next::{
 };
 
 use windows::{
-    Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D},
-    core::Interface,
+    Win32::{
+        Foundation::RECT,
+        Graphics::{
+            Direct3D11::{
+                D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ,
+                D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV,
+                D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
+                D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_CONTENT_DESC,
+                D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT, D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT,
+                D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC,
+                D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC,
+                D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_STREAM,
+                D3D11_VIDEO_USAGE_PLAYBACK_NORMAL, D3D11_VPIV_DIMENSION_TEXTURE2D,
+                D3D11_VPOV_DIMENSION_TEXTURE2D, ID3D11Texture2D, ID3D11VideoContext,
+                ID3D11VideoContext1, ID3D11VideoDevice, ID3D11VideoProcessor,
+                ID3D11VideoProcessorEnumerator, ID3D11VideoProcessorEnumerator1,
+                ID3D11VideoProcessorInputView, ID3D11VideoProcessorOutputView,
+            },
+            Dxgi::Common::{
+                DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+                DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, DXGI_FORMAT,
+                DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_FORMAT_R8G8B8A8_UNORM,
+                DXGI_RATIONAL, DXGI_SAMPLE_DESC,
+            },
+        },
+    },
+    core::{BOOL, Interface},
 };
 
-const SWS_BILINEAR: i32 = 2;
+use crate::graphics::{FrameBuffer, Graphics, Texture, TextureFormat};
 
-/// Errors returned by the libplacebo D3D11 wrapper.
+const SWS_BILINEAR: i32 = 2;
+const PROCESSOR_FRAME_RATE: DXGI_RATIONAL = DXGI_RATIONAL {
+    Numerator: 60,
+    Denominator: 1,
+};
+
+/// Errors returned by the D3D11 video processor wrapper.
 #[derive(Debug, thiserror::Error)]
 pub enum HardwareConverterError {
-    /// Converter or renderer creation failed.
-    #[error("libplacebo converter creation failed: {0}")]
+    /// The D3D11 video processor could not be initialized.
+    #[error("D3D11 video converter creation failed: {0}")]
     Create(&'static str),
 
-    /// Texture validation, wrapping, or rendering failed.
-    #[error("libplacebo conversion failed: {0}")]
+    /// The source and target textures could not be processed.
+    #[error("D3D11 video conversion failed: {0}")]
     Convert(&'static str),
+}
+
+struct ProcessorState {
+    enumerator: ID3D11VideoProcessorEnumerator1,
+    processor: ID3D11VideoProcessor,
+    input_width: u32,
+    input_height: u32,
+    output_width: u32,
+    output_height: u32,
 }
 
 /// Reusable D3D11 scaling and format converter.
@@ -56,20 +93,26 @@ pub enum HardwareConverterError {
 /// # Example
 ///
 /// ```no_run
-/// use nictus_core::convert::video::HardwareConverter;
-/// # use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D};
+/// use std::sync::Arc;
+///
+/// use nictus_core::{convert::video::HardwareConverter, graphics::Graphics};
+/// # use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 /// # fn convert(
-/// #     device: &ID3D11Device,
+/// #     graphics: Arc<Graphics>,
 /// #     source: &ID3D11Texture2D,
 /// #     target: &ID3D11Texture2D,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
-/// let mut converter = HardwareConverter::new(device)?;
+/// let mut converter = HardwareConverter::new(graphics)?;
 /// converter.convert(source, target)?;
 /// # Ok(())
 /// # }
 /// ```
 pub struct HardwareConverter {
-    raw: NonNull<crate::cxx::convert::plx_converter>,
+    graphics: Arc<Graphics>,
+    device: ID3D11VideoDevice,
+    context: ID3D11VideoContext,
+    context1: ID3D11VideoContext1,
+    processor: Option<ProcessorState>,
 }
 
 // The converter can move to another thread as long as it is not used
@@ -77,24 +120,35 @@ pub struct HardwareConverter {
 unsafe impl Send for HardwareConverter {}
 
 impl HardwareConverter {
-    /// Creates a reusable converter around an existing D3D11 device.
-    ///
-    /// libplacebo takes its own reference to the device.
-    pub fn new(device: &ID3D11Device) -> Result<Self, HardwareConverterError> {
-        let mut raw = std::ptr::null_mut();
-        let status = unsafe {
-            crate::cxx::convert::plx_converter_create(device.as_raw(), std::ptr::from_mut(&mut raw))
-        };
+    /// Creates a reusable converter on the shared [`Graphics`] device.
+    pub fn new(graphics: Arc<Graphics>) -> Result<Self, HardwareConverterError> {
+        let device = graphics
+            .device()
+            .cast::<ID3D11VideoDevice>()
+            .map_err(|_| HardwareConverterError::Create("D3D11 video device is unavailable"))?;
 
-        if status != 0 {
-            return Err(HardwareConverterError::Create(Self::status_message(status)));
-        }
+        let context = graphics
+            .context()
+            .cast::<ID3D11VideoContext>()
+            .map_err(|_| HardwareConverterError::Create("D3D11 video context is unavailable"))?;
 
-        NonNull::new(raw)
-            .map(|raw| Self { raw })
-            .ok_or(HardwareConverterError::Create(
-                "converter returned a null handle",
-            ))
+        let context1 = graphics
+            .context()
+            .cast::<ID3D11VideoContext1>()
+            .map_err(|_| HardwareConverterError::Create("D3D11.1 video context is unavailable"))?;
+
+        Ok(Self {
+            graphics,
+            device,
+            context,
+            context1,
+            processor: None,
+        })
+    }
+
+    /// Returns the shared graphics device used by this converter.
+    pub fn graphics(&self) -> &Arc<Graphics> {
+        &self.graphics
     }
 
     /// Scales and converts `source` into `target`.
@@ -106,35 +160,488 @@ impl HardwareConverter {
         source: &ID3D11Texture2D,
         target: &ID3D11Texture2D,
     ) -> Result<(), HardwareConverterError> {
-        let status = unsafe {
-            crate::cxx::convert::plx_convert(self.raw.as_ptr(), source.as_raw(), target.as_raw())
+        let source_desc = unsafe {
+            let mut description = D3D11_TEXTURE2D_DESC::default();
+            source.GetDesc(&mut description);
+            description
         };
-        if status == 0 {
-            Ok(())
-        } else {
-            Err(HardwareConverterError::Convert(Self::status_message(
-                status,
-            )))
+
+        let target_desc = unsafe {
+            let mut description = D3D11_TEXTURE2D_DESC::default();
+            target.GetDesc(&mut description);
+            description
+        };
+
+        Self::validate_textures(&source_desc, &target_desc)?;
+        self.ensure_processor(
+            source_desc.Width,
+            source_desc.Height,
+            target_desc.Width,
+            target_desc.Height,
+        )?;
+
+        let input_color_space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+        let output_color_space = match target_desc.Format {
+            DXGI_FORMAT_NV12 => DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
+            _ => DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+        };
+
+        let processor = self
+            .processor
+            .as_ref()
+            .ok_or(HardwareConverterError::Convert(
+                "video processor state is unavailable",
+            ))?;
+
+        Self::check_format(
+            &processor.enumerator,
+            source_desc.Format,
+            D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT,
+        )?;
+
+        Self::check_format(
+            &processor.enumerator,
+            target_desc.Format,
+            D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT,
+        )?;
+
+        let supported = unsafe {
+            processor.enumerator.CheckVideoProcessorFormatConversion(
+                source_desc.Format,
+                input_color_space,
+                target_desc.Format,
+                output_color_space,
+            )
         }
+        .map_err(|_| HardwareConverterError::Convert("format conversion check failed"))?;
+        if !supported.as_bool() {
+            return Err(HardwareConverterError::Convert(
+                "source format or color space cannot be converted to the target",
+            ));
+        }
+
+        let input_view = Self::create_input_view(&self.device, &processor.enumerator, source)?;
+        let output_view = Self::create_output_view(&self.device, &processor.enumerator, target)?;
+
+        let source_rect = Self::texture_rect(source_desc.Width, source_desc.Height)?;
+        let target_rect = Self::texture_rect(target_desc.Width, target_desc.Height)?;
+        unsafe {
+            self.context.VideoProcessorSetStreamFrameFormat(
+                &processor.processor,
+                0,
+                D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+            );
+
+            self.context.VideoProcessorSetStreamSourceRect(
+                &processor.processor,
+                0,
+                true,
+                Some(&source_rect),
+            );
+
+            self.context.VideoProcessorSetStreamDestRect(
+                &processor.processor,
+                0,
+                true,
+                Some(&target_rect),
+            );
+
+            self.context1.VideoProcessorSetStreamColorSpace1(
+                &processor.processor,
+                0,
+                input_color_space,
+            );
+
+            self.context1
+                .VideoProcessorSetOutputColorSpace1(&processor.processor, output_color_space);
+        }
+
+        let stream = D3D11_VIDEO_PROCESSOR_STREAM {
+            Enable: BOOL(1),
+            pInputSurface: ManuallyDrop::new(Some(input_view)),
+            ..Default::default()
+        };
+
+        let result = unsafe {
+            self.context.VideoProcessorBlt(
+                &processor.processor,
+                &output_view,
+                0,
+                std::slice::from_ref(&stream),
+            )
+        };
+
+        let input_view = ManuallyDrop::into_inner(stream.pInputSurface);
+        drop(input_view);
+
+        result.map_err(|_| HardwareConverterError::Convert("video processor blit failed"))
     }
 
-    fn status_message(status: c_int) -> &'static str {
-        let message = unsafe { crate::cxx::convert::plx_status_string(status) };
-        if message.is_null() {
-            return "unknown libplacebo error";
+    fn validate_textures(
+        source: &D3D11_TEXTURE2D_DESC,
+        target: &D3D11_TEXTURE2D_DESC,
+    ) -> Result<(), HardwareConverterError> {
+        if source.Width == 0
+            || source.Height == 0
+            || target.Width == 0
+            || target.Height == 0
+            || source.MipLevels != 1
+            || target.MipLevels != 1
+            || source.SampleDesc.Count != 1
+            || target.SampleDesc.Count != 1
+            || source.Usage != D3D11_USAGE_DEFAULT
+            || target.Usage != D3D11_USAGE_DEFAULT
+            || !matches!(
+                source.Format,
+                DXGI_FORMAT_B8G8R8A8_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM
+            )
+            || !matches!(
+                target.Format,
+                DXGI_FORMAT_B8G8R8A8_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_NV12
+            )
+        {
+            return Err(HardwareConverterError::Convert(
+                "unsupported texture format or resource flags",
+            ));
         }
 
-        unsafe { CStr::from_ptr(message) }
-            .to_str()
-            .unwrap_or("unknown libplacebo error")
+        if target.Format == DXGI_FORMAT_NV12
+            && (!target.Width.is_multiple_of(2) || !target.Height.is_multiple_of(2))
+        {
+            return Err(HardwareConverterError::Convert(
+                "NV12 target dimensions must be even",
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn ensure_processor(
+        &mut self,
+        input_width: u32,
+        input_height: u32,
+        output_width: u32,
+        output_height: u32,
+    ) -> Result<(), HardwareConverterError> {
+        if self.processor.as_ref().is_some_and(|processor| {
+            processor.input_width == input_width
+                && processor.input_height == input_height
+                && processor.output_width == output_width
+                && processor.output_height == output_height
+        }) {
+            return Ok(());
+        }
+
+        let description = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+            InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+            InputFrameRate: PROCESSOR_FRAME_RATE,
+            InputWidth: input_width,
+            InputHeight: input_height,
+            OutputFrameRate: PROCESSOR_FRAME_RATE,
+            OutputWidth: output_width,
+            OutputHeight: output_height,
+            Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+        };
+
+        let enumerator = unsafe { self.device.CreateVideoProcessorEnumerator(&description) }
+            .map_err(|_| {
+                HardwareConverterError::Create("video processor enumerator is unavailable")
+            })?;
+
+        let enumerator1 = enumerator
+            .cast::<ID3D11VideoProcessorEnumerator1>()
+            .map_err(|_| {
+                HardwareConverterError::Create("D3D11.1 video processor enumerator is unavailable")
+            })?;
+
+        let processor = unsafe { self.device.CreateVideoProcessor(&enumerator1, 0) }
+            .map_err(|_| HardwareConverterError::Create("video processor is unavailable"))?;
+
+        self.processor = Some(ProcessorState {
+            enumerator: enumerator1,
+            processor,
+            input_width,
+            input_height,
+            output_width,
+            output_height,
+        });
+
+        Ok(())
+    }
+
+    fn check_format(
+        enumerator: &ID3D11VideoProcessorEnumerator,
+        format: DXGI_FORMAT,
+        required: D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT,
+    ) -> Result<(), HardwareConverterError> {
+        let support = unsafe { enumerator.CheckVideoProcessorFormat(format) }
+            .map_err(|_| HardwareConverterError::Convert("video processor format check failed"))?;
+        if support & required.0 as u32 == 0 {
+            return Err(HardwareConverterError::Convert(
+                "video processor does not support the required texture format",
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn create_input_view(
+        video_device: &ID3D11VideoDevice,
+        enumerator: &ID3D11VideoProcessorEnumerator,
+        texture: &ID3D11Texture2D,
+    ) -> Result<ID3D11VideoProcessorInputView, HardwareConverterError> {
+        let description = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+            FourCC: 0,
+            ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+            Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
+                Texture2D: D3D11_TEX2D_VPIV {
+                    MipSlice: 0,
+                    ArraySlice: 0,
+                },
+            },
+        };
+
+        let mut view = None;
+        unsafe {
+            video_device.CreateVideoProcessorInputView(
+                texture,
+                enumerator,
+                &description,
+                Some(&mut view),
+            )
+        }
+        .map_err(|_| {
+            HardwareConverterError::Convert("failed to create video processor input view")
+        })?;
+
+        view.ok_or(HardwareConverterError::Convert(
+            "video processor returned no input view",
+        ))
+    }
+
+    fn create_output_view(
+        video_device: &ID3D11VideoDevice,
+        enumerator: &ID3D11VideoProcessorEnumerator,
+        texture: &ID3D11Texture2D,
+    ) -> Result<ID3D11VideoProcessorOutputView, HardwareConverterError> {
+        let description = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+            ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+            Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
+                Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
+            },
+        };
+
+        let mut view = None;
+        unsafe {
+            video_device.CreateVideoProcessorOutputView(
+                texture,
+                enumerator,
+                &description,
+                Some(&mut view),
+            )
+        }
+        .map_err(|_| {
+            HardwareConverterError::Convert("failed to create video processor output view")
+        })?;
+
+        view.ok_or(HardwareConverterError::Convert(
+            "video processor returned no output view",
+        ))
+    }
+
+    fn texture_rect(width: u32, height: u32) -> Result<RECT, HardwareConverterError> {
+        let width = i32::try_from(width).map_err(|_| {
+            HardwareConverterError::Convert("texture width exceeds processor range")
+        })?;
+
+        let height = i32::try_from(height).map_err(|_| {
+            HardwareConverterError::Convert("texture height exceeds processor range")
+        })?;
+
+        Ok(RECT {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: height,
+        })
     }
 }
 
-impl Drop for HardwareConverter {
-    fn drop(&mut self) {
-        unsafe {
-            crate::cxx::convert::plx_converter_destroy(self.raw.as_ptr());
+#[derive(Debug, thiserror::Error)]
+pub enum TextureDownloadError {
+    #[error(transparent)]
+    Windows(#[from] windows::core::Error),
+
+    #[error(transparent)]
+    Converter(#[from] HardwareConverterError),
+
+    #[error("D3D11 texture creation returned no texture")]
+    TextureCreationFailed,
+
+    #[error("texture belongs to a different D3D11 device")]
+    DeviceMismatch,
+
+    #[error("texture cannot be downloaded with the requested geometry")]
+    InvalidFrame,
+}
+
+/// Converts one producer-independent texture into a CPU-readable NV12 buffer.
+pub struct TextureDownloader {
+    graphics: Arc<Graphics>,
+    converter: HardwareConverter,
+}
+
+impl TextureDownloader {
+    pub fn new(graphics: Arc<Graphics>) -> Result<Self, HardwareConverterError> {
+        let converter = HardwareConverter::new(graphics.clone())?;
+
+        Ok(Self {
+            graphics,
+            converter,
+        })
+    }
+
+    pub fn download_nv12(
+        &mut self,
+        texture: &Texture,
+        width: u32,
+        height: u32,
+    ) -> Result<FrameBuffer, TextureDownloadError> {
+        if width == 0 || height == 0 || !width.is_multiple_of(2) || !height.is_multiple_of(2) {
+            return Err(TextureDownloadError::InvalidFrame);
         }
+
+        if !Arc::ptr_eq(texture.graphics(), &self.graphics) {
+            return Err(TextureDownloadError::DeviceMismatch);
+        }
+
+        let (source, source_subresource) = match texture.texture_format() {
+            TextureFormat::BGRA | TextureFormat::RGBA => {
+                if texture.array_index() != 0 {
+                    return Err(TextureDownloadError::InvalidFrame);
+                }
+
+                let target = {
+                    let mut texture = None;
+                    unsafe {
+                        self.graphics.device().CreateTexture2D(
+                            &D3D11_TEXTURE2D_DESC {
+                                Width: width,
+                                Height: height,
+                                MipLevels: 1,
+                                ArraySize: 1,
+                                Format: DXGI_FORMAT_NV12,
+                                SampleDesc: DXGI_SAMPLE_DESC {
+                                    Count: 1,
+                                    Quality: 0,
+                                },
+                                Usage: D3D11_USAGE_DEFAULT,
+                                BindFlags: (D3D11_BIND_RENDER_TARGET.0
+                                    | D3D11_BIND_SHADER_RESOURCE.0)
+                                    as u32,
+                                CPUAccessFlags: 0,
+                                MiscFlags: 0,
+                            },
+                            None,
+                            Some(&mut texture),
+                        )?;
+                    }
+
+                    texture.ok_or(TextureDownloadError::TextureCreationFailed)?
+                };
+
+                self.converter.convert(texture.as_raw(), &target)?;
+
+                unsafe {
+                    self.graphics.context().Flush();
+                }
+
+                (target, 0)
+            }
+            TextureFormat::NV12 if texture.width() == width && texture.height() == height => {
+                (texture.as_raw().clone(), texture.array_index())
+            }
+            TextureFormat::NV12 => return Err(TextureDownloadError::InvalidFrame),
+        };
+
+        let staging = {
+            let mut texture = None;
+            unsafe {
+                self.graphics.device().CreateTexture2D(
+                    &D3D11_TEXTURE2D_DESC {
+                        Width: width,
+                        Height: height,
+                        MipLevels: 1,
+                        ArraySize: 1,
+                        Format: DXGI_FORMAT_NV12,
+                        SampleDesc: DXGI_SAMPLE_DESC {
+                            Count: 1,
+                            Quality: 0,
+                        },
+                        Usage: D3D11_USAGE_STAGING,
+                        BindFlags: 0,
+                        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                        MiscFlags: 0,
+                    },
+                    None,
+                    Some(&mut texture),
+                )?;
+            }
+
+            texture.ok_or(TextureDownloadError::TextureCreationFailed)?
+        };
+
+        unsafe {
+            self.graphics.context().CopySubresourceRegion(
+                &staging,
+                0,
+                0,
+                0,
+                0,
+                &source,
+                source_subresource,
+                None,
+            );
+        }
+
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        unsafe {
+            self.graphics
+                .context()
+                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+        }
+
+        let row_pitch = mapped.RowPitch as usize;
+        let width_usize = width as usize;
+        let height_usize = height as usize;
+        if row_pitch < width_usize || mapped.pData.is_null() {
+            unsafe {
+                self.graphics.context().Unmap(&staging, 0);
+            }
+
+            return Err(TextureDownloadError::InvalidFrame);
+        }
+
+        let required = row_pitch
+            .checked_mul(height_usize)
+            .and_then(|size| size.checked_add(row_pitch.checked_mul(height_usize / 2)?))
+            .ok_or(TextureDownloadError::InvalidFrame)?;
+
+        let mapped_len = (mapped.DepthPitch as usize).max(required);
+        let data = unsafe {
+            let data = std::slice::from_raw_parts(mapped.pData.cast::<u8>(), mapped_len).to_vec();
+
+            self.graphics.context().Unmap(&staging, 0);
+
+            data
+        };
+
+        Ok(FrameBuffer {
+            data: Arc::from(data.into_boxed_slice()),
+            row_pitch: row_pitch as u32,
+            width,
+            height,
+        })
     }
 }
 

@@ -40,16 +40,11 @@ Read this page before changing the public browser API, configuration fields, out
 `MediaSessionConfig.output` is an asynchronous application-owned provider:
 
 ```ts
-(kind: "webgpu" | "video") => HTMLCanvasElement | HTMLVideoElement;
+() => HTMLCanvasElement | Promise<HTMLCanvasElement>;
 ```
 
-The SDK requests only the backend it has selected. The application mounts and removes the returned element.
-
-`renderBackend` values:
-
-- `auto`: probe WebGPU, then request a video element only if WebGPU is unavailable.
-- `webgpu`: force canvas presentation.
-- `video`: force native video playback.
+The SDK probes WebGPU before calling the provider, then configures the returned
+canvas for presentation. The application mounts and removes the canvas.
 
 ### Input Independence
 
@@ -80,7 +75,7 @@ It republishes `controlchange`, `hostcursorchange`, `pointercapturechange`, `aud
 
 `MediaSession.open`:
 
-1. Creates `MediaOutputController` from the provider and selected backend.
+1. Creates `MediaOutputController` from the provider and optional frame processor.
 2. Opens `MediaSessionBackend`.
 3. Closes output controller if backend creation fails.
 4. Constructs the media facade and event forwarding.
@@ -123,15 +118,15 @@ remove backend/session listeners
 | --------------------- | --------------------------------------------- |
 | Application provider  | Supplies session metadata and signal streams  |
 | `MediaSessionBackend` | Owns peer, signaling, stats, and jitter       |
-| Render controller     | Selects and owns WebGPU or video output       |
+| Render controller     | Owns WebGPU presentation on the provided canvas |
 | Input controller      | Captures and encodes browser events           |
 | Stats sampler         | Shares periodic RTC sampling across consumers |
 
 ## Invariants and Failure Handling
 
 - `MediaSessionConfig.output` is mandatory.
-- Explicit `video` mode rejects a frame processor.
-- `auto` fallback happens only for `WebGpuUnavailableError`.
+- WebGPU initialization failures prevent session creation.
+- `FrameTextureProcessor` runs in the WebGPU presentation pipeline.
 - The SDK never mounts the output element; the application owns DOM lifecycle.
 - Session start is explicit and only begins negotiation.
 - Fatal renderer errors close the whole session.
@@ -150,4 +145,4 @@ Pointer Lock, audio autoplay, WebGPU, and codec behavior require browser validat
 
 - [Session backend](session-backend.md)
 - [Peer and signaling](../session/peer-signaling.md)
-- [Render backends](../render/backend.md)
+- [Canvas output controller](../render/controller.md)

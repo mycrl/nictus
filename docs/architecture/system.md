@@ -27,9 +27,9 @@ Nictus has four cooperating planes:
 | Browser SDK           | `core/receiver/src/index.ts`           |
 | Browser media session | `core/receiver/src/media/session.ts`   |
 | Gateway protocol      | `gateway/src/lib.rs`                   |
-| Agent application     | `apps/agent/src/agent.rs`              |
-| Broker application    | `apps/broker/src/transport.rs`         |
-| Console application   | `apps/console/src/services/gateway.ts` |
+| Agent application     | `app/agent/src/main.rs`                    |
+| Broker application    | `app/broker/src/transport.rs`              |
+| Console application   | `app/console/src/services/gateway.ts`      |
 
 ## Design
 
@@ -37,9 +37,9 @@ Nictus has four cooperating planes:
 
 The reusable implementation lives in `core/sender` and `core/receiver`. The reference applications compose those SDKs:
 
-- `apps/agent` loads `agent.toml`, registers capabilities, reconnects, and runs each session on its own thread.
-- `apps/broker` maintains online Agents, session occupancy, ICE configuration, previews, and signaling bridges.
-- `apps/console` owns discovery UI, input attachment, application output elements, and real statistics presentation.
+- `app/agent` parses command-line options, registers capabilities, reconnects, and runs each session on its own thread.
+- `app/broker` maintains online Agents, session occupancy, ICE configuration, previews, and signaling bridges.
+- `app/console` owns discovery UI, input attachment, application output elements, and real statistics presentation.
 
 ### Media Bypasses the Broker
 
@@ -59,7 +59,7 @@ The Agent starts the native SDK, constructs a shared `Nictus`, validates configu
 
 The Browser receiver normally acts as the WebRTC offerer. Its offer reaches the Agent through the Broker signaling bridge. `DesktopMediaSession::on_signal` applies the remote description, generates an answer, sets the local description, and emits the answer and local ICE candidates through the application's `MediaSessionSignaling` implementation.
 
-The native media path uses Windows Graphics Capture, reusable NV12 texture slots, libplacebo format conversion, a WebRTC video adapter, and an injected FFmpeg encoder factory. The browser consumes the decoded track through either `MediaStreamTrackProcessor` plus WebGPU or a native `<video>` element.
+The native media path uses Windows Graphics Capture, reusable NV12 texture slots, D3D11 Video Processor format conversion, a WebRTC video adapter, and an injected FFmpeg encoder factory. The browser consumes the decoded track through `MediaStreamTrackProcessor` and presents it with WebGPU on an application-provided canvas.
 
 System audio is captured from the Windows output loopback, resampled by FFmpeg, chunked as interleaved S16 PCM, and submitted to the WebRTC audio track.
 
@@ -73,7 +73,7 @@ Console UI
   -> WebSocket /api/console/stream
   -> Broker
   -> Agent WebSocket /api/agent/stream
-  -> apps/agent
+  -> app/agent
   -> nictus-core
 
 Console browser <======== WebRTC media ========> Agent nictus-core
@@ -87,7 +87,7 @@ Console browser --- input data channel --------> Agent input worker
 - The reference Broker permits at most one active session per Agent.
 - Media bytes never pass through the Broker.
 - An advertised codec must be backed by an encoder that opens successfully on the shared Graphics device.
-- `auto` presentation may fall back from WebGPU to native video; explicit `webgpu` mode does not silently fall back.
+- Browser presentation requires WebGPU and an application-provided canvas.
 - The Agent must stop capture before releasing WebRTC tracks and peer resources.
 
 ## Change Checklist

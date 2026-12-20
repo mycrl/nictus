@@ -4,7 +4,7 @@ use std::{ffi::c_void, fmt, mem::size_of, ptr, slice, sync::Arc};
 
 use crate::{
     codec::{AudioFrame, VideoFrame, VideoFramePayload, VideoFrameType},
-    hal::Texture,
+    graphics::Texture,
 };
 
 /// Failure while converting media values to or from their C ABI forms.
@@ -29,7 +29,7 @@ impl std::error::Error for MediaConversionError {}
 
 /// Owns the C frame wrapper while WebRTC consumes it.
 pub(crate) struct RawVideoFrame {
-    pub(crate) raw: crate::cxx::streamer::IVideoFrame,
+    pub(crate) raw: crate::cxx::IVideoFrame,
     owner: *mut c_void,
     release: Option<unsafe extern "C" fn(*mut c_void)>,
 }
@@ -39,7 +39,7 @@ impl RawVideoFrame {
         self.owner = ptr::null_mut();
     }
 
-    pub(crate) fn into_raw(mut self) -> crate::cxx::streamer::IVideoFrame {
+    pub(crate) fn into_raw(mut self) -> crate::cxx::IVideoFrame {
         self.disarm();
         unsafe { ptr::read(&self.raw) }
     }
@@ -68,17 +68,16 @@ pub(crate) fn video_frame_to_raw(
                 .cast_mut()
                 .cast::<c_void>();
 
-            raw.buffer_type =
-                crate::cxx::streamer::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeNative;
-            raw.native_frame = crate::cxx::streamer::RTCNativeVideoFrame {
-                kind: crate::cxx::streamer::RTCNativeFrameKind::RTCNativeFrameKindD3D11Texture,
+            raw.buffer_type = crate::cxx::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeNative;
+            raw.native_frame = crate::cxx::RTCNativeVideoFrame {
+                kind: crate::cxx::RTCNativeFrameKind::RTCNativeFrameKindD3D11Texture,
                 array_index: *array_index,
                 format: texture.format().0 as u32,
                 width: frame.width,
                 height: frame.height,
                 timestamp_us: frame.timestamp_us as i64,
                 rtp_timestamp: frame.rtp_timestamp,
-                texture_owner: crate::cxx::streamer::RTCVideoFrameOwner {
+                texture_owner: crate::cxx::RTCVideoFrameOwner {
                     context: owner,
                     release: Some(release_texture),
                 },
@@ -125,8 +124,7 @@ pub(crate) fn video_frame_to_raw(
                 return Err(MediaConversionError::InvalidVideoFrame);
             }
 
-            raw.buffer_type =
-                crate::cxx::streamer::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeI420;
+            raw.buffer_type = crate::cxx::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeI420;
             raw.plane_count = 3;
             raw.planes[0] = data.as_ptr();
             raw.planes[1] = unsafe { data.as_ptr().add(offsets[1]) };
@@ -145,7 +143,7 @@ pub(crate) fn video_frame_to_raw(
 
 /// Converts one borrowed C frame into an owned codec frame.
 pub(crate) fn video_frame_from_raw(
-    raw: &mut crate::cxx::streamer::IVideoFrame,
+    raw: &mut crate::cxx::IVideoFrame,
     ty: VideoFrameType,
 ) -> Result<VideoFrame, MediaConversionError> {
     if raw.width == 0 || raw.height == 0 || raw.timestamp < 0 {
@@ -153,10 +151,9 @@ pub(crate) fn video_frame_from_raw(
     }
 
     let payload = match raw.buffer_type {
-        crate::cxx::streamer::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeNative => {
+        crate::cxx::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeNative => {
             let native = &raw.native_frame;
-            if native.kind
-                != crate::cxx::streamer::RTCNativeFrameKind::RTCNativeFrameKindD3D11Texture
+            if native.kind != crate::cxx::RTCNativeFrameKind::RTCNativeFrameKindD3D11Texture
                 || native.width != raw.width
                 || native.height != raw.height
                 || native.texture_owner.context.is_null()
@@ -167,7 +164,7 @@ pub(crate) fn video_frame_from_raw(
 
             let array_index = native.array_index;
             let owner = native.texture_owner.context;
-            raw.native_frame.texture_owner = crate::cxx::streamer::RTCVideoFrameOwner {
+            raw.native_frame.texture_owner = crate::cxx::RTCVideoFrameOwner {
                 context: ptr::null_mut(),
                 release: None,
             };
@@ -178,7 +175,7 @@ pub(crate) fn video_frame_from_raw(
                 array_index,
             }
         }
-        crate::cxx::streamer::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeI420 => {
+        crate::cxx::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeI420 => {
             let (data, strides) = pack_i420(raw)?;
             VideoFramePayload::Software {
                 data: Arc::from(data.into_boxed_slice()),
@@ -197,9 +194,7 @@ pub(crate) fn video_frame_from_raw(
     })
 }
 
-fn pack_i420(
-    raw: &crate::cxx::streamer::IVideoFrame,
-) -> Result<(Vec<u8>, [u32; 3]), MediaConversionError> {
+fn pack_i420(raw: &crate::cxx::IVideoFrame) -> Result<(Vec<u8>, [u32; 3]), MediaConversionError> {
     if raw.plane_count < 3 {
         return Err(MediaConversionError::InvalidVideoFrame);
     }
@@ -266,14 +261,14 @@ unsafe extern "C" fn release_texture(context: *mut c_void) {
     }
 }
 
-fn zeroed_frame() -> crate::cxx::streamer::IVideoFrame {
+fn zeroed_frame() -> crate::cxx::IVideoFrame {
     unsafe { std::mem::zeroed() }
 }
 
-impl TryFrom<&crate::cxx::streamer::IAudioFrame> for AudioFrame {
+impl TryFrom<&crate::cxx::IAudioFrame> for AudioFrame {
     type Error = MediaConversionError;
 
-    fn try_from(raw: &crate::cxx::streamer::IAudioFrame) -> Result<Self, Self::Error> {
+    fn try_from(raw: &crate::cxx::IAudioFrame) -> Result<Self, Self::Error> {
         if raw.size > 0 && raw.data.is_null() || !raw.size.is_multiple_of(size_of::<i16>()) {
             return Err(MediaConversionError::InvalidAudioFrame);
         }
@@ -292,7 +287,7 @@ impl TryFrom<&crate::cxx::streamer::IAudioFrame> for AudioFrame {
     }
 }
 
-impl From<&AudioFrame> for crate::cxx::streamer::IAudioFrame {
+impl From<&AudioFrame> for crate::cxx::IAudioFrame {
     fn from(frame: &AudioFrame) -> Self {
         Self {
             size: frame.samples.len() * size_of::<i16>(),
@@ -316,7 +311,7 @@ pub(crate) trait MediaFrame: Send + Sync + 'static {
 }
 
 impl MediaFrame for VideoFrame {
-    type Raw = crate::cxx::streamer::IVideoFrame;
+    type Raw = crate::cxx::IVideoFrame;
 
     unsafe fn from_raw(raw: *mut Self::Raw) -> Option<Self> {
         video_frame_from_raw(unsafe { raw.as_mut() }?, VideoFrameType::Delta).ok()
@@ -324,13 +319,13 @@ impl MediaFrame for VideoFrame {
 
     unsafe fn free(raw: *mut Self::Raw) {
         unsafe {
-            crate::cxx::streamer::rtc_free_video_frame(raw);
+            crate::cxx::rtc_free_video_frame(raw);
         }
     }
 }
 
 impl MediaFrame for AudioFrame {
-    type Raw = crate::cxx::streamer::IAudioFrame;
+    type Raw = crate::cxx::IAudioFrame;
 
     unsafe fn from_raw(raw: *mut Self::Raw) -> Option<Self> {
         AudioFrame::try_from(unsafe { raw.as_ref() }?).ok()
@@ -338,7 +333,7 @@ impl MediaFrame for AudioFrame {
 
     unsafe fn free(raw: *mut Self::Raw) {
         unsafe {
-            crate::cxx::streamer::rtc_free_audio_frame(raw);
+            crate::cxx::rtc_free_audio_frame(raw);
         }
     }
 }

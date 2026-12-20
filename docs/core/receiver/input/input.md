@@ -149,7 +149,7 @@ Sub-unit remainders stay local, and vertical/horizontal deltas are emitted separ
 
 | Collaborator    | Interaction                                     |
 | --------------- | ----------------------------------------------- |
-| Renderer        | Supplies visible video geometry                 |
+| Canvas renderer | Supplies visible video geometry                 |
 | Peer connection | Supplies data-channel state and send capability |
 | Native session  | Decodes MessagePack and routes to input worker  |
 | USB/IP HID      | Applies final Windows injection                 |
@@ -177,4 +177,4 @@ Update the native input protocol page for any schema change. Validate pointer ca
 
 - [Native input protocol](../../sender/input/protocol-and-worker.md)
 - [Peer and signaling](../session/peer-signaling.md)
-- [Backend selection](../render/backend.md)
+- [Canvas output controller](../render/controller.md)

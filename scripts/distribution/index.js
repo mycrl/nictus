@@ -20,8 +20,6 @@ export class Distribution {
 
     async stage(hasAgent) {
         const agentOutput = path.join(this.paths.distRoot, "agent");
-        const agentSetupName = "nictus-agent-setup.msi";
-        const agentSetup = path.join(agentOutput, agentSetupName);
         const brokerOutput = path.join(this.paths.distRoot, "broker");
         const consoleOutput = path.join(this.paths.distRoot, "console");
         const libraryOutput = path.join(this.paths.distRoot, "lib");
@@ -37,7 +35,10 @@ export class Distribution {
 
         const cargoOutput = path.join(this.paths.root, "target", this.cargoProfile);
         if (hasAgent) {
-            await copyFile(path.join(cargoOutput, agentSetupName), agentSetup);
+            await copyFile(
+                path.join(cargoOutput, this.filesystem.executableName("nictus-agent")),
+                path.join(agentOutput, this.filesystem.executableName("nictus-agent")),
+            );
         }
 
         await copyFile(
@@ -51,6 +52,9 @@ export class Distribution {
 
         for (const [name, source] of runtimeFiles) {
             await copyFile(source, path.join(libraryOutput, name));
+            if (hasAgent) {
+                await copyFile(source, path.join(agentOutput, name));
+            }
         }
 
         await cp(path.join(this.paths.consoleDir, "dist"), consoleOutput, {
@@ -73,7 +77,7 @@ export class Distribution {
             profile: this.profile,
             platform: process.platform,
             architecture: process.arch,
-            agent: hasAgent ? this.paths.relative(agentSetup) : undefined,
+            agent: hasAgent ? this.paths.relative(agentOutput) : undefined,
             broker: this.paths.relative(brokerOutput),
             console: this.paths.relative(consoleOutput),
             libraries: this.paths.relative(libraryOutput),

@@ -1,29 +1,23 @@
 import type { InputGeometry } from "../input/index";
 import type {
+    CanvasOutputProvider,
     FrameTextureProcessor,
     MediaSessionOutput,
-    RenderBackend,
-    VideoOutputProvider,
 } from "./provider";
-import { VideoOutputRenderer } from "./video";
-import { WebGpuUnavailableError, WebGpuVideoRenderer } from "./direct/renderer";
-
-type PresentationRenderer = WebGpuVideoRenderer | VideoOutputRenderer;
+import { WebGpuVideoRenderer } from "./direct/renderer";
 
 /**
- * Selects and owns the video presentation backend for one session.
+ * Owns WebGPU canvas presentation for one session.
  *
- * The requested backend is resolved once during session creation. `auto`
- * attempts WebGPU first and uses native video when the WebGPU stack is
- * unavailable. Explicit `webgpu` and `video` selections never fall through to
- * the other backend. Invalid elements or other application contract errors
+ * The renderer is created once during session creation. Missing WebGPU
+ * capabilities, invalid canvas elements, and other output contract errors
  * fail session creation directly.
  */
 export class MediaOutputController extends EventTarget {
-    private readonly renderer: PresentationRenderer;
+    private readonly renderer: WebGpuVideoRenderer;
     private closed = false;
 
-    private constructor(renderer: PresentationRenderer) {
+    private constructor(renderer: WebGpuVideoRenderer) {
         super();
         this.renderer = renderer;
         this.renderer.addEventListener("error", this.handleRendererError);
@@ -31,48 +25,19 @@ export class MediaOutputController extends EventTarget {
     }
 
     /**
-     * Creates the requested output for the current browser environment.
+     * Creates the canvas renderer for the current browser environment.
      */
     public static async create(
-        provideOutput: VideoOutputProvider,
-        renderBackend: RenderBackend = "auto",
+        provideOutput: CanvasOutputProvider,
         frameProcessor?: FrameTextureProcessor,
     ): Promise<MediaOutputController> {
-        if (renderBackend === "video") {
-            if (frameProcessor) {
-                throw new TypeError("frame processors require the WebGPU render backend");
-            }
-
-            return new MediaOutputController(
-                new VideoOutputRenderer(
-                    await MediaOutputController.createVideoElement(provideOutput),
-                ),
-            );
-        }
-
-        if (renderBackend === "webgpu") {
-            return new MediaOutputController(
-                await WebGpuVideoRenderer.create(provideOutput, frameProcessor),
-            );
-        }
-
-        try {
-            return new MediaOutputController(
-                await WebGpuVideoRenderer.create(provideOutput, frameProcessor),
-            );
-        } catch (error) {
-            if (!(error instanceof WebGpuUnavailableError)) {
-                throw error;
-            }
-        }
-
         return new MediaOutputController(
-            new VideoOutputRenderer(await MediaOutputController.createVideoElement(provideOutput)),
+            await WebGpuVideoRenderer.create(provideOutput, frameProcessor),
         );
     }
 
     /**
-     * Selected backend and its application-owned element.
+     * Application-owned canvas configured for WebGPU presentation.
      */
     public get output(): MediaSessionOutput {
         return this.renderer.output;
@@ -100,7 +65,7 @@ export class MediaOutputController extends EventTarget {
     }
 
     /**
-     * Enables or disables audio presentation for the selected backend.
+     * Enables or disables audio presentation for the canvas renderer.
      */
     public setAudioEnabled(enabled: boolean): Promise<void> {
         return this.renderer.setAudioEnabled(enabled);
@@ -136,15 +101,4 @@ export class MediaOutputController extends EventTarget {
         const { detail } = event as CustomEvent<boolean>;
         this.dispatchEvent(new CustomEvent<boolean>("audiostatechange", { detail }));
     };
-
-    private static async createVideoElement(
-        provideOutput: VideoOutputProvider,
-    ): Promise<HTMLVideoElement> {
-        const element = await provideOutput("video");
-        if (!(element instanceof HTMLVideoElement)) {
-            throw new TypeError("the video output provider must return a video element");
-        }
-
-        return element;
-    }
 }

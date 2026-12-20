@@ -7,10 +7,9 @@ import {
 } from "@nictus/gateway";
 
 import {
+    type CanvasOutputProvider,
     type MediaSession,
-    type RenderBackend,
     type SessionParams,
-    type VideoOutputProvider,
     MediaSessionConfig,
     Nictus,
 } from "@nictus/core";
@@ -151,14 +150,13 @@ interface GatewayClientApi {
     getSnapshot(agentId: string): Promise<Uint8Array | undefined>;
     openSession(
         params: SessionParams,
-        output: VideoOutputProvider,
+        output: CanvasOutputProvider,
         options?: SessionOpenOptions,
     ): Promise<MediaSession>;
 }
 
 interface SessionOpenOptions {
     inputElement?: HTMLElement;
-    renderBackend?: RenderBackend;
 }
 
 class GatewayRuntime implements GatewayClientApi {
@@ -201,7 +199,7 @@ class GatewayRuntime implements GatewayClientApi {
 
     public async openSession(
         params: SessionParams,
-        output: VideoOutputProvider,
+        output: CanvasOutputProvider,
         options: SessionOpenOptions = {},
     ): Promise<MediaSession> {
         await this.ensureGateway();
@@ -211,7 +209,6 @@ class GatewayRuntime implements GatewayClientApi {
                 audioEnabled: true,
                 output,
                 inputElement: options.inputElement,
-                renderBackend: options.renderBackend,
             }),
             params,
             {},

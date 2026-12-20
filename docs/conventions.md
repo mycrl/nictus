@@ -47,7 +47,7 @@ Common entry points:
 | Understand the complete video path | [End-to-end flows](architecture/flows.md)                                                                  |
 | Change the native media session    | [Native MediaSession](core/sender/sdk/media-session.md)                                                    |
 | Change desktop capture             | [Desktop media session](core/sender/sdk/desktop-session.md)                                                |
-| Change GPU textures or conversion  | [HAL index](core/sender/hal/README.md)                                                                     |
+| Change GPU textures or conversion  | [Graphics index](core/sender/graphics/README.md)                                                           |
 | Change an encoder backend          | [Encoder backends](core/sender/codec/encoder-backends.md)                                                  |
 | Change browser presentation        | [Render index](core/receiver/render/README.md)                                                             |
 | Change remote input                | [Native input index](core/sender/input/README.md) or [Receiver input index](core/receiver/input/README.md) |
@@ -66,7 +66,7 @@ Common entry points:
 | Code change                                | Documentation to update                                  |
 | ------------------------------------------ | -------------------------------------------------------- |
 | Public SDK type or lifecycle               | The owning module page and `architecture/lifecycle.md`   |
-| Video flow or texture ownership            | `architecture/flows.md`, HAL, codec, or streamer pages   |
+| Video flow or texture ownership            | `architecture/flows.md`, graphics, codec, or streamer pages |
 | WebRTC ABI, method tables, or C++ boundary | `core/sender/streamer/abi-peer.md` and `codec-bridge.md` |
 | Browser presentation backend               | `core/receiver/render/*`                                 |
 | Input wire protocol                        | Both sender and receiver input protocol pages            |

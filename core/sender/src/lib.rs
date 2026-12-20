@@ -8,7 +8,7 @@ pub mod capture;
 pub mod codec;
 pub mod convert;
 pub mod desktop;
-pub mod hal;
+pub mod graphics;
 pub mod input;
 pub mod session;
 pub mod streamer;
@@ -29,7 +29,7 @@ use crate::{
         DesktopMediaSession, DesktopMediaSessionConfig, Result as DesktopResult,
         select_hardware_encoder,
     },
-    hal::{AdapterInfo, AdapterLuid, Graphics, GraphicsError},
+    graphics::{AdapterInfo, AdapterLuid, Graphics, GraphicsError},
     session::{
         MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionSignaling,
         Result as MediaSessionResult, SessionInfo, create_media_session,
@@ -39,43 +39,19 @@ use crate::{
 
 #[doc(hidden)]
 pub mod cxx {
-    //! Generated C ABI bindings grouped by their native subsystem.
-    //!
-    //! These modules are an implementation boundary for the Rust wrappers. They
-    //! are public only because a few low-level streamer APIs expose native
-    //! pointers.
+    #![allow(
+        dead_code,
+        missing_docs,
+        unused_imports,
+        non_snake_case,
+        non_camel_case_types,
+        non_upper_case_globals,
+        rustdoc::broken_intra_doc_links,
+        rustdoc::invalid_html_tags,
+        rustdoc::private_intra_doc_links
+    )]
 
-    /// libplacebo video conversion bindings.
-    #[doc(hidden)]
-    pub mod convert {
-        #![allow(
-            dead_code,
-            non_camel_case_types,
-            non_snake_case,
-            non_upper_case_globals,
-            unsafe_op_in_unsafe_fn
-        )]
-
-        include!(concat!(env!("OUT_DIR"), "/convert_bindings.rs"));
-    }
-
-    /// librtc and WebRTC bindings.
-    #[doc(hidden)]
-    pub mod streamer {
-        #![allow(
-            dead_code,
-            missing_docs,
-            unused_imports,
-            non_snake_case,
-            non_camel_case_types,
-            non_upper_case_globals,
-            rustdoc::broken_intra_doc_links,
-            rustdoc::invalid_html_tags,
-            rustdoc::private_intra_doc_links
-        )]
-
-        include!(concat!(env!("OUT_DIR"), "/streamer_bindings.rs"));
-    }
+    include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
 }
 
 static INITIALIZED: LazyLock<AtomicBool> = LazyLock::new(|| AtomicBool::new(false));
@@ -246,7 +222,7 @@ impl Nictus {
     /// the same adapter as the engine resource.
     ///
     /// ```no_run
-    /// use nictus_core::{Nictus, hal::AdapterLuid};
+    /// use nictus_core::{Nictus, graphics::AdapterLuid};
     ///
     /// let adapter = AdapterLuid::new(0x1234_5678, 0x09ab_cdef);
     /// let nictus = Nictus::new_for_adapter(adapter)?;
@@ -424,7 +400,7 @@ impl Nictus {
     /// ```no_run
     /// use std::sync::Arc;
     ///
-    /// use nictus_core::{Nictus, hal::Graphics};
+    /// use nictus_core::{Nictus, graphics::Graphics};
     ///
     /// fn use_graphics(graphics: &Arc<Graphics>) {
     ///     let _device = graphics.device();
@@ -446,24 +422,20 @@ impl Nictus {
     ///
     /// ```no_run
     /// use nictus_core::{
+    ///     codec::VideoCodecId,
     ///     Nictus,
     ///     session::{
-    ///         IceServer,
-    ///         MediaSessionConfig,
-    ///         MediaSessionError,
-    ///         NoopMediaSessionSignaling,
-    ///         SessionInfo,
-    ///         VideoCodec,
-    ///         VideoResolution,
-    ///         VideoSettings,
+    ///         IceServer, MediaSessionConfig, MediaSessionError, NoopMediaSessionSignaling,
+    ///         SessionInfo, VideoSettings,
     ///     },
+    ///     streamer::VideoResolution,
     /// };
     ///
     /// async fn run(nictus: &Nictus) -> Result<(), MediaSessionError> {
     ///     let info = SessionInfo {
     ///         id: "custom-source".to_owned(),
     ///         settings: VideoSettings {
-    ///             codec: VideoCodec::H264,
+    ///             codec: VideoCodecId::AVC,
     ///             resolution: VideoResolution {
     ///                 width: 1280,
     ///                 height: 720,
@@ -504,17 +476,14 @@ impl Nictus {
     ///
     /// ```no_run
     /// use nictus_core::{
+    ///     codec::VideoCodecId,
     ///     Nictus,
     ///     capture::video::MonitorInfo,
     ///     desktop::{DesktopMediaSessionConfig, DesktopMediaSessionError},
     ///     session::{
-    ///         MediaSessionConfig,
-    ///         NoopMediaSessionSignaling,
-    ///         SessionInfo,
-    ///         VideoCodec,
-    ///         VideoResolution,
-    ///         VideoSettings,
+    ///         MediaSessionConfig, NoopMediaSessionSignaling, SessionInfo, VideoSettings,
     ///     },
+    ///     streamer::VideoResolution,
     /// };
     ///
     /// async fn run(nictus: &Nictus, monitor: MonitorInfo) -> Result<(), DesktopMediaSessionError> {
@@ -524,7 +493,7 @@ impl Nictus {
     ///     let info = SessionInfo {
     ///         id: "desktop-session".to_owned(),
     ///         settings: VideoSettings {
-    ///             codec: VideoCodec::H264,
+    ///             codec: VideoCodecId::AVC,
     ///             resolution: VideoResolution {
     ///                 width: 1920,
     ///                 height: 1080,

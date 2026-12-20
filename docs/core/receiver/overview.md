@@ -15,7 +15,7 @@ The package provides:
 - A session backend that consumes an application-owned signaling stream.
 - Peer connection and signaling ownership.
 - Browser input capture and host-cursor-driven pointer behavior.
-- WebGPU or native-video presentation.
+- WebGPU presentation into an application-owned canvas.
 - Real RTC statistics and adaptive jitter-buffer control.
 
 ## Source Map
@@ -39,7 +39,7 @@ The integrating application owns:
 
 - Agent discovery and authentication.
 - Physical signaling transport.
-- The canvas or video element and its DOM mounting.
+- The canvas element and its DOM mounting.
 - User interaction that starts input or audio.
 - Business state and persistence.
 
@@ -48,7 +48,7 @@ The SDK owns:
 - WebRTC peer creation and signaling ordering.
 - Media-stream attachment.
 - Input DOM capture while enabled.
-- Renderer backend selection.
+- WebGPU canvas presentation lifecycle.
 - Statistics sampling and jitter-buffer adjustment.
 - Session shutdown.
 
@@ -76,7 +76,10 @@ Nictus
 
 `Nictus.createMediaSession` creates a `MediaSession` and tracks it by `session.id`. Closing a session removes it from the registry.
 
-`MediaSession.open` selects and creates the output backend first, then asks the application `MediaSessionProvider` to open the session and return a signaling output stream. If backend creation fails, no WebRTC session is opened. If provider opening fails, the selected output is closed.
+`MediaSession.open` creates the WebGPU canvas output first, then asks the
+application `MediaSessionProvider` to open the session and return a signaling
+output stream. If output creation fails, no WebRTC session is opened. If
+provider opening fails, the output is closed.
 
 `MediaSessionMedia` combines the backend stream with input, render, and statistics behavior. It listens for remote tracks and forwards them to the renderer. It attaches input to an application-owned element independently from the media output element.
 
@@ -87,7 +90,7 @@ Nictus
 | Collaborator                    | Contract                                                                                      |
 | ------------------------------- | --------------------------------------------------------------------------------------------- |
 | `@nictus/gateway`               | Supplies discovery, session parameters, signaling streams, and Agent events                   |
-| Application output provider     | Returns only the canvas or video element requested by the selected backend                    |
+| Application output provider     | Returns the application-owned canvas configured by the SDK                                    |
 | Application signaling callbacks | Observe local offer/answer/candidate messages when a provider also supports callback delivery |
 | Agent                           | Sends media and receives input over WebRTC                                                    |
 
@@ -95,7 +98,7 @@ Nictus
 
 - The SDK does not implement application discovery or authentication.
 - The SDK does not create DOM output implicitly; the application provider supplies it.
-- `FrameTextureProcessor` is accepted only by the WebGPU backend.
+- `FrameTextureProcessor` runs in the WebGPU canvas presentation pipeline.
 - A provider-owned session is closed when its signaling stream ends unexpectedly.
 - Fatal render errors pass through signaling callbacks, emit a session error, and close the session.
 - Statistics are derived from real RTC data.

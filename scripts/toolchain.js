@@ -108,9 +108,7 @@ export class Toolchain {
     findExecutablePath(name) {
         const extensions =
             this.isWindows() && !path.extname(name)
-                ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD")
-                      .split(";")
-                      .filter(Boolean)
+                ? (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
                 : [""];
         const directories = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
 
@@ -137,8 +135,7 @@ export class Toolchain {
             return [meson];
         }
 
-        const python =
-            this.findExecutablePath("python") ?? this.findExecutablePath("python3");
+        const python = this.findExecutablePath("python") ?? this.findExecutablePath("python3");
         if (python) {
             const result = spawnSync(python, ["-c", "import mesonbuild"], {
                 stdio: "ignore",

@@ -11,8 +11,8 @@ macOS, or WSL. A complete Windows build produces:
 - the console renderer and WebAssembly gateway;
 - the shared native runtime libraries.
 
-The first build is large because WebRTC, FFmpeg, libplacebo, and their
-dependencies are prepared under `third_party/`.
+The first build is large because WebRTC, FFmpeg, and their dependencies are
+prepared under `third_party/`.
 
 ## Build the gateway on Linux, macOS, or WSL
 
@@ -46,39 +46,35 @@ only the browser application is needed.
 - At least 40 GB of free disk space. More is recommended for WebRTC build
   artifacts and Rust targets.
 - 16 GB of RAM recommended for the WebRTC build.
-- A stable network connection to GitHub, Chromium source mirrors, NuGet, and
-  the FFmpeg release host.
+- A stable network connection to GitHub, Chromium source mirrors, and the
+  FFmpeg release host.
 - Windows long-path support enabled.
 
 ### Required software
 
 | Software                                            | Purpose                                                                |
 | --------------------------------------------------- | ---------------------------------------------------------------------- |
-| Git for Windows                                     | Sources, WebRTC `depot_tools`, libplacebo, and vcpkg                   |
+| Git for Windows                                     | Sources and WebRTC `depot_tools`                                       |
 | Visual Studio with **Desktop development with C++** | MSVC x64 compiler, Windows SDK, MSBuild, native headers, and libraries |
 | Rust stable MSVC toolchain                          | Rust applications, native SDK, and WebAssembly gateway                 |
 | `wasm32-unknown-unknown` Rust target                | Console gateway WebAssembly                                            |
 | Node.js 22 or newer                                 | Build orchestration and console tooling                                |
 | Yarn 1.22                                           | Workspace installation and renderer builds                             |
-| Python 3                                            | WebRTC tooling and Meson                                               |
-| LLVM with `clang-cl.exe`                            | libplacebo and native C++ dependencies                                 |
-| Ninja                                               | libplacebo build backend                                               |
-| Meson                                               | libplacebo build system                                                |
+| Python 3                                            | WebRTC tooling                                                         |
+| LLVM with `libclang`                                | Rust `bindgen` generation for the librtc C ABI                         |
 | Windows SDK                                         | Windows APIs and native libraries                                      |
 
-The build script can clone vcpkg, `depot_tools`, and libplacebo automatically.
-It can also install the `wasm-bindgen-cli` Cargo tool if it is not already
-available.
+The build script can clone `depot_tools` automatically. It can also install
+`wasm-pack` if it is not already available.
 
 ### Runtime requirement for USB input
 
 When console input is enabled, the
 [usbip-win2](https://github.com/vadimgrn/usbip-win2) client and its signed UDE
-driver are required. Enable input in `agent.toml`:
+driver are required. Enable input when starting the Agent:
 
-```toml
-[input]
-enabled = true
+```powershell
+nictus-agent.exe --input true ...
 ```
 
 Nictus starts a loopback USB/IP server and connects it with `usbip.exe`.
@@ -120,37 +116,19 @@ Install Node.js 22 or newer, then:
 
 ```powershell
 npm install --global yarn@1.22.22
-agent --version
+node --version
 yarn --version
 ```
 
-### 4. Install Python, Meson, Ninja, and LLVM
+### 4. Install Python and LLVM
 
-Install Python 3 and LLVM, then make sure these commands resolve:
+Install Python 3 and LLVM. Rust `bindgen` uses LLVM's `libclang` when generating
+the librtc bindings. Make sure `python` resolves and either add LLVM's `bin`
+directory to `PATH` or set `LIBCLANG_PATH`:
 
 ```powershell
 python --version
-meson --version
-ninja --version
-clang-cl.exe --version
-```
-
-If Meson is missing:
-
-```powershell
-python -m pip install --upgrade pip meson
-```
-
-The build script searches for `clang-cl.exe` in:
-
-1. `CLANG_CL`;
-2. `C:\Program Files\LLVM\bin`;
-3. `D:\Program Files\LLVM\bin`.
-
-Set `CLANG_CL` when LLVM is installed elsewhere:
-
-```powershell
-$env:CLANG_CL = "C:\Tools\LLVM\bin\clang-cl.exe"
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
 ```
 
 ### 5. Optional environment variables
@@ -158,8 +136,6 @@ $env:CLANG_CL = "C:\Tools\LLVM\bin\clang-cl.exe"
 The build script also recognizes:
 
 ```powershell
-$env:VCPKG_ROOT = "C:\vcpkg"
-$env:MSBUILD = "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\amd64\MSBuild.exe"
 $env:CARGO_HOME = "D:\cargo-home"
 ```
 
@@ -177,7 +153,7 @@ git config core.longpaths true
 ## Prepare dependencies
 
 Run the setup phase once. It installs JavaScript dependencies and prepares
-WebRTC, FFmpeg, vcpkg, and libplacebo:
+WebRTC and FFmpeg:
 
 ```powershell
 yarn setup
@@ -211,22 +187,17 @@ The complete distribution is written to `dist/`:
 ```text
 dist/
   agent/
-    nictus-agent-setup.msi
+    nictus-agent.exe
+    <runtime DLLs>
   broker/
   console/
   lib/
   manifest.json
 ```
 
-The Agent directory contains one MSI built with WiX Toolset v5. Its embedded
-CAB includes the service, worker, and runtime DLLs. The default configuration
-comes from `app/agent/agent.toml`.
-
-The build locates `wix.exe` on `PATH`, under `C:\Program Files\WiX Toolset v5.0\bin`,
-or through `WIX_EXE`.
-
-Installed configuration lives in `C:\ProgramData\Nictus\Agent\agent.toml` and
-is marked permanent and never-overwrite so upgrades preserve user changes.
+The Agent directory contains the standalone `nictus-agent.exe` and the runtime
+DLLs it loads directly from its directory. The Agent has no configuration file,
+Windows service, installer, or child worker executable.
 
 ## Common build options
 
@@ -270,14 +241,9 @@ interactive Windows session and are not performed by the build.
 
 ## Troubleshooting
 
-### `clang-cl.exe` was not found
+### `libclang` was not found
 
-Add LLVM's `bin` directory to `PATH` or set `CLANG_CL` explicitly.
-
-### Ninja or Meson was not found
-
-Confirm both commands work in the same PowerShell environment used for the
-build. Restart the terminal after changing `PATH`.
+Add LLVM's `bin` directory to `PATH` or set `LIBCLANG_PATH` explicitly.
 
 ### WebRTC or FFmpeg preparation failed
 
@@ -300,7 +266,6 @@ $env:USBIP_EXE = "C:\Program Files\USBip\usbip.exe"
 Confirm usbip-win2 and its UDE driver are installed, reboot after driver
 installation, and run the agent with the privileges required by `usbip.exe`.
 
-### Staging fails because `dist/agent/nictus-agent-setup.msi` is in use
+### Staging fails because `dist/agent/nictus-agent.exe` is in use
 
-Close any process reading the MSI, then rerun the build. Running Agent services
-use the installed files under `Program Files`, not the MSI in `dist`.
+Close any running Agent copied from `dist/agent`, then rerun the build.

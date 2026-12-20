@@ -43,7 +43,7 @@ This separation allows the session to choose H.264 while still testing NVENC, QS
 | `D3D11Texture` | `Arc<Texture>` plus array index        | NVENC or QSV      |
 | `Software`     | Contiguous I420 data and three strides | Software fallback |
 
-The software fallback may also accept a D3D11 frame and download it through HAL, but hardware backends reject software frames.
+The software fallback may also accept a D3D11 frame and download it through the graphics device, but hardware backends reject software frames.
 
 ### Timing
 
@@ -97,7 +97,7 @@ The WebRTC adapter copies bytes into an `Arc` before returning them across the c
 
 | Collaborator     | Interaction                                         |
 | ---------------- | --------------------------------------------------- |
-| `hal::Texture`   | Supplies hardware frame storage and device identity |
+| `graphics::Texture` | Supplies hardware frame storage and device identity |
 | Encoder backends | Consume one payload family and produce packets      |
 | WebRTC adapter   | Converts frame metadata and copies packet output    |
 | Session config   | Chooses an implementation from catalog results      |
@@ -126,4 +126,4 @@ Codec availability must be validated on the target GPU and FFmpeg build by the u
 
 - [Encoder backends](encoder-backends.md)
 - [WebRTC encoder adapter](webrtc-adapter.md)
-- [Textures](../hal/textures.md)
+- [Textures](../graphics/textures.md)

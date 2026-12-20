@@ -18,7 +18,7 @@ use futures::channel::oneshot::{Sender, channel};
 use parking_lot::RwLock;
 
 use crate::{
-    cxx::streamer::{DataState, Priority},
+    cxx::{DataState, Priority},
     streamer::connection::{RTCError, RTCPeerConnection},
 };
 
@@ -37,27 +37,27 @@ pub enum DataChannelError {
     WebRtcFailure,
 }
 
-impl From<crate::cxx::streamer::RTCDataChannelCreateError> for DataChannelError {
-    fn from(error: crate::cxx::streamer::RTCDataChannelCreateError) -> Self {
+impl From<crate::cxx::RTCDataChannelCreateError> for DataChannelError {
+    fn from(error: crate::cxx::RTCDataChannelCreateError) -> Self {
         match error {
-            crate::cxx::streamer::RTCDataChannelCreateError::RTCDataChannelCreateErrorNone => {
+            crate::cxx::RTCDataChannelCreateError::RTCDataChannelCreateErrorNone => {
                 unreachable!(
                     "RTCDataChannelCreateErrorNone is not a valid DataChannelError"
                 )
             }
-            crate::cxx::streamer::RTCDataChannelCreateError::RTCDataChannelCreateErrorInvalidArgument => {
+            crate::cxx::RTCDataChannelCreateError::RTCDataChannelCreateErrorInvalidArgument => {
                 Self::InvalidArgument
             }
-            crate::cxx::streamer::RTCDataChannelCreateError::RTCDataChannelCreateErrorPeerConnectionClosed => {
+            crate::cxx::RTCDataChannelCreateError::RTCDataChannelCreateErrorPeerConnectionClosed => {
                 Self::PeerConnectionClosed
             }
-            crate::cxx::streamer::RTCDataChannelCreateError::RTCDataChannelCreateErrorInvalidOptions => {
+            crate::cxx::RTCDataChannelCreateError::RTCDataChannelCreateErrorInvalidOptions => {
                 Self::InvalidOptions
             }
-            crate::cxx::streamer::RTCDataChannelCreateError::RTCDataChannelCreateErrorResourceExhausted => {
+            crate::cxx::RTCDataChannelCreateError::RTCDataChannelCreateErrorResourceExhausted => {
                 Self::ResourceExhausted
             }
-            crate::cxx::streamer::RTCDataChannelCreateError::RTCDataChannelCreateErrorWebRtcFailure => {
+            crate::cxx::RTCDataChannelCreateError::RTCDataChannelCreateErrorWebRtcFailure => {
                 Self::WebRtcFailure
             }
         }
@@ -233,8 +233,8 @@ pub trait Sink: Send + Sync {
 }
 
 unsafe extern "C" fn create_data_channel_callback(
-    error: crate::cxx::streamer::RTCDataChannelCreateError,
-    raw: *mut crate::cxx::streamer::RTCDataChannel,
+    error: crate::cxx::RTCDataChannelCreateError,
+    raw: *mut crate::cxx::RTCDataChannel,
     ctx: *mut c_void,
 ) {
     if !ctx.is_null() {
@@ -245,7 +245,7 @@ unsafe extern "C" fn create_data_channel_callback(
             let _ = sender.send(
                 if !matches!(
                     error,
-                    crate::cxx::streamer::RTCDataChannelCreateError::RTCDataChannelCreateErrorNone
+                    crate::cxx::RTCDataChannelCreateError::RTCDataChannelCreateErrorNone
                 ) {
                     Err(error.into())
                 } else if raw.is_null() {
@@ -304,7 +304,7 @@ impl RTCPeerConnection {
     ) -> Result<RTCDataChannel, RTCError> {
         let label = CString::new(label).map_err(RTCError::NulError)?;
 
-        let options = crate::cxx::streamer::DataChannelOptions {
+        let options = crate::cxx::DataChannelOptions {
             id: options.id as c_int,
             reliable: options.reliable,
             ordered: options.ordered,
@@ -319,7 +319,7 @@ impl RTCPeerConnection {
         let mut context = Some(sender);
 
         unsafe {
-            crate::cxx::streamer::rtc_create_data_channel(
+            crate::cxx::rtc_create_data_channel(
                 self.as_ptr().cast_mut(),
                 label.as_ptr(),
                 std::ptr::from_ref(&options).cast_mut().cast(),
@@ -378,7 +378,7 @@ fn callback_contexts() -> &'static CallbackContexts {
 /// Several sinks can listen at once. Dropping the channel frees the native
 /// object and closes every sink that is still registered.
 pub struct RTCDataChannel {
-    raw: *const crate::cxx::streamer::RTCDataChannel,
+    raw: *const crate::cxx::RTCDataChannel,
     label: String,
     sinks: Sinks,
     sequence: AtomicUsize,
@@ -409,7 +409,7 @@ impl RTCDataChannel {
         );
 
         unsafe {
-            crate::cxx::streamer::rtc_send_data_channel_msg(
+            crate::cxx::rtc_send_data_channel_msg(
                 self.raw.cast_mut().cast(),
                 bytes.as_ptr().cast_mut(),
                 bytes.len() as c_int,
@@ -419,11 +419,11 @@ impl RTCDataChannel {
 
     /// Returns the current connection state.
     pub fn get_state(&self) -> DataState {
-        unsafe { crate::cxx::streamer::rtc_get_data_channel_state(self.raw.cast_mut().cast()) }
+        unsafe { crate::cxx::rtc_get_data_channel_state(self.raw.cast_mut().cast()) }
     }
 
     /// Create data channel from raw type ptr.
-    pub(crate) fn from_raw(raw: *const crate::cxx::streamer::RTCDataChannel) -> Option<Self> {
+    pub(crate) fn from_raw(raw: *const crate::cxx::RTCDataChannel) -> Option<Self> {
         if !raw.is_null() {
             let label = unsafe { (*raw).label };
             if !label.is_null() {
@@ -436,7 +436,7 @@ impl RTCDataChannel {
                             .insert(callback_id, sinks.clone());
 
                         unsafe {
-                            crate::cxx::streamer::rtc_set_data_channel_msg_h(
+                            crate::cxx::rtc_set_data_channel_msg_h(
                                 raw.cast_mut().cast(),
                                 Some(on_data_channel_message),
                                 callback_id as *mut c_void,
@@ -492,8 +492,8 @@ impl RTCDataChannel {
 impl Drop for RTCDataChannel {
     fn drop(&mut self) {
         unsafe {
-            crate::cxx::streamer::rtc_remove_data_channel_msg_h(self.raw.cast_mut().cast());
-            crate::cxx::streamer::rtc_free_data_channel(self.raw.cast_mut().cast());
+            crate::cxx::rtc_remove_data_channel_msg_h(self.raw.cast_mut().cast());
+            crate::cxx::rtc_free_data_channel(self.raw.cast_mut().cast());
         }
         callback_contexts().lock().remove(&self.callback_id);
 
