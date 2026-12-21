@@ -266,6 +266,7 @@ impl VideoCodec {
                 ("aq-strength", "4"),
                 ("profile", "main"),
                 ("coder", "cabac"),
+                ("nonref_p", "1"),
             ],
             Self::Nvidia(VideoCodecType::Encoder(VideoCodecId::AV1)) => &[
                 ("preset", "p3"),
@@ -280,6 +281,7 @@ impl VideoCodec {
                 ("multipass", "qres"),
                 ("spatial-aq", "1"),
                 ("aq-strength", "4"),
+                ("nonref_p", "1"),
             ],
             Self::Nvidia(VideoCodecType::Encoder(VideoCodecId::HEVC)) => &[
                 ("preset", "p3"),
@@ -295,6 +297,7 @@ impl VideoCodec {
                 ("spatial-aq", "1"),
                 ("aq-strength", "4"),
                 ("profile", "main"),
+                ("nonref_p", "1"),
             ],
             Self::Qsv(VideoCodecType::Encoder(VideoCodecId::AVC)) => &[
                 ("preset", "veryfast"),
@@ -539,6 +542,10 @@ impl VideoEncoder {
     /// `fps` is a target used by FFmpeg rate control. It does not by itself
     /// drop source frames; the caller remains responsible for source-level
     /// frame pacing and backpressure.
+    ///
+    /// NVENC tracks a 100 ms VBV window from the target bitrate instead of a
+    /// single frame. This leaves headroom for the IDR that FFmpeg may force
+    /// while reconfiguring the encoder for a rate change.
     ///
     /// ```no_run
     /// # use nictus_core::codec::encoder::VideoEncoder;

@@ -116,7 +116,9 @@ impl Encoder {
         context.rc_max_rate = i64::from(options.max_bitrate);
         context.rc_min_rate = i64::from(options.min_bitrate);
         context.gop_size = i32::from(options.fps) * 2;
-        context.rc_buffer_size = (options.bitrate / 8).min(i32::MAX as u32) as i32;
+        // A 100 ms HRD window gives FFmpeg's reconfiguration-forced IDR enough
+        // headroom without allowing the burst window to grow without bound.
+        context.rc_buffer_size = (options.bitrate / 10).clamp(1, i32::MAX as u32) as i32;
         context.thread_count = 1;
         context.pix_fmt = AV_PIX_FMT_D3D11;
         context.hw_frames_ctx = unsafe { av_buffer_ref(this.frames) };
@@ -278,7 +280,7 @@ impl Encoder {
 
         context.bit_rate = i64::from(bitrate);
         context.rc_max_rate = i64::from(max_bitrate);
-        context.rc_buffer_size = (bitrate / 8).min(i32::MAX as u32) as i32;
+        context.rc_buffer_size = (bitrate / 10).clamp(1, i32::MAX as u32) as i32;
         context.framerate = unsafe { av_make_q(fps as i32, 1) };
         context.gop_size = fps as i32 * 2;
 

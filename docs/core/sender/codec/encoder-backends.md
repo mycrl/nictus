@@ -87,7 +87,7 @@ Each backend reads an encoded packet without allocating a new `AVPacket`. `Packe
 
 ### Rate Control
 
-Hardware backends update the existing codec context's target bitrate, maximum bitrate, frame rate, and RC buffer size in place. The public options are updated only after the backend accepts the values.
+Hardware backends update the existing codec context's target bitrate, maximum bitrate, frame rate, and RC buffer size in place. NVENC sizes its VBV window to 100 ms of the current target bitrate on initialization and rate updates, leaving headroom for the IDR that FFmpeg may force while reconfiguring the encoder. The public options are updated only after the backend accepts the values.
 
 FFmpeg's `libsvtav1` wrapper has no runtime rate-control callback and reads `AVCodecContext.bit_rate` only while opening the encoder. Writing those fields after `avcodec_open2` therefore leaves SVT-AV1 encoding at its initial WebRTC start bitrate. The software backend records the latest target and, on the next frame submission, reinitializes only the SVT-AV1 codec context when the target bitrate or FPS changes by at least 10%. Reinitialization is limited to once per second so bandwidth-estimator noise cannot create a stream of keyframes. Other software backends keep the in-place context update path.
 
