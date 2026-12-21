@@ -239,6 +239,15 @@ impl VideoCodec {
     ///     qsv.encoder_options()
     ///         .contains(&("int_ref_type", "2"))
     /// );
+    ///
+    /// let software_av1 =
+    ///     VideoCodec::Fallback(VideoCodecType::Encoder(VideoCodecId::AV1));
+    /// assert_eq!(software_av1.codec_name(), "libsvtav1");
+    /// assert!(
+    ///     software_av1
+    ///         .encoder_options()
+    ///         .contains(&("svtav1-params", "pred-struct=1:rc=2:rtc=1"))
+    /// );
     /// ```
     pub fn encoder_options(&self) -> &'static [(&'static str, &'static str)] {
         match self {
@@ -317,7 +326,10 @@ impl VideoCodec {
                 ("tune", "zerolatency"),
                 ("intra-refresh", "1"),
             ],
-            Self::Fallback(VideoCodecType::Encoder(VideoCodecId::AV1)) => &[("speed", "10")],
+            Self::Fallback(VideoCodecType::Encoder(VideoCodecId::AV1)) => &[
+                ("preset", "10"),
+                ("svtav1-params", "pred-struct=1:rc=2:rtc=1"),
+            ],
             Self::Fallback(VideoCodecType::Encoder(VideoCodecId::HEVC)) => &[
                 ("preset", "ultrafast"),
                 ("tune", "zerolatency"),
@@ -516,11 +528,13 @@ impl VideoEncoder {
 
     /// Updates the active bitrate, maximum bitrate, and frame-rate target.
     ///
-    /// The values are applied to the existing FFmpeg codec context without
-    /// rebuilding the hardware device or encoder. The public configuration is
-    /// updated only after the backend accepts the new values, so a rejected
-    /// update leaves the encoder in its previous state. The configured
-    /// `min_bitrate` remains the lower bound.
+    /// Hardware backends and software encoders with FFmpeg rate-control hooks
+    /// update their existing codec context. FFmpeg's `libsvtav1` wrapper does
+    /// not expose a runtime rate-control hook, so its backend coalesces target
+    /// changes and reinitializes the SVT-AV1 context when the next frame is
+    /// submitted. The public configuration is updated only after the backend
+    /// accepts the new values, so a rejected update leaves the encoder in its
+    /// previous state. The configured `min_bitrate` remains the lower bound.
     ///
     /// `fps` is a target used by FFmpeg rate control. It does not by itself
     /// drop source frames; the caller remains responsible for source-level

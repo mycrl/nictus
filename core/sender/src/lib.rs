@@ -23,18 +23,13 @@ use std::{
 
 use crate::{
     adapter::VideoCodecCatalog,
-    capture::initialize_runtime,
-    codec::{VideoCodec, VideoCodecId, remove_log_handler, set_log_handler},
-    desktop::{
-        DesktopMediaSession, DesktopMediaSessionConfig, Result as DesktopResult,
-        select_hardware_encoder,
-    },
+    codec::{VideoCodec, VideoCodecId},
+    desktop::{DesktopMediaSession, DesktopMediaSessionConfig, Result as DesktopResult},
     graphics::{AdapterInfo, AdapterLuid, Graphics, GraphicsError},
     session::{
         MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionSignaling,
         Result as MediaSessionResult, SessionInfo, create_media_session,
     },
-    streamer::{initialize as initialize_streamer, shutdown as shutdown_streamer},
 };
 
 #[doc(hidden)]
@@ -75,19 +70,20 @@ pub fn initialize() -> bool {
         return true;
     }
 
-    if let Err(error) = initialize_runtime() {
+    codec::set_log_handler();
+
+    if let Err(error) = capture::initialize() {
         tracing::error!(target: "nictus", "{error}");
 
         return false;
     }
 
-    if let Err(error) = initialize_streamer() {
+    if let Err(error) = streamer::initialize() {
         tracing::error!(target: "nictus", "{error:?}");
 
         return false;
     }
 
-    set_log_handler();
     INITIALIZED.store(true, Ordering::Release);
 
     tracing::info!(target: "nictus", "Nictus Core initialized");
@@ -111,8 +107,8 @@ pub fn initialize() -> bool {
 /// ```
 pub fn shutdown() {
     if INITIALIZED.swap(false, Ordering::AcqRel) {
-        remove_log_handler();
-        shutdown_streamer();
+        codec::remove_log_handler();
+        streamer::shutdown();
 
         tracing::info!(target: "nictus", "Nictus Core shut down");
     }
@@ -527,7 +523,6 @@ impl Nictus {
     {
         check_initialized()?;
 
-        select_hardware_encoder(&mut config, session.settings.codec.into(), &self.graphics)?;
         config.audio_enabled = desktop.audio.is_some();
 
         let media = create_media_session(config, session, signaling, self.graphics.clone()).await?;

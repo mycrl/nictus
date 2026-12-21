@@ -65,7 +65,7 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 
 `DesktopCaptureController::new` starts the desktop capture worker and blocks until its startup result arrives. The worker opens audio capture first, then screen capture. Both live until the controller receives a stop message.
 
-Capture-backed video requires a hardware encoder. `select_hardware_encoder` rejects the software fallback before creating the desktop media session.
+Desktop sessions use the same encoder selection as source-agnostic sessions. Explicit encoder implementations are retained, including software fallbacks. Automatic selection prefers hardware and falls back to software only when no usable hardware encoder is available.
 
 ### Native Drop Order
 

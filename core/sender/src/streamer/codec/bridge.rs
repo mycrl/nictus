@@ -2,6 +2,7 @@ use std::{
     ffi::c_char,
     panic::{AssertUnwindSafe, catch_unwind},
     ptr, slice, str,
+    sync::Arc,
 };
 
 use parking_lot::Mutex;
@@ -48,55 +49,42 @@ impl IBridgeStatus {
 
 impl IVideoFrame {
     pub(super) fn from_codec_frame(frame: VideoFrame) -> CodecResult<Self> {
-        let VideoFramePayload::Software {
-            data,
-            strides: [stride_y, stride_u, stride_v],
-        } = &frame.payload
+        let VideoFrame {
+            width,
+            height,
+            timestamp_us,
+            rtp_timestamp,
+            payload: VideoFramePayload::Software { buffers, strides },
+            ..
+        } = frame
         else {
             return video_frame_to_raw(&frame)
                 .map(crate::streamer::media::RawVideoFrame::into_raw)
                 .map_err(|_| ICodecError::InvalidArgument("invalid video frame"));
         };
 
-        let data_len = data.len();
-        let height = frame.height as usize;
-        let chroma_height = height.div_ceil(2);
-        let offset_u = (*stride_y as usize)
-            .checked_mul(height)
-            .filter(|offset| *offset <= data_len)
-            .ok_or(ICodecError::InvalidArgument("invalid chroma offset"))?;
-        let offset_v = offset_u
-            .checked_add(
-                (*stride_u as usize)
-                    .checked_mul(chroma_height)
-                    .ok_or(ICodecError::InvalidArgument("invalid chroma size"))?,
-            )
-            .filter(|offset| *offset <= data_len)
-            .ok_or(ICodecError::InvalidArgument("invalid chroma offset"))?;
-        let _data_end = offset_v
-            .checked_add(
-                (*stride_v as usize)
-                    .checked_mul(chroma_height)
-                    .ok_or(ICodecError::InvalidArgument("invalid chroma size"))?,
-            )
-            .filter(|end| *end <= data_len)
-            .ok_or(ICodecError::InvalidArgument("invalid I420 frame size"))?;
+        if width == 0 || height == 0 {
+            return Err(ICodecError::InvalidArgument("invalid video frame"));
+        }
 
-        let data: Box<[u8]> = data.as_ref().into();
-        let data = Box::into_raw(data).cast::<u8>();
         let mut output = unsafe { std::mem::zeroed::<Self>() };
+
         output.buffer_type = RTCVideoFrameBufferType::RTCVideoFrameBufferTypeI420;
-        output.width = frame.width;
-        output.height = frame.height;
-        output.timestamp = frame.timestamp_us.min(i64::MAX as u64) as i64;
-        output.rtp_timestamp = frame.rtp_timestamp;
-        output.plane_count = 3;
-        output.planes[0] = data;
-        output.planes[1] = unsafe { data.add(offset_u) };
-        output.planes[2] = unsafe { data.add(offset_v) };
-        output.strides[0] = *stride_y;
-        output.strides[1] = *stride_u;
-        output.strides[2] = *stride_v;
+        output.width = width;
+        output.height = height;
+        output.timestamp = timestamp_us.min(i64::MAX as u64) as i64;
+        output.rtp_timestamp = rtp_timestamp;
+        output.plane_count = strides.len() as u32;
+
+        for (index, stride) in strides.into_iter().enumerate() {
+            output.strides[index] = stride;
+        }
+
+        for (index, buffer) in buffers.into_iter().enumerate() {
+            output.lengths[index] = buffer.len();
+            output.planes[index] = Arc::into_raw(buffer) as *const u8;
+        }
+
         Ok(output)
     }
 
@@ -106,17 +94,13 @@ impl IVideoFrame {
         };
         match frame.buffer_type {
             RTCVideoFrameBufferType::RTCVideoFrameBufferTypeI420 => {
-                if !frame.planes[0].is_null() {
-                    let height = frame.height as usize;
-                    let chroma_height = height.div_ceil(2);
-                    let total = (frame.strides[0] as usize)
-                        .saturating_mul(height)
-                        .saturating_add((frame.strides[1] as usize).saturating_mul(chroma_height))
-                        .saturating_add((frame.strides[2] as usize).saturating_mul(chroma_height));
-                    if total != 0 {
-                        let data = ptr::slice_from_raw_parts_mut(frame.planes[0].cast_mut(), total);
+                for index in 0..3 {
+                    let plane = frame.planes[index];
+                    let length = frame.lengths[index];
+                    if !plane.is_null() && length != 0 {
+                        let data = ptr::slice_from_raw_parts(plane, length).cast_mut();
                         unsafe {
-                            drop(Box::from_raw(data));
+                            drop(Arc::from_raw(data));
                         }
                     }
                 }
@@ -129,6 +113,7 @@ impl IVideoFrame {
                     unsafe {
                         release(owner.context);
                     }
+
                     unsafe {
                         *owner = std::mem::zeroed();
                     }

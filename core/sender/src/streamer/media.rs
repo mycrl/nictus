@@ -89,49 +89,18 @@ pub(crate) fn video_frame_to_raw(
                 release: Some(release_texture),
             })
         }
-        VideoFramePayload::Software { data, strides } => {
-            let chroma_height = frame.height.div_ceil(2) as usize;
-            let offsets = [
-                0usize,
-                (strides[0] as usize)
-                    .checked_mul(frame.height as usize)
-                    .ok_or(MediaConversionError::InvalidVideoFrame)?,
-                0,
-            ];
+        VideoFramePayload::Software { buffers, strides } => {
+            raw.buffer_type = crate::cxx::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeI420;
+            raw.plane_count = strides.len() as u32;
 
-            let offset_v = offsets[1]
-                .checked_add(
-                    (strides[1] as usize)
-                        .checked_mul(chroma_height)
-                        .ok_or(MediaConversionError::InvalidVideoFrame)?,
-                )
-                .ok_or(MediaConversionError::InvalidVideoFrame)?;
-
-            let required = offset_v
-                .checked_add(
-                    (strides[2] as usize)
-                        .checked_mul(chroma_height)
-                        .ok_or(MediaConversionError::InvalidVideoFrame)?,
-                )
-                .ok_or(MediaConversionError::InvalidVideoFrame)?;
-
-            let chroma_width = frame.width.div_ceil(2);
-            if data.len() < required
-                || strides[0] < frame.width
-                || strides[1] < chroma_width
-                || strides[2] < chroma_width
-            {
-                return Err(MediaConversionError::InvalidVideoFrame);
+            for (index, stride) in strides.into_iter().enumerate() {
+                raw.strides[index] = *stride;
             }
 
-            raw.buffer_type = crate::cxx::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeI420;
-            raw.plane_count = 3;
-            raw.planes[0] = data.as_ptr();
-            raw.planes[1] = unsafe { data.as_ptr().add(offsets[1]) };
-            raw.planes[2] = unsafe { data.as_ptr().add(offset_v) };
-            raw.strides[0] = strides[0];
-            raw.strides[1] = strides[1];
-            raw.strides[2] = strides[2];
+            for (index, buffer) in buffers.into_iter().enumerate() {
+                raw.planes[index] = buffer.as_ptr();
+            }
+
             Ok(RawVideoFrame {
                 raw,
                 owner: ptr::null_mut(),
@@ -169,17 +138,15 @@ pub(crate) fn video_frame_from_raw(
                 release: None,
             };
 
-            let texture = unsafe { Arc::from_raw(owner.cast::<Texture>()) };
             VideoFramePayload::D3D11Texture {
-                texture,
+                texture: unsafe { Arc::from_raw(owner.cast::<Texture>()) },
                 array_index,
             }
         }
         crate::cxx::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeI420 => {
-            let (data, strides) = pack_i420(raw)?;
             VideoFramePayload::Software {
-                data: Arc::from(data.into_boxed_slice()),
-                strides,
+                buffers: pack_i420(raw)?,
+                strides: [raw.strides[0], raw.strides[1], raw.strides[2]],
             }
         }
     };
@@ -194,7 +161,7 @@ pub(crate) fn video_frame_from_raw(
     })
 }
 
-fn pack_i420(raw: &crate::cxx::IVideoFrame) -> Result<(Vec<u8>, [u32; 3]), MediaConversionError> {
+fn pack_i420(raw: &crate::cxx::IVideoFrame) -> Result<[Arc<[u8]>; 3], MediaConversionError> {
     if raw.plane_count < 3 {
         return Err(MediaConversionError::InvalidVideoFrame);
     }
@@ -217,28 +184,23 @@ fn pack_i420(raw: &crate::cxx::IVideoFrame) -> Result<(Vec<u8>, [u32; 3]), Media
         }
     }
 
-    let mut offsets = [0usize; 3];
-    let mut total = 0usize;
+    let mut lengths = [0usize; 3];
     for index in 0..3 {
-        offsets[index] = total;
-        total = strides[index]
+        lengths[index] = strides[index]
             .checked_mul(rows[index])
-            .and_then(|size| total.checked_add(size))
             .ok_or(MediaConversionError::InvalidVideoFrame)?;
     }
 
-    let mut data = vec![0u8; total];
-    for index in 0..3 {
+    let buffers = std::array::from_fn(|index| {
+        let mut data = vec![0u8; lengths[index]];
         unsafe {
-            ptr::copy_nonoverlapping(
-                raw.planes[index],
-                data.as_mut_ptr().add(offsets[index]),
-                strides[index] * rows[index],
-            );
+            ptr::copy_nonoverlapping(raw.planes[index], data.as_mut_ptr(), lengths[index]);
         }
-    }
 
-    Ok((data, [raw.strides[0], raw.strides[1], raw.strides[2]]))
+        Arc::from(data.into_boxed_slice())
+    });
+
+    Ok(buffers)
 }
 
 impl Drop for RawVideoFrame {

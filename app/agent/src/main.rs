@@ -151,8 +151,10 @@ pub struct Args {
                 .map_err(|error| format!("Invalid video codec: {error}"))?;
             
             let encoder = encoder.map(str::to_owned);
-            if encoder.as_deref() == Some("") {
-                return Err("Encoder name cannot be empty".to_owned());
+            if let Some(ref codec) = encoder {
+                if !id.supported_encoder_names().contains(&codec.as_str()) {
+                    return Err(format!("Unsupported the video codec: {codec}"));
+                }
             }
 
             Ok(VideoCodec { id, encoder })

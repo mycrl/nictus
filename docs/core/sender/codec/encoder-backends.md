@@ -12,7 +12,7 @@ Read this page before changing FFmpeg options, hardware device setup, rate contr
 - Select and construct one concrete FFmpeg backend.
 - Configure low-delay codec options.
 - Submit hardware or software frames.
-- Poll encoded packets and update rate control without rebuilding the backend.
+- Poll encoded packets and apply runtime rate control.
 - Flush delayed packets on teardown.
 
 ## Source Map
@@ -34,14 +34,14 @@ Read this page before changing FFmpeg options, hardware device setup, rate contr
 The facade dispatches through `MultipleEncoder`:
 
 ```text
-Fallback -> libx264 / libx265 / librav1e
+Fallback -> libx264 / libx265 / libsvtav1
 Nvidia   -> h264_nvenc / hevc_nvenc / av1_nvenc
 Qsv      -> h264_qsv / hevc_qsv / av1_qsv
 ```
 
 ### Low-Latency Options
 
-Backend options disable lookahead and request low-delay/zero-latency behavior. NVENC uses the low-latency preset, CBR, no lookahead, and forced IDR for requested keyframes. All NVENC codecs enable intra refresh so the GOP-sized `gop_size` becomes a rolling refresh period instead of a periodic full IDR, while strict GOP rate control reduces bitrate fluctuations across that period. QSV uses shallow async depth, no lookahead, and low-delay rate control where applicable. H.264 and HEVC QSV use an unlimited GOP with horizontal intra refresh over a two-second cycle; AV1 QSV does not expose periodic intra refresh. The software x264/x265 path uses ultrafast, zerolatency, and intra refresh where supported; librav1e does not expose periodic intra refresh.
+Backend options disable lookahead and request low-delay/zero-latency behavior. NVENC uses the low-latency preset, CBR, no lookahead, and forced IDR for requested keyframes. All NVENC codecs enable intra refresh so the GOP-sized `gop_size` becomes a rolling refresh period instead of a periodic full IDR, while strict GOP rate control reduces bitrate fluctuations across that period. QSV uses shallow async depth, no lookahead, and low-delay rate control where applicable. H.264 and HEVC QSV use an unlimited GOP with horizontal intra refresh over a two-second cycle; AV1 QSV does not expose periodic intra refresh. The software x264/x265 path uses ultrafast, zerolatency, and intra refresh where supported. The software AV1 path uses SVT-AV1's fastest real-time preset, low-delay prediction, and CBR without periodic intra refresh.
 
 ### Hardware Frame Ownership
 
@@ -87,7 +87,9 @@ Each backend reads an encoded packet without allocating a new `AVPacket`. `Packe
 
 ### Rate Control
 
-`set_rates` updates the existing codec context's target bitrate, maximum bitrate, frame rate, and RC buffer size. The public options are updated only after the backend accepts the values.
+Hardware backends update the existing codec context's target bitrate, maximum bitrate, frame rate, and RC buffer size in place. The public options are updated only after the backend accepts the values.
+
+FFmpeg's `libsvtav1` wrapper has no runtime rate-control callback and reads `AVCodecContext.bit_rate` only while opening the encoder. Writing those fields after `avcodec_open2` therefore leaves SVT-AV1 encoding at its initial WebRTC start bitrate. The software backend records the latest target and, on the next frame submission, reinitializes only the SVT-AV1 codec context when the target bitrate or FPS changes by at least 10%. Reinitialization is limited to once per second so bandwidth-estimator noise cannot create a stream of keyframes. Other software backends keep the in-place context update path.
 
 Frame dropping remains a caller/WebRTC concern; setting FPS here only changes FFmpeg rate-control input.
 

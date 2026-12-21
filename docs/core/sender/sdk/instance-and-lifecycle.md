@@ -79,9 +79,10 @@ let nictus = Nictus::new_with_adapter_selection(AdapterSelection::Auto)?;
 
 `Nictus::create_desktop_media_session` performs the same core construction and additionally:
 
-1. Requires a hardware encoder.
-2. Sets `audio_enabled` according to the desktop audio configuration.
-3. Attaches WGC, system audio, and optional input after the core session exists.
+1. Sets `audio_enabled` according to the desktop audio configuration.
+2. Attaches WGC, system audio, and optional input after the core session exists.
+
+Desktop sessions share the core encoder-selection policy. An explicitly requested software implementation is accepted; automatic selection prefers hardware and falls back to software when no usable hardware encoder exists.
 
 ### Shutdown Sequence
 

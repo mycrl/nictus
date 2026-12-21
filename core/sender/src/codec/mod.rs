@@ -2,9 +2,9 @@
 //! textures and system memory.
 //!
 //! Hardware encoding accepts NV12 [`Texture`] surfaces from [`crate::graphics`].
-//! Software encoding accepts a shared YUV420P byte buffer with explicit row
-//! strides or downloads a D3D11 texture into I420 through [`crate::graphics`]. This
-//! module never performs direct D3D11 COM operations.
+//! Software encoding accepts three shared YUV420P/I420 plane buffers with
+//! explicit row strides or downloads a D3D11 texture into I420 through
+//! [`crate::graphics`]. This module never performs direct D3D11 COM operations.
 //!
 //! Runtime probing opens a short-lived encoder context for each candidate.
 //! Hardware compatibility is therefore validated on the shared `Graphics`
@@ -99,6 +99,16 @@ use crate::{
     graphics::Texture,
 };
 
+pub const ENCODER_AV1_NVENC: &'static str = "av1_nvenc";
+pub const ENCODER_AV1_QSV: &'static str = "av1_qsv";
+pub const ENCODER_AV1_SVT: &'static str = "libsvtav1";
+pub const ENCODER_HEVC_NVENC: &'static str = "hevc_nvenc";
+pub const ENCODER_HEVC_QSV: &'static str = "hevc_qsv";
+pub const ENCODER_HEVC_X265: &'static str = "libx265";
+pub const ENCODER_AVC_NVENC: &'static str = "h264_nvenc";
+pub const ENCODER_AVC_QSV: &'static str = "h264_qsv";
+pub const ENCODER_AVC_X264: &'static str = "libx264";
+
 /// A video codec identity exposed by this module.
 ///
 /// `AVC` is the broad-compatibility choice. `HEVC` provides better compression
@@ -117,6 +127,16 @@ pub enum VideoCodecId {
     /// ITU-T H.265/HEVC.
     #[serde(rename = "hevc")]
     HEVC,
+}
+
+impl VideoCodecId {
+    pub const fn supported_encoder_names(&self) -> &'static [&'static str] {
+        match self {
+            Self::AV1 => &[ENCODER_AV1_NVENC, ENCODER_AV1_QSV, ENCODER_AV1_SVT],
+            Self::HEVC => &[ENCODER_HEVC_NVENC, ENCODER_HEVC_QSV, ENCODER_HEVC_X265],
+            Self::AVC => &[ENCODER_AVC_NVENC, ENCODER_AVC_QSV, ENCODER_AVC_X264],
+        }
+    }
 }
 
 impl FromStr for VideoCodecId {
@@ -149,10 +169,10 @@ pub enum VideoFrameType {
 
 /// Storage for one video frame.
 ///
-/// Hardware textures use BGRA, RGBA, or NV12. Software frames use contiguous
-/// YUV420P/I420. The payload owns shared storage; submitting a frame does not
-/// transfer the caller's allocation or require the caller to keep a raw
-/// pointer alive.
+/// Hardware textures use BGRA, RGBA, or NV12. Software frames use three
+/// YUV420P/I420 plane buffers. The payload owns shared storage; submitting a
+/// frame does not transfer the caller's allocation or require the caller to
+/// keep a raw pointer alive.
 ///
 /// For a hardware frame, the texture must belong to the same
 /// [`crate::graphics::Graphics`] device supplied to [`VideoEncoder::new`]. The
@@ -173,11 +193,11 @@ pub enum VideoFramePayload {
     },
     /// A software YUV420P/I420 image in system memory.
     Software {
-        /// Contiguous YUV420P storage.
+        /// Independent Y, U, and V plane storage.
         ///
-        /// The plane order is Y, U, then V. Each plane starts immediately after
-        /// the previous plane's final padded row.
-        data: Arc<[u8]>,
+        /// Each plane must contain at least `stride * rows` bytes. The Y plane
+        /// has `height` rows; the U and V planes each have `height / 2` rows.
+        buffers: [Arc<[u8]>; 3],
         /// Byte stride of the Y, U, and V planes.
         ///
         /// The Y stride must be at least `width`; each chroma stride must be at
@@ -266,19 +286,23 @@ impl VideoFrame {
         }
     }
 
-    /// Creates a contiguous YUV420P/I420 frame.
+    /// Creates a YUV420P/I420 frame from three independent plane buffers.
     ///
-    /// The encoder validates plane strides and payload length when the frame
-    /// is submitted. `data` must contain all three planes with no hidden
-    /// references to a temporary buffer.
+    /// The encoder validates every plane's stride and buffer length when the
+    /// frame is submitted. Each buffer must contain at least `stride * rows`
+    /// bytes, where the chroma plane row count is `height / 2`.
     ///
     /// ```no_run
     /// # use std::sync::Arc;
     /// # use nictus_core::codec::{VideoFrame, VideoFrameType};
-    /// let data = Arc::<[u8]>::from(vec![0; 1920 * 1080 * 3 / 2]);
+    /// let buffers = [
+    ///     Arc::<[u8]>::from(vec![0; 1920 * 1080]),
+    ///     Arc::<[u8]>::from(vec![0; 960 * 540]),
+    ///     Arc::<[u8]>::from(vec![0; 960 * 540]),
+    /// ];
     /// let frame = VideoFrame::i420(
     ///     VideoFrameType::Key,
-    ///     data,
+    ///     buffers,
     ///     [1920, 960, 960],
     ///     1920,
     ///     1080,
@@ -289,7 +313,7 @@ impl VideoFrame {
     /// ```
     pub fn i420(
         ty: VideoFrameType,
-        data: Arc<[u8]>,
+        buffers: [Arc<[u8]>; 3],
         strides: [u32; 3],
         width: u32,
         height: u32,
@@ -302,7 +326,7 @@ impl VideoFrame {
             height,
             timestamp_us,
             rtp_timestamp,
-            payload: VideoFramePayload::Software { data, strides },
+            payload: VideoFramePayload::Software { buffers, strides },
         }
     }
 }
@@ -367,27 +391,27 @@ impl VideoCodec {
     ///
     /// assert_eq!(codec.codec_name(), "h264_nvenc");
     /// ```
-    pub fn codec_name(&self) -> &'static str {
+    pub const fn codec_name(&self) -> &'static str {
         match self {
             Self::Nvidia(ty) => match ty {
                 VideoCodecType::Encoder(id) => match id {
-                    VideoCodecId::AV1 => "av1_nvenc",
-                    VideoCodecId::AVC => "h264_nvenc",
-                    VideoCodecId::HEVC => "hevc_nvenc",
+                    VideoCodecId::AV1 => ENCODER_AV1_NVENC,
+                    VideoCodecId::HEVC => ENCODER_HEVC_NVENC,
+                    VideoCodecId::AVC => ENCODER_AVC_NVENC,
                 },
             },
             Self::Qsv(ty) => match ty {
                 VideoCodecType::Encoder(id) => match id {
-                    VideoCodecId::AV1 => "av1_qsv",
-                    VideoCodecId::AVC => "h264_qsv",
-                    VideoCodecId::HEVC => "hevc_qsv",
+                    VideoCodecId::AV1 => ENCODER_AV1_QSV,
+                    VideoCodecId::HEVC => ENCODER_HEVC_QSV,
+                    VideoCodecId::AVC => ENCODER_AVC_QSV,
                 },
             },
             Self::Fallback(ty) => match ty {
                 VideoCodecType::Encoder(id) => match id {
-                    VideoCodecId::AV1 => "librav1e",
-                    VideoCodecId::AVC => "libx264",
-                    VideoCodecId::HEVC => "libx265",
+                    VideoCodecId::AV1 => ENCODER_AV1_SVT,
+                    VideoCodecId::HEVC => ENCODER_HEVC_X265,
+                    VideoCodecId::AVC => ENCODER_AVC_X264,
                 },
             },
         }

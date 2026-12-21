@@ -27,7 +27,7 @@
 #endif
 
 // ABI version reported by rtc_get_abi_version.
-#define LIBRTC_ABI_VERSION 20
+#define LIBRTC_ABI_VERSION 21
 
 #ifdef __cplusplus
 extern "C"
@@ -635,6 +635,16 @@ extern "C"
 
         // Bytes from one row to the next in each plane. Unused entries are zero.
         uint32_t strides[4];
+
+        /**
+         * Original lengths of Rust-owned I420 plane allocations.
+         *
+         * Decoder output transfers each `Arc<[u8]>` plane with `Arc::into_raw`
+         * and relies on these lengths to reconstruct the slice pointer in the
+         * decoder free callback. Borrowed input frames leave these entries
+         * zeroed.
+         */
+        size_t lengths[4];
 
         /**
          * Raw native frame view for codec bridges.

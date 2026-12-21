@@ -76,7 +76,6 @@ impl Encoder {
         context.gop_size = i32::from(options.fps) * 2;
         context.rc_buffer_size = (options.bitrate / 8).min(i32::MAX as u32) as i32;
         context.pix_fmt = AV_PIX_FMT_YUV420P;
-        context.thread_count = 0;
 
         context.profile = match unsafe { &*codec }.id {
             AV_CODEC_ID_H264 => AV_PROFILE_H264_MAIN,
@@ -139,6 +138,7 @@ impl Encoder {
         } else {
             AV_PICTURE_TYPE_NONE
         };
+
         frame.flags = if input.ty == VideoFrameType::Key {
             AV_FRAME_FLAG_KEY
         } else {
@@ -146,41 +146,7 @@ impl Encoder {
         };
 
         match &input.payload {
-            VideoFramePayload::Software { data, strides } => {
-                let chroma_width = input.width / 2;
-                let chroma_height = input.height as usize / 2;
-                if strides[0] < input.width
-                    || strides[1] < chroma_width
-                    || strides[2] < chroma_width
-                    || strides.iter().any(|stride| *stride > i32::MAX as u32)
-                {
-                    return Err(VideoEncoderError::InvalidSoftwareFrame);
-                }
-
-                let y_len = (strides[0] as usize)
-                    .checked_mul(input.height as usize)
-                    .ok_or(VideoEncoderError::InvalidSoftwareFrame)?;
-
-                let u_len = (strides[1] as usize)
-                    .checked_mul(chroma_height)
-                    .ok_or(VideoEncoderError::InvalidSoftwareFrame)?;
-
-                let v_offset = y_len
-                    .checked_add(u_len)
-                    .ok_or(VideoEncoderError::InvalidSoftwareFrame)?;
-
-                let required = v_offset
-                    .checked_add(
-                        (strides[2] as usize)
-                            .checked_mul(chroma_height)
-                            .ok_or(VideoEncoderError::InvalidSoftwareFrame)?,
-                    )
-                    .ok_or(VideoEncoderError::InvalidSoftwareFrame)?;
-
-                if data.len() < required {
-                    return Err(VideoEncoderError::InvalidSoftwareFrame);
-                }
-
+            VideoFramePayload::Software { buffers, strides } => {
                 if unsafe { av_frame_get_buffer(frame, 32) } < 0 {
                     return Err(VideoEncoderError::CreateFrame);
                 }
@@ -190,9 +156,9 @@ impl Encoder {
                         frame.data.as_mut_ptr(),
                         frame.linesize.as_ptr(),
                         [
-                            data.as_ptr(),
-                            data.as_ptr().add(y_len),
-                            data.as_ptr().add(v_offset),
+                            buffers[0].as_ptr(),
+                            buffers[1].as_ptr(),
+                            buffers[2].as_ptr(),
                         ]
                         .as_ptr(),
                         strides.map(|stride| stride as i32).as_ptr(),

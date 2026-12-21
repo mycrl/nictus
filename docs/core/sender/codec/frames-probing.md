@@ -41,7 +41,7 @@ This separation allows the session to choose H.264 while still testing NVENC, QS
 | Payload        | Storage                                | Intended backend  |
 | -------------- | -------------------------------------- | ----------------- |
 | `D3D11Texture` | `Arc<Texture>` plus array index        | NVENC or QSV      |
-| `Software`     | Contiguous I420 data and three strides | Software fallback |
+| `Software`     | Three independent I420 plane buffers and strides | Software fallback |
 
 The software fallback may also accept a D3D11 frame and download it through the graphics device, but hardware backends reject software frames.
 

@@ -19,7 +19,6 @@ use std::{
 use parking_lot::Mutex;
 
 use crate::{
-    adapter::VideoCodecCatalog,
     capture::{
         CaptureError,
         audio::{
@@ -30,17 +29,15 @@ use crate::{
             MonitorInfo, VideoCapture, VideoCaptureOptions, VideoCapturedFrame, VideoFrameSink,
         },
     },
-    codec::{
-        AudioFrame, VideoCodec as EncoderImplementation, VideoCodecId, VideoFrame, VideoFrameType,
-    },
+    codec::{AudioFrame, VideoFrame, VideoFrameType},
     graphics::{
         Graphics, GraphicsError, TextureFormat,
         texture_slots::{DEFAULT_VIDEO_SLOT_COUNT, TextureSlots},
     },
     input::{InputError, InputWorker},
     session::{
-        MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionMedia,
-        MediaSessionSignaling, SessionInfo, Signal, VideoSettings,
+        MediaSession, MediaSessionError, MediaSessionMedia, MediaSessionSignaling, SessionInfo,
+        Signal, VideoSettings,
     },
 };
 
@@ -71,10 +68,6 @@ pub enum DesktopMediaSessionError {
     /// The capture controller thread could not be started.
     #[error("capture worker failed: {0}")]
     CaptureWorker(IoError),
-
-    /// Capture-backed video requires a hardware encoder for D3D11 textures.
-    #[error("capture-backed video requires a hardware encoder")]
-    HardwareEncoderRequired,
 }
 
 /// Result type used by the desktop media-session adapter.
@@ -520,29 +513,4 @@ fn start_screen_capture(
     capture.start()?;
 
     Ok(capture)
-}
-
-pub(crate) fn select_hardware_encoder(
-    config: &mut MediaSessionConfig,
-    codec: VideoCodecId,
-    graphics: &Arc<Graphics>,
-) -> Result<()> {
-    if config
-        .encoder_implementation
-        .is_some_and(|implementation| matches!(implementation, EncoderImplementation::Fallback(_)))
-    {
-        return Err(DesktopMediaSessionError::HardwareEncoderRequired);
-    }
-
-    if config.encoder_implementation.is_none() {
-        config.encoder_implementation = VideoCodecCatalog::encoder_implementations(codec, graphics)
-            .into_iter()
-            .find(|implementation| !matches!(implementation, EncoderImplementation::Fallback(_)));
-    }
-
-    if config.encoder_implementation.is_none() {
-        return Err(DesktopMediaSessionError::HardwareEncoderRequired);
-    }
-
-    Ok(())
 }

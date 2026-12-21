@@ -65,7 +65,7 @@ pub type Result<T> = std::result::Result<T, CaptureError>;
 /// `windows-capture` initializes WinRT on every capture worker and releases its
 /// thread initialization when that worker exits. Keep one MTA reference alive
 /// for the process lifetime so capture threads can be created repeatedly.
-pub fn initialize_runtime() -> Result<()> {
+pub fn initialize() -> Result<()> {
     match RUNTIME_INITIALIZED.get_or_init(|| match unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {
         Ok(()) => Ok(()),
         Err(error) if error.code() == S_FALSE => Ok(()),

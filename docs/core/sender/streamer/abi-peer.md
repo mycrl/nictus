@@ -30,7 +30,7 @@ Read this page before changing the librtc ABI version, native peer configuration
 
 ### ABI Version
 
-The Rust constant and C header currently declare ABI version 20. `streamer::initialize()` calls `rtc_get_abi_version()` before using other librtc functions. A mismatch returns both expected and actual versions.
+The Rust constant and C header currently declare ABI version 21. `streamer::initialize()` calls `rtc_get_abi_version()` before using other librtc functions. A mismatch returns both expected and actual versions.
 
 Any layout or semantic change to `core/sender/cxx/rtc.h` must update both ABI constants and rebuild the native bridge.
 

@@ -79,7 +79,7 @@ The normal desktop application path is:
 1. Call `nictus_core::initialize()`.
 2. Create `Nictus` with an adapter selection policy.
 3. Optionally create a source-agnostic `MediaSession`.
-4. Or create a `DesktopMediaSession`, which validates a hardware encoder, builds a core session, then attaches capture, audio, and input.
+4. Or create a `DesktopMediaSession`, which builds a core session with the shared encoder-selection policy, then attaches capture, audio, and input.
 5. Exchange SDP and ICE through the application's signaling transport.
 6. Produce graphics-backed video frames and S16 audio frames until shutdown.
 
