@@ -253,6 +253,8 @@ impl VideoCodec {
                 ("intra-refresh", "1"),
                 ("strict_gop", "1"),
                 ("multipass", "qres"),
+                ("spatial-aq", "1"),
+                ("aq-strength", "4"),
                 ("profile", "main"),
                 ("coder", "cabac"),
             ],
@@ -267,6 +269,8 @@ impl VideoCodec {
                 ("intra-refresh", "1"),
                 ("strict_gop", "1"),
                 ("multipass", "qres"),
+                ("spatial-aq", "1"),
+                ("aq-strength", "4"),
             ],
             Self::Nvidia(VideoCodecType::Encoder(VideoCodecId::HEVC)) => &[
                 ("preset", "p3"),
@@ -279,6 +283,8 @@ impl VideoCodec {
                 ("intra-refresh", "1"),
                 ("strict_gop", "1"),
                 ("multipass", "qres"),
+                ("spatial-aq", "1"),
+                ("aq-strength", "4"),
                 ("profile", "main"),
             ],
             Self::Qsv(VideoCodecType::Encoder(VideoCodecId::AVC)) => &[
