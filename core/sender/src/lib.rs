@@ -386,7 +386,7 @@ impl Nictus {
             .map(|implementation| match implementation {
                 VideoCodec::Nvidia(_) => 100,
                 VideoCodec::Qsv(_) => 80,
-                VideoCodec::Fallback(_) => 0,
+                VideoCodec::Fallback => 0,
             })
             .sum()
     }

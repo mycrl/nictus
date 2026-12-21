@@ -7,7 +7,7 @@ use nictus_core::{
     Nictus,
     adapter::VideoCodecCatalog,
     capture::audio::{AudioCaptureOptions, list_audio_devices},
-    codec::{VideoCodec as VideoCodecImplementation, VideoCodecId, VideoCodecType},
+    codec::{VideoCodec as VideoCodecImplementation, VideoCodecId},
     desktop::{DesktopMediaSession, DesktopMediaSessionConfig},
     graphics::Graphics,
     session::{
@@ -185,8 +185,7 @@ impl Args {
         VideoCodecCatalog::encoder_implementations(selected.id, graphics)
             .into_iter()
             .find(|implementation| {
-                implementation.ty() == VideoCodecType::Encoder(selected.id)
-                    && implementation.codec_name() == name
+                implementation.codec_id() == selected.id && implementation.codec_name() == name
             })
             .map(Some)
             .ok_or_else(|| anyhow!("unsupported encoder `{name}` for {codec_id:?}"))

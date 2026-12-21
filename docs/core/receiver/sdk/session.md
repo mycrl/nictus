@@ -22,7 +22,7 @@ Read this page before changing the public browser API, configuration fields, out
 - Own `MediaSessionBackend`.
 - Expose immutable `session` metadata and a `media` facade.
 - Forward backend state and close events.
-- Close media before signaling and peer resources.
+- Release signaling and peer resources without waiting for renderer cleanup.
 
 ## Source Map
 
@@ -136,15 +136,23 @@ applies to every session in the loaded receiver module. See
 
 ```text
 dispose backend/session subscriptions
-  -> close media facade
-    -> dispose input/output subscriptions and stop stats
-    -> close input and renderer
-  -> close backend
-    -> close signaling
-    -> close peer
+  -> start backend close
+    -> start signaling cancellation
+    -> close peer and input channel immediately
     -> stop jitter controller
+  -> start media close in parallel
+    -> dispose input/output subscriptions and stop stats
+    -> close input
+    -> close renderer asynchronously
+  -> wait for both paths
   -> emit close
 ```
+
+Both paths start synchronously before `close()` returns its promise. Slow
+WebGPU, audio, or application frame-processor cleanup therefore cannot retain
+the old `RTCPeerConnection`. Repeated calls return the same completion promise.
+After backend cleanup starts, callers may immediately create a new session
+without waiting for unrelated rendering resources.
 
 ## Collaborators
 
@@ -172,7 +180,9 @@ dispose backend/session subscriptions
 - The SDK never mounts the output element; the application owns DOM lifecycle.
 - Session start is explicit and only begins negotiation.
 - Fatal renderer errors close the whole session.
-- Session and Nictus close methods are idempotent.
+- A `failed` or `closed` peer starts the same session cleanup automatically.
+- Session and Nictus close methods are idempotent, and repeated calls share the
+  in-flight completion promise.
 
 ## Change Checklist
 

@@ -20,7 +20,7 @@ use thiserror::Error;
 
 use crate::{
     codec::{
-        PacketRef, VideoCodec, VideoCodecId, VideoCodecType, VideoFrame,
+        PacketRef, VideoCodec, VideoCodecId, VideoFrame,
         encoder::{
             Fallback::Encoder as FallbackEncoder, NVIDIAEncoder::Encoder as NvidiaEncoder,
             QuickSyncVideo::Encoder as QsvEncoder,
@@ -138,12 +138,11 @@ pub enum VideoEncoderError {
 /// use nictus_core::codec::{
 ///     VideoCodec,
 ///     VideoCodecId,
-///     VideoCodecType,
 ///     encoder::VideoEncoderOptions,
 /// };
 ///
 /// let options = VideoEncoderOptions {
-///     codec: VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC)),
+///     codec: VideoCodec::Nvidia(VideoCodecId::AVC),
 ///     width: 1280,
 ///     height: 720,
 ///     fps: 30,
@@ -211,9 +210,9 @@ impl VideoCodec {
     /// The returned slice is static and can be inspected without allocating.
     ///
     /// ```
-    /// use nictus_core::codec::{VideoCodec, VideoCodecId, VideoCodecType};
+    /// use nictus_core::codec::{VideoCodec, VideoCodecId};
     ///
-    /// let codec = VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC));
+    /// let codec = VideoCodec::Nvidia(VideoCodecId::AVC);
     /// let options = codec.encoder_options();
     ///
     /// assert!(
@@ -222,36 +221,31 @@ impl VideoCodec {
     ///         .any(|(key, value)| *key == "preset" && *value == "p2")
     /// );
     ///
-    /// let av1 = VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AV1));
+    /// let av1 = VideoCodec::Nvidia(VideoCodecId::AV1);
     /// assert!(
     ///     av1.encoder_options()
     ///         .contains(&("intra-refresh", "1"))
     /// );
     ///
-    /// let avc = VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC));
+    /// let avc = VideoCodec::Nvidia(VideoCodecId::AVC);
     /// assert!(
     ///     avc.encoder_options()
     ///         .contains(&("intra-refresh", "1"))
     /// );
     ///
-    /// let qsv = VideoCodec::Qsv(VideoCodecType::Encoder(VideoCodecId::AVC));
+    /// let qsv = VideoCodec::Qsv(VideoCodecId::AVC);
     /// assert!(
     ///     qsv.encoder_options()
     ///         .contains(&("int_ref_type", "2"))
     /// );
     ///
-    /// let software_av1 =
-    ///     VideoCodec::Fallback(VideoCodecType::Encoder(VideoCodecId::AV1));
-    /// assert_eq!(software_av1.codec_name(), "libsvtav1");
-    /// assert!(
-    ///     software_av1
-    ///         .encoder_options()
-    ///         .contains(&("svtav1-params", "pred-struct=1:rc=2:rtc=1"))
-    /// );
+    /// let fallback = VideoCodec::Fallback;
+    /// assert_eq!(fallback.codec_name(), "libx264");
+    /// assert_eq!(fallback.codec_id(), VideoCodecId::AVC);
     /// ```
     pub fn encoder_options(&self) -> &'static [(&'static str, &'static str)] {
         match self {
-            Self::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC)) => &[
+            Self::Nvidia(VideoCodecId::AVC) => &[
                 ("preset", "p2"),
                 ("tune", "ull"),
                 ("zerolatency", "1"),
@@ -268,7 +262,7 @@ impl VideoCodec {
                 ("coder", "cabac"),
                 ("nonref_p", "1"),
             ],
-            Self::Nvidia(VideoCodecType::Encoder(VideoCodecId::AV1)) => &[
+            Self::Nvidia(VideoCodecId::AV1) => &[
                 ("preset", "p3"),
                 ("tune", "ull"),
                 ("zerolatency", "1"),
@@ -283,7 +277,7 @@ impl VideoCodec {
                 ("aq-strength", "4"),
                 ("nonref_p", "1"),
             ],
-            Self::Nvidia(VideoCodecType::Encoder(VideoCodecId::HEVC)) => &[
+            Self::Nvidia(VideoCodecId::HEVC) => &[
                 ("preset", "p3"),
                 ("tune", "ull"),
                 ("zerolatency", "1"),
@@ -299,7 +293,7 @@ impl VideoCodec {
                 ("profile", "main"),
                 ("nonref_p", "1"),
             ],
-            Self::Qsv(VideoCodecType::Encoder(VideoCodecId::AVC)) => &[
+            Self::Qsv(VideoCodecId::AVC) => &[
                 ("preset", "veryfast"),
                 ("async_depth", "1"),
                 ("forced_idr", "1"),
@@ -308,12 +302,12 @@ impl VideoCodec {
                 ("int_ref_cycle_dist", "0"),
                 ("profile", "main"),
             ],
-            Self::Qsv(VideoCodecType::Encoder(VideoCodecId::AV1)) => &[
+            Self::Qsv(VideoCodecId::AV1) => &[
                 ("preset", "veryfast"),
                 ("async_depth", "1"),
                 ("forced_idr", "1"),
             ],
-            Self::Qsv(VideoCodecType::Encoder(VideoCodecId::HEVC)) => &[
+            Self::Qsv(VideoCodecId::HEVC) => &[
                 ("preset", "veryfast"),
                 ("async_depth", "1"),
                 ("forced_idr", "1"),
@@ -322,22 +316,12 @@ impl VideoCodec {
                 ("int_ref_cycle_dist", "0"),
                 ("profile", "main"),
             ],
-            Self::Fallback(VideoCodecType::Encoder(VideoCodecId::AVC)) => &[
+            Self::Fallback => &[
                 ("profile", "main"),
                 ("coder", "cabac"),
                 ("preset", "ultrafast"),
                 ("tune", "zerolatency"),
                 ("intra-refresh", "1"),
-            ],
-            Self::Fallback(VideoCodecType::Encoder(VideoCodecId::AV1)) => &[
-                ("preset", "10"),
-                ("svtav1-params", "pred-struct=1:rc=2:rtc=1"),
-            ],
-            Self::Fallback(VideoCodecType::Encoder(VideoCodecId::HEVC)) => &[
-                ("preset", "ultrafast"),
-                ("tune", "zerolatency"),
-                ("profile", "main"),
-                ("x265-params", "intra-refresh=1"),
             ],
         }
     }
@@ -388,7 +372,7 @@ impl MultipleEncoder {
         }
 
         Ok(match options.codec {
-            VideoCodec::Fallback(_) => Self::Fallback(FallbackEncoder::new(codec, options)?),
+            VideoCodec::Fallback => Self::Fallback(FallbackEncoder::new(codec, options)?),
             VideoCodec::Nvidia(_) => Self::Nvidia(NvidiaEncoder::new(codec, graphics, options)?),
             VideoCodec::Qsv(_) => Self::Qsv(QsvEncoder::new(codec, graphics, options)?),
         })
@@ -435,7 +419,6 @@ impl VideoEncoder {
     ///     codec::{
     ///         VideoCodec,
     ///         VideoCodecId,
-    ///         VideoCodecType,
     ///         encoder::{VideoEncoder, VideoEncoderOptions},
     ///     },
     ///     graphics::Graphics,
@@ -445,7 +428,7 @@ impl VideoEncoder {
     /// let graphics = Arc::new(Graphics::new()?);
     /// let encoder = VideoEncoder::new(
     ///     VideoEncoderOptions {
-    ///         codec: VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC)),
+    ///         codec: VideoCodec::Nvidia(VideoCodecId::AVC),
     ///         width: 1920,
     ///         height: 1080,
     ///         fps: 60,
@@ -531,13 +514,11 @@ impl VideoEncoder {
 
     /// Updates the active bitrate, maximum bitrate, and frame-rate target.
     ///
-    /// Hardware backends and software encoders with FFmpeg rate-control hooks
-    /// update their existing codec context. FFmpeg's `libsvtav1` wrapper does
-    /// not expose a runtime rate-control hook, so its backend coalesces target
-    /// changes and reinitializes the SVT-AV1 context when the next frame is
-    /// submitted. The public configuration is updated only after the backend
-    /// accepts the new values, so a rejected update leaves the encoder in its
-    /// previous state. The configured `min_bitrate` remains the lower bound.
+    /// Hardware backends and the x264 software fallback update their existing
+    /// codec context. The public configuration is updated only after the
+    /// backend accepts the new values, so a rejected update leaves the encoder
+    /// in its previous state. The configured `min_bitrate` remains the lower
+    /// bound.
     ///
     /// `fps` is a target used by FFmpeg rate control. It does not by itself
     /// drop source frames; the caller remains responsible for source-level

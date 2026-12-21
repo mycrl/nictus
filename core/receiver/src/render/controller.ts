@@ -28,6 +28,7 @@ export interface MediaOutputController
 export class MediaOutputController extends EventEmitter<MediaOutputController> {
     private readonly renderer: MediaRenderer;
     private readonly rendererListeners: ReturnType<MediaRenderer["on"]>;
+    private closing?: Promise<void>;
     private closed = false;
 
     private constructor(renderer: MediaRenderer) {
@@ -123,13 +124,19 @@ export class MediaOutputController extends EventEmitter<MediaOutputController> {
     /**
      * Releases media resources while leaving the application canvas mounted.
      */
-    public async close(): Promise<void> {
+    public close(): Promise<void> {
+        if (this.closing) {
+            return this.closing;
+        }
+
         if (this.closed) {
-            return;
+            return Promise.resolve();
         }
 
         this.closed = true;
         this.rendererListeners.dispose();
-        await this.renderer.close();
+        this.closing = this.renderer.close();
+
+        return this.closing;
     }
 }

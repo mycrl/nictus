@@ -20,9 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     adapter::{NictusVideoEncoderFactory, VideoCodecCatalog},
-    codec::{
-        AudioFrame, VideoCodec as EncoderImplementation, VideoCodecId, VideoCodecType, VideoFrame,
-    },
+    codec::{AudioFrame, VideoCodec as EncoderImplementation, VideoCodecId, VideoFrame},
     cxx::{DataState, PeerConnectionState},
     graphics::{Graphics, GraphicsError},
     input::{HostCursorState, HostCursorStateMessage, InputMessage},
@@ -234,9 +232,10 @@ impl MediaSessionConfig {
             return Err(MediaSessionError::InvalidBitrate);
         }
 
-        if self.encoder_implementation.is_some_and(|implementation| {
-            implementation.ty() != VideoCodecType::Encoder(session.settings.codec.into())
-        }) {
+        if self
+            .encoder_implementation
+            .is_some_and(|implementation| implementation.codec_id() != session.settings.codec)
+        {
             return Err(MediaSessionError::InvalidEncoderImplementation);
         }
 
@@ -249,9 +248,7 @@ impl MediaSessionConfig {
             self.encoder_implementation = implementations
                 .iter()
                 .copied()
-                .find(|implementation| {
-                    !matches!(implementation, EncoderImplementation::Fallback(_))
-                })
+                .find(|implementation| !matches!(implementation, EncoderImplementation::Fallback))
                 .or_else(|| implementations.into_iter().next());
         }
 

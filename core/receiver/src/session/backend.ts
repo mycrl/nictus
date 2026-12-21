@@ -32,6 +32,7 @@ export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
     private readonly adaptiveJitterBuffer: AdaptiveJitterBufferController;
     private readonly sessionSignaling: MediaSessionSignaling;
     private readonly connectionSubscription: EventSubscription;
+    private closing?: Promise<void>;
     private started = false;
     private closed = false;
 
@@ -78,6 +79,18 @@ export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
         this.connectionSubscription = this.peer.subscribeConnectionState((state) => {
             this.sessionSignaling.onStateChange?.(state);
             this.emit("connectionstatechange", state);
+
+            // A failed peer cannot recover without a new negotiation or an ICE
+            // restart, neither of which is part of this session lifecycle.
+            // Close locally so a dead peer cannot survive into the next
+            // connection attempt.
+            if (state === "failed" || state === "closed") {
+                Logger.warn("backend", "peer connection reached a terminal state", {
+                    sessionId: session.id,
+                    state,
+                });
+                void this.close();
+            }
         });
 
         Logger.debug("backend", "session backend initialized", {
@@ -253,9 +266,13 @@ export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
     /**
      * Closes signaling, peer media, and jitter-buffer observers exactly once.
      */
-    public async close(): Promise<void> {
+    public close(): Promise<void> {
+        if (this.closing) {
+            return this.closing;
+        }
+
         if (this.closed) {
-            return;
+            return Promise.resolve();
         }
 
         this.closed = true;
@@ -266,11 +283,17 @@ export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
 
         // Stop receiving external state before cancelling signal streams. Once
         // signaling is closed, no collaborator can emit into a half-closed
-        // session.
+        // session. Start signaling cancellation, close the peer immediately,
+        // and only then wait for asynchronous stream shutdown. Renderer work
+        // must never delay releasing WebRTC resources.
         this.connectionSubscription.dispose();
-        await this.signaling.close();
+        const signalingClosed = this.signaling.close();
+
         this.peer.close();
         this.adaptiveJitterBuffer.close();
+        this.closing = signalingClosed;
         this.emit("close");
+
+        return this.closing;
     }
 }

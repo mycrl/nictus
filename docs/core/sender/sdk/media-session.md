@@ -54,9 +54,10 @@ When `encoder_implementation` is not set:
 
 1. Probe implementations on the shared Graphics.
 2. Prefer the first hardware implementation.
-3. Use the software fallback only if no hardware implementation exists.
+3. For H.264 only, use the x264 software fallback if no hardware implementation exists.
 
-Desktop sessions later enforce a stricter rule and reject that fallback.
+AV1 and HEVC sessions fail when no hardware implementation is available. Desktop
+sessions later enforce a stricter rule and reject the H.264 fallback as well.
 
 ### Media Activation
 

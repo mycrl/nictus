@@ -65,7 +65,7 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 
 `DesktopCaptureController::new` starts the desktop capture worker and blocks until its startup result arrives. The worker opens audio capture first, then screen capture. Both live until the controller receives a stop message.
 
-Desktop sessions use the same encoder selection as source-agnostic sessions. Explicit encoder implementations are retained, including software fallbacks. Automatic selection prefers hardware and falls back to software only when no usable hardware encoder is available.
+Desktop sessions use the same encoder selection as source-agnostic sessions. Explicit encoder implementations are retained, including the H.264 x264 fallback. Automatic selection prefers hardware and falls back to x264 only for H.264 when no usable hardware encoder is available; AV1 and HEVC have no software fallback.
 
 ### Native Drop Order
 
@@ -83,15 +83,13 @@ The explicit `Drop` stops input first. The capture controller then stops and joi
 
 ### Browser Shutdown Order
 
-`MediaSession::close()` closes `MediaSessionMedia` first:
+`MediaSession::close()` starts backend and media cleanup together:
 
-1. Remove input and output event listeners.
-2. Stop media-track subscriptions.
-3. Stop the statistics timer.
-4. Close input capture.
-5. Close the renderer, cancel the track processor reader, destroy GPU resources, and dispose the application frame processor.
+1. `MediaSessionBackend::close()` removes external state subscriptions, starts closing both signaling stream halves, immediately closes the input channel and peer connection, and stops the adaptive jitter controller.
+2. `MediaSessionMedia::close()` removes input and output listeners, stops media-track subscriptions and statistics, closes input capture, and starts closing the renderer.
+3. Renderer cleanup cancels the track processor reader, destroys GPU resources, and disposes application frame processors without delaying peer-connection release.
 
-`MediaSessionBackend::close()` then removes external state subscriptions, closes both signaling stream halves, closes the peer, and stops the adaptive jitter controller.
+Repeated close calls return the same completion promise. A peer state of `failed` or `closed` starts backend cleanup automatically because this session lifecycle does not negotiate an ICE restart.
 
 ## Collaborators
 

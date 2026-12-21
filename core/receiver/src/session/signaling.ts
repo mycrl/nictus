@@ -65,6 +65,7 @@ export type Signal =
 export class SignalChannel {
     private readonly pendingCandidates: IceCandidate[] = [];
     private readonly candidateSubscription: EventSubscription;
+    private closing?: Promise<void>;
     private remoteDescriptionSet = false;
     private candidateWriteFailureLogged = false;
     private closed = false;
@@ -127,16 +128,25 @@ export class SignalChannel {
     /**
      * Stops candidate forwarding and closes both halves of the signal stream.
      */
-    public async close(): Promise<void> {
+    public close(): Promise<void> {
+        if (this.closing) {
+            return this.closing;
+        }
+
         if (this.closed) {
-            return;
+            return Promise.resolve();
         }
 
         Logger.debug("signaling", "closing signal channel");
 
         this.closed = true;
         this.candidateSubscription.dispose();
-        await Promise.allSettled([this.signalReader.cancel(), this.signalWriter.close()]);
+        this.closing = Promise.allSettled([
+            this.signalReader.cancel(),
+            this.signalWriter.close(),
+        ]).then(() => undefined);
+
+        return this.closing;
     }
 
     private async consumeSignals(): Promise<void> {

@@ -55,6 +55,7 @@ import { Logger } from "./logging";
  */
 export class Nictus {
     private readonly sessions = new Map<string, MediaSession>();
+    private closing?: Promise<void>;
     private closed = false;
 
     /**
@@ -157,9 +158,13 @@ export class Nictus {
     /**
      * Closes every tracked session while leaving the provider untouched.
      */
-    public async close(): Promise<void> {
+    public close(): Promise<void> {
+        if (this.closing) {
+            return this.closing;
+        }
+
         if (this.closed) {
-            return;
+            return Promise.resolve();
         }
 
         this.closed = true;
@@ -168,8 +173,12 @@ export class Nictus {
             sessions: this.sessions.size,
         });
 
-        await Promise.allSettled(Array.from(this.sessions.values(), (session) => session.close()));
+        this.closing = Promise.allSettled(
+            Array.from(this.sessions.values(), (session) => session.close()),
+        ).then(() => {
+            this.sessions.clear();
+        });
 
-        this.sessions.clear();
+        return this.closing;
     }
 }

@@ -108,7 +108,14 @@ When a remote offer arrives:
 
 ### Closing
 
-`SignalChannel.close` stops candidate forwarding and closes both stream halves. `PeerConnectionController.close` removes listeners, closes the input channel first, closes the peer, and clears all listener sets.
+`SignalChannel.close` is idempotent, stops candidate forwarding, and starts
+cancelling both stream halves. Repeated calls share the same completion
+promise.
+
+`PeerConnectionController.close` removes listeners, closes the input channel
+first, closes the peer, and clears all listener sets. The backend invokes it
+immediately after starting signal-stream closure, without waiting for either
+stream operation to settle.
 
 ## Collaborators
 
@@ -129,6 +136,8 @@ When a remote offer arrives:
 - Track duplication is prevented by track ID.
 - Listener exceptions must not prevent delivery to other consumers.
 - Signal stream completion without explicit close closes the session.
+- A `failed` or `closed` peer is terminal for this session and starts local
+  cleanup automatically. Transient `disconnected` states remain recoverable.
 
 ## Change Checklist
 

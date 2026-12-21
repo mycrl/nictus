@@ -88,10 +88,15 @@ The backend creates:
 
 1. Marks the backend closed.
 2. Removes the peer-state subscription.
-3. Closes signaling streams and candidate forwarding.
-4. Closes the peer and input channel.
+3. Starts cancelling signaling streams and candidate forwarding without
+   waiting for stream promises.
+4. Immediately closes the peer and input channel.
 5. Stops adaptive jitter sampling.
-6. Emits `close`.
+6. Stores the signaling shutdown promise and emits `close`.
+
+Repeated calls return the same promise. A peer transition to `failed` or
+`closed` invokes the same close path because neither state is recoverable
+without a later negotiation.
 
 ## Collaborators
 
@@ -108,9 +113,10 @@ The backend creates:
 - Session metadata is immutable after provider return.
 - ICE servers always come from the provider session; application RTC options cannot replace them.
 - A remote signaling stream ending unexpectedly closes the local session.
+- A terminal peer state (`failed` or `closed`) closes the local session.
 - `getStats()` on a closed backend returns `undefined`.
 - Input send returns `false` when the backend is closed or channel is not open.
-- Backend close is idempotent.
+- Backend close is idempotent and its repeated calls await the same completion.
 
 ## Change Checklist
 

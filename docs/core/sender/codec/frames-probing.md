@@ -30,11 +30,12 @@ Read this page before changing media frame storage, timing fields, codec identif
 
 `VideoCodec` identifies an implementation family:
 
-- `Nvidia(...)`
-- `Qsv(...)`
-- `Fallback(...)`
+- `Nvidia(VideoCodecId)`
+- `Qsv(VideoCodecId)`
+- `Fallback` — always H.264 through FFmpeg's `libx264`
 
-This separation allows the session to choose H.264 while still testing NVENC, QSV, and software backends independently.
+This separation allows the session to choose H.264, HEVC, or AV1 while testing
+NVENC and QSV independently. Only H.264 has a software fallback.
 
 ### Video Frame Payloads
 
@@ -76,7 +77,7 @@ The cache stores only a weak Graphics reference and verifies Arc identity before
 On cache miss, the probe tries implementations in preference order:
 
 ```text
-NVIDIA -> QSV -> software fallback
+NVIDIA -> QSV -> x264 fallback (AVC only)
 ```
 
 Each candidate opens a complete encoder context with a small 1280x720, 30 FPS, 2 Mbps configuration. Registration in FFmpeg alone is insufficient.

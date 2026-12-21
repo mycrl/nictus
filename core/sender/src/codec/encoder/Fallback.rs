@@ -3,9 +3,7 @@
 use std::{ptr::null_mut, task::Poll};
 
 use ffmpeg_sys_next::{
-    AV_CODEC_FLAG_LOW_DELAY, AV_FRAME_FLAG_KEY, AV_PROFILE_AV1_MAIN, AV_PROFILE_H264_MAIN,
-    AV_PROFILE_HEVC_MAIN, AVCodec, AVCodecContext,
-    AVCodecID::{AV_CODEC_ID_AV1, AV_CODEC_ID_H264, AV_CODEC_ID_HEVC},
+    AV_CODEC_FLAG_LOW_DELAY, AV_FRAME_FLAG_KEY, AV_PROFILE_H264_MAIN, AVCodec, AVCodecContext,
     AVERROR, AVERROR_EOF, AVFrame, AVPacket,
     AVPictureType::{AV_PICTURE_TYPE_I, AV_PICTURE_TYPE_NONE},
     AVPixelFormat::AV_PIX_FMT_YUV420P,
@@ -76,13 +74,7 @@ impl Encoder {
         context.gop_size = i32::from(options.fps) * 2;
         context.rc_buffer_size = (options.bitrate / 8).min(i32::MAX as u32) as i32;
         context.pix_fmt = AV_PIX_FMT_YUV420P;
-
-        context.profile = match unsafe { &*codec }.id {
-            AV_CODEC_ID_H264 => AV_PROFILE_H264_MAIN,
-            AV_CODEC_ID_HEVC => AV_PROFILE_HEVC_MAIN,
-            AV_CODEC_ID_AV1 => AV_PROFILE_AV1_MAIN,
-            _ => unreachable!(),
-        };
+        context.profile = AV_PROFILE_H264_MAIN;
 
         let mut av_options = AVOptions::new();
         for (key, value) in options.codec.encoder_options() {

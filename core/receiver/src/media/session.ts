@@ -184,6 +184,7 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
     private readonly inputListeners: ReturnType<ConnectionInputController["on"]>;
     private readonly outputListeners: ReturnType<MediaOutputController["on"]>;
     private readonly mediaTrackSubscription: EventSubscription;
+    private closing?: Promise<void>;
     private closed = false;
 
     public constructor(
@@ -393,9 +394,13 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
     /**
      * Stops media-side observers without closing signaling or the peer.
      */
-    public async close(): Promise<void> {
+    public close(): Promise<void> {
+        if (this.closing) {
+            return this.closing;
+        }
+
         if (this.closed) {
-            return;
+            return Promise.resolve();
         }
 
         this.closed = true;
@@ -409,7 +414,9 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
             sessionId: this.backend.session.id,
         });
 
-        await this.outputController.close();
+        this.closing = this.outputController.close();
+
+        return this.closing;
     }
 }
 
@@ -435,6 +442,7 @@ export class MediaSession extends EventEmitter<MediaSession> {
     private readonly signaling: MediaSessionSignaling;
     private readonly mediaErrorSubscription: EventSubscription;
     private readonly backendListeners: ReturnType<MediaSessionBackend["on"]>;
+    private closing?: Promise<void>;
     private closed = false;
 
     private constructor(
@@ -564,9 +572,13 @@ export class MediaSession extends EventEmitter<MediaSession> {
     /**
      * Closes input, signaling, media, and peer resources exactly once.
      */
-    public async close(): Promise<void> {
+    public close(): Promise<void> {
+        if (this.closing) {
+            return this.closing;
+        }
+
         if (this.closed) {
-            return;
+            return Promise.resolve();
         }
 
         this.closed = true;
@@ -577,13 +589,31 @@ export class MediaSession extends EventEmitter<MediaSession> {
             sessionId: this.session.id,
         });
 
-        await this.media.close();
-        await this.backend.close();
+        // Both calls start synchronously. Backend close releases signaling and
+        // the RTCPeerConnection before its first await, while media close drains
+        // renderer and audio resources in parallel. A slow renderer therefore
+        // cannot keep the WebRTC session alive for the next application
+        // connection.
+        const backendClosed = this.backend.close();
+        const mediaClosed = this.media.close();
 
-        this.emit("close");
+        this.closing = Promise.allSettled([mediaClosed, backendClosed]).then((results) => {
+            for (const result of results) {
+                if (result.status === "rejected") {
+                    Logger.warn("session", "media session resource cleanup failed", {
+                        sessionId: this.session.id,
+                        error: result.reason,
+                    });
+                }
+            }
 
-        Logger.info("session", "media session closed", {
-            sessionId: this.session.id,
+            Logger.info("session", "media session closed", {
+                sessionId: this.session.id,
+            });
+
+            this.emit("close");
         });
+
+        return this.closing;
     }
 }

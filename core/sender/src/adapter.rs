@@ -4,7 +4,7 @@ use std::{collections::HashMap, sync::Arc, task::Poll};
 
 use crate::{
     codec::{
-        RuntimeCodecProbe, VideoCodec, VideoCodecId, VideoCodecType, VideoFrame, VideoFrameType,
+        RuntimeCodecProbe, VideoCodec, VideoCodecId, VideoFrame, VideoFrameType,
         encoder::{VideoEncoder, VideoEncoderError, VideoEncoderOptions},
     },
     graphics::Graphics,
@@ -80,7 +80,7 @@ impl IVideoEncoderFactory for NictusVideoEncoderFactory {
             is_supported: format.codec_id == self.codec_id
                 && scalability_mode
                     .is_none_or(|mode| mode.is_empty() || mode.eq_ignore_ascii_case("L1T1")),
-            is_power_efficient: !matches!(self.codec, VideoCodec::Fallback(_)),
+            is_power_efficient: !matches!(self.codec, VideoCodec::Fallback),
         }
     }
 
@@ -170,7 +170,7 @@ impl NictusVideoEncoder {
 
 impl IVideoEncoder for NictusVideoEncoder {
     fn get_encoder_info(&self) -> IEncoderInfo {
-        let hardware = !matches!(self.codec, VideoCodec::Fallback(_));
+        let hardware = !matches!(self.codec, VideoCodec::Fallback);
 
         IEncoderInfo {
             implementation_name: format!("ffmpeg-{}", self.codec.codec_name()),
@@ -444,7 +444,7 @@ impl VideoCodecCatalog {
                     encoder_available: true,
                     encoder_hardware: encoders
                         .iter()
-                        .any(|codec| !matches!(codec, VideoCodec::Fallback(_))),
+                        .any(|codec| !matches!(codec, VideoCodec::Fallback)),
                 })
             })
             .collect()
@@ -463,7 +463,7 @@ impl VideoCodecCatalog {
     /// }
     /// ```
     pub fn encoder_implementations(id: VideoCodecId, graphics: &Arc<Graphics>) -> Vec<VideoCodec> {
-        RuntimeCodecProbe::new(graphics.clone()).probe(VideoCodecType::Encoder(id))
+        RuntimeCodecProbe::new(graphics.clone()).probe(id)
     }
 
     /// Returns decoder implementations available for `id`.

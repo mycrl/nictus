@@ -25,7 +25,6 @@
 //!     codec::{
 //!         VideoCodec,
 //!         VideoCodecId,
-//!         VideoCodecType,
 //!         VideoFrame,
 //!         VideoFramePayload,
 //!         VideoFrameType,
@@ -40,7 +39,7 @@
 //! ) -> Result<(), Box<dyn std::error::Error>> {
 //!     let mut encoder = VideoEncoder::new(
 //!         VideoEncoderOptions {
-//!             codec: VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC)),
+//!             codec: VideoCodec::Nvidia(VideoCodecId::AVC),
 //!             width: 1920,
 //!             height: 1080,
 //!             fps: 60,
@@ -101,10 +100,8 @@ use crate::{
 
 pub const ENCODER_AV1_NVENC: &'static str = "av1_nvenc";
 pub const ENCODER_AV1_QSV: &'static str = "av1_qsv";
-pub const ENCODER_AV1_SVT: &'static str = "libsvtav1";
 pub const ENCODER_HEVC_NVENC: &'static str = "hevc_nvenc";
 pub const ENCODER_HEVC_QSV: &'static str = "hevc_qsv";
-pub const ENCODER_HEVC_X265: &'static str = "libx265";
 pub const ENCODER_AVC_NVENC: &'static str = "h264_nvenc";
 pub const ENCODER_AVC_QSV: &'static str = "h264_qsv";
 pub const ENCODER_AVC_X264: &'static str = "libx264";
@@ -132,8 +129,8 @@ pub enum VideoCodecId {
 impl VideoCodecId {
     pub const fn supported_encoder_names(&self) -> &'static [&'static str] {
         match self {
-            Self::AV1 => &[ENCODER_AV1_NVENC, ENCODER_AV1_QSV, ENCODER_AV1_SVT],
-            Self::HEVC => &[ENCODER_HEVC_NVENC, ENCODER_HEVC_QSV, ENCODER_HEVC_X265],
+            Self::AV1 => &[ENCODER_AV1_NVENC, ENCODER_AV1_QSV],
+            Self::HEVC => &[ENCODER_HEVC_NVENC, ENCODER_HEVC_QSV],
             Self::AVC => &[ENCODER_AVC_NVENC, ENCODER_AVC_QSV, ENCODER_AVC_X264],
         }
     }
@@ -346,74 +343,56 @@ pub struct AudioFrame {
     pub samples: Vec<i16>,
 }
 
-/// Whether a codec identifier is used for encoding or decoding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum VideoCodecType {
-    /// Encoding direction.
-    Encoder(VideoCodecId),
-}
-
 /// One FFmpeg codec implementation and its hardware family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VideoCodec {
     /// NVIDIA NVENC implementation using D3D11 interop.
-    Nvidia(VideoCodecType),
+    Nvidia(VideoCodecId),
     /// Intel Quick Sync Video implementation.
-    Qsv(VideoCodecType),
-    /// Software FFmpeg fallback.
-    Fallback(VideoCodecType),
+    Qsv(VideoCodecId),
+    /// Software H.264 fallback using FFmpeg's libx264.
+    Fallback,
 }
 
 impl VideoCodec {
-    /// Returns the codec direction and identifier.
+    /// Returns the video codec produced by this encoder implementation.
     ///
     /// ```
-    /// use nictus_core::codec::{VideoCodec, VideoCodecId, VideoCodecType};
+    /// use nictus_core::codec::{VideoCodec, VideoCodecId};
     ///
-    /// let codec = VideoCodec::Fallback(VideoCodecType::Encoder(VideoCodecId::AVC));
+    /// let codec = VideoCodec::Fallback;
     ///
-    /// assert_eq!(codec.ty(), VideoCodecType::Encoder(VideoCodecId::AVC),);
+    /// assert_eq!(codec.codec_id(), VideoCodecId::AVC);
     /// ```
-    pub fn ty(&self) -> VideoCodecType {
+    pub const fn codec_id(&self) -> VideoCodecId {
         match *self {
-            Self::Nvidia(ty) => ty,
-            Self::Qsv(ty) => ty,
-            Self::Fallback(ty) => ty,
+            Self::Nvidia(id) | Self::Qsv(id) => id,
+            Self::Fallback => VideoCodecId::AVC,
         }
     }
 
     /// Returns the FFmpeg name for this implementation.
     ///
     /// ```
-    /// use nictus_core::codec::{VideoCodec, VideoCodecId, VideoCodecType};
+    /// use nictus_core::codec::{VideoCodec, VideoCodecId};
     ///
-    /// let codec = VideoCodec::Nvidia(VideoCodecType::Encoder(VideoCodecId::AVC));
+    /// let codec = VideoCodec::Nvidia(VideoCodecId::AVC);
     ///
     /// assert_eq!(codec.codec_name(), "h264_nvenc");
     /// ```
     pub const fn codec_name(&self) -> &'static str {
         match self {
-            Self::Nvidia(ty) => match ty {
-                VideoCodecType::Encoder(id) => match id {
-                    VideoCodecId::AV1 => ENCODER_AV1_NVENC,
-                    VideoCodecId::HEVC => ENCODER_HEVC_NVENC,
-                    VideoCodecId::AVC => ENCODER_AVC_NVENC,
-                },
+            Self::Nvidia(id) => match id {
+                VideoCodecId::AV1 => ENCODER_AV1_NVENC,
+                VideoCodecId::HEVC => ENCODER_HEVC_NVENC,
+                VideoCodecId::AVC => ENCODER_AVC_NVENC,
             },
-            Self::Qsv(ty) => match ty {
-                VideoCodecType::Encoder(id) => match id {
-                    VideoCodecId::AV1 => ENCODER_AV1_QSV,
-                    VideoCodecId::HEVC => ENCODER_HEVC_QSV,
-                    VideoCodecId::AVC => ENCODER_AVC_QSV,
-                },
+            Self::Qsv(id) => match id {
+                VideoCodecId::AV1 => ENCODER_AV1_QSV,
+                VideoCodecId::HEVC => ENCODER_HEVC_QSV,
+                VideoCodecId::AVC => ENCODER_AVC_QSV,
             },
-            Self::Fallback(ty) => match ty {
-                VideoCodecType::Encoder(id) => match id {
-                    VideoCodecId::AV1 => ENCODER_AV1_SVT,
-                    VideoCodecId::HEVC => ENCODER_HEVC_X265,
-                    VideoCodecId::AVC => ENCODER_AVC_X264,
-                },
-            },
+            Self::Fallback => ENCODER_AVC_X264,
         }
     }
 }
@@ -421,22 +400,22 @@ impl VideoCodec {
 /// Probes FFmpeg encoder implementations available on the current machine.
 ///
 /// Implementations are returned in preference order: NVIDIA, Intel QSV, then
-/// software fallback. Each candidate is actually opened with the supplied
-/// `Graphics` device and a standard probe configuration, so registered encoders
-/// without usable hardware are excluded.
+/// the x264 software fallback for AVC. Each candidate is actually opened with
+/// the supplied `Graphics` device and a standard probe configuration, so
+/// registered encoders without usable hardware are excluded.
 ///
 /// ```no_run
 /// use std::sync::Arc;
 ///
 /// use nictus_core::{
-///     codec::{RuntimeCodecProbe, VideoCodecId, VideoCodecType},
+///     codec::{RuntimeCodecProbe, VideoCodecId},
 ///     graphics::Graphics,
 /// };
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let graphics = Arc::new(Graphics::new()?);
 /// let probe = RuntimeCodecProbe::new(graphics);
-/// let codecs = probe.probe(VideoCodecType::Encoder(VideoCodecId::AVC));
+/// let codecs = probe.probe(VideoCodecId::AVC);
 ///
 /// assert!(!codecs.is_empty());
 /// # Ok(())
@@ -451,7 +430,7 @@ struct ProbeCacheEntry {
     codecs: Vec<VideoCodec>,
 }
 
-type ProbeCache = Mutex<HashMap<(VideoCodecType, usize), ProbeCacheEntry>>;
+type ProbeCache = Mutex<HashMap<(VideoCodecId, usize), ProbeCacheEntry>>;
 
 static PROBE_CACHE: OnceLock<ProbeCache> = OnceLock::new();
 
@@ -461,17 +440,17 @@ impl RuntimeCodecProbe {
         Self { graphics }
     }
 
-    /// Returns the usable encoder implementations for one codec direction.
+    /// Returns the usable encoder implementations for one video codec.
     ///
     /// Probes open full encoder contexts with a small 1280x720 configuration,
     /// so the first call can be relatively expensive. Results are cached per
-    /// codec direction and shared graphics-device identity; later calls return
-    /// the cached list without reopening hardware contexts. The cache keeps
-    /// only a weak device reference and verifies it before reuse, so an old
-    /// result cannot be returned after an `Arc` address is recycled.
-    pub fn probe(&self, ty: VideoCodecType) -> Vec<VideoCodec> {
+    /// codec and shared graphics-device identity; later calls return the cached
+    /// list without reopening hardware contexts. The cache keeps only a weak
+    /// device reference and verifies it before reuse, so an old result cannot
+    /// be returned after an `Arc` address is recycled.
+    pub fn probe(&self, codec_id: VideoCodecId) -> Vec<VideoCodec> {
         let cache = PROBE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-        let key = (ty, Arc::as_ptr(&self.graphics) as usize);
+        let key = (codec_id, Arc::as_ptr(&self.graphics) as usize);
         if let Some(entry) = cache.lock().get(&key)
             && entry
                 .graphics
@@ -481,7 +460,7 @@ impl RuntimeCodecProbe {
             return entry.codecs.clone();
         }
 
-        let codecs = self.probe_uncached(ty);
+        let codecs = self.probe_uncached(codec_id);
         cache.lock().insert(
             key,
             ProbeCacheEntry {
@@ -493,13 +472,14 @@ impl RuntimeCodecProbe {
         codecs
     }
 
-    fn probe_uncached(&self, ty: VideoCodecType) -> Vec<VideoCodec> {
-        let mut codecs = Vec::with_capacity(3);
-        for codec in [
-            VideoCodec::Nvidia(ty),
-            VideoCodec::Qsv(ty),
-            VideoCodec::Fallback(ty),
-        ] {
+    fn probe_uncached(&self, codec_id: VideoCodecId) -> Vec<VideoCodec> {
+        let mut candidates = vec![VideoCodec::Nvidia(codec_id), VideoCodec::Qsv(codec_id)];
+        if codec_id == VideoCodecId::AVC {
+            candidates.push(VideoCodec::Fallback);
+        }
+
+        let mut codecs = Vec::with_capacity(candidates.len());
+        for codec in candidates {
             let options = VideoEncoderOptions {
                 codec,
                 width: 1280,

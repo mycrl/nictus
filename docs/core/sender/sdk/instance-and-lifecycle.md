@@ -82,7 +82,7 @@ let nictus = Nictus::new_with_adapter_selection(AdapterSelection::Auto)?;
 1. Sets `audio_enabled` according to the desktop audio configuration.
 2. Attaches WGC, system audio, and optional input after the core session exists.
 
-Desktop sessions share the core encoder-selection policy. An explicitly requested software implementation is accepted; automatic selection prefers hardware and falls back to software when no usable hardware encoder exists.
+Desktop sessions share the core encoder-selection policy. An explicitly requested `VideoCodec::Fallback` is accepted only for H.264; automatic selection prefers hardware and falls back to x264 only when an H.264 session has no usable hardware encoder. AV1 and HEVC never select a software fallback.
 
 ### Shutdown Sequence
 
