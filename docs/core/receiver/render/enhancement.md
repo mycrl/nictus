@@ -1,182 +1,165 @@
 # Video Enhancement
 
-> `VideoEnhancer` converts a decoded RGBA frame to one FP16 luminance tensor, runs a fixed-shape WebGPU ONNX model through an encapsulated runtime, and fuses its luminance residual back into a reusable presentation texture.
+> `VideoEnhancer` is a built-in `AsyncFrameTextureProcessor` that sharpens luminance and enhances color in one WebGPU render pass on a reusable `rgba8unorm` texture.
 
 ## Read This When
 
-Read this page before implementing model acquisition, training an enhancement
-model, changing the input or output tensor contract, modifying GPU packing or
-residual fusion, or diagnosing the enhancement state.
+Read this page before changing the enhancement algorithm, shader parameters,
+the public `VideoEnhancerOptions` contract, or the enhancer's GPU resource
+lifecycle.
 
 ## Responsibilities
 
-- Lazily load ONNX Runtime WebGPU only after model bytes exist.
-- Use the renderer-owned `GPUDevice` for both ONNX Runtime and custom compute
-  work.
-- Keep input and output pixels in GPU buffers without CPU readback.
-- Validate the one-input, one-output FP16 model contract.
-- Reuse GPU buffers, pipelines, and the output texture.
-- Release ONNX tensors only after the GPU work that reads them has completed.
+- Lazily load the receiver's enhancement WGSL asset.
+- Use the renderer-owned `GPUDevice` and its queue.
+- Sharpen perceptual luminance without creating colored edge fringes.
+- Suppress low-amplitude codec noise and bound sharpening halos.
+- Enhance muted colors with less clipping than uniform saturation alone.
+- Reuse the output texture, sampler, pipeline, uniform buffer, and bind group.
+- Return commands already submitted so later processors and presentation keep
+  queue order.
 
 ## Source Map
 
-| Item                       | Path                                                    |
-| -------------------------- | ------------------------------------------------------- |
-| Video enhancement pipeline | `core/receiver/src/enhancement/index.ts`                 |
-| ONNX runtime wrapper       | `core/receiver/src/enhancement/runtime.ts`               |
-| Packing shader             | `core/receiver/src/shaders/onnx-luma.wgsl`                |
-| Residual shader            | `core/receiver/src/shaders/onnx-residual.wgsl`            |
-| Shader asset URLs and loader | `core/receiver/src/shaders/index.ts`                   |
-| Asynchronous contract      | `core/receiver/src/render/index.ts`                      |
-| Frame scheduling           | `core/receiver/src/render/direct/renderer/video/index.ts` |
-| Session toggle and event   | `core/receiver/src/media/session.ts`                     |
+| Item                         | Path                                                      |
+| ---------------------------- | --------------------------------------------------------- |
+| Video enhancer               | `core/receiver/src/enhancement/index.ts`                  |
+| Enhancement shader           | `core/receiver/src/shaders/enhancement.wgsl`              |
+| Shader asset URLs and loader | `core/receiver/src/shaders/index.ts`                      |
+| Asynchronous contract        | `core/receiver/src/render/index.ts`                       |
+| Frame scheduling             | `core/receiver/src/render/direct/renderer/video/index.ts` |
+| Session toggle and event     | `core/receiver/src/media/session.ts`                      |
 
 ## Design
 
-### Model Contract
+### Why This Algorithm
 
-The model has exactly one input and one output:
+The target is compressed game video at full display resolution, not image
+upscaling or generative restoration. The selected approach is a luminance
+unsharp mask with a noise dead zone and bounded output delta, followed by a
+luminance-preserving color adjustment.
 
-```text
-input:   float16[1, 1, H, W] or float16[1, H, W, 1]
-output:  float16 with the same shape as the input
-```
+The alternatives have worse tradeoffs for this path:
 
-The single channel is normalized luminance. Core computes it from the numeric
-components already present in the decoded `rgba8unorm` source texture:
+- A two-pass separable Gaussian blur has predictable quality, but doubles the
+  full-resolution texture bandwidth and requires another intermediate texture.
+- Independent RGB unsharpening is simple, but amplifies chroma compression
+  noise and creates colored fringes around sharp luminance edges.
+- A heavy learned or edge-directed filter can reconstruct detail, but its
+  compute and model/transmission costs dominate the low-latency receiver path.
+- Contrast-adaptive sharpening is useful for upscaling, but the decoded frame
+  is already at its presentation resolution and does not need resampling.
 
-```text
-Y = 0.2126 * R + 0.7152 * G + 0.0722 * B
-```
+Four bilinear samples at half-texel diagonal offsets reconstruct a separable
+3x3 Gaussian kernel `[1, 2, 1] / 4` with only four fetches. Including the
+center fetch needed for the high-pass signal, the complete pass uses five
+texture samples and one texture write per output pixel.
 
-Input values stay in `[0, 1]`. The model output is a luminance residual in the
-same normalized domain, not a complete image. Core calculates
-`clamp(Y + residual, 0, 1)`, adds the luminance delta equally to all RGB
-channels, and clamps each channel. The alpha component and chroma differences
-come from the original decoded frame.
+### Luminance Sharpening
 
-Both tensor shapes are row-major `H * W` bytes because they have one channel.
-The fixed dimensions must exactly match the decoded video frame. A different
-encoded resolution requires another model or session; it is not resized.
+The shader converts the center and blurred samples to Rec.709 luminance,
+calculates `detail = center_luma - blurred_luma`, removes the configured noise
+threshold, scales the remaining detail, and applies one scalar delta to all
+three RGB channels.
 
-The model must use only WebGPU-friendly operations and must keep the final
-output as a `gpu-buffer`. Unsupported operators that fall back to CPU are not
-acceptable for the low-latency path even if ONNX Runtime can copy their result
-back to the GPU.
+This preserves the original chroma differences. The maximum absolute
+luminance delta is `0.08`, about 20 levels in an 8-bit frame, which prevents
+the strongest unsharp-mask halos at hard contrast edges. Alpha is copied
+unchanged.
 
-### GPU Flow
+### Color Enhancement
 
-```text
-reusable rgba8unorm source texture
-  -> compute shader packs two FP16 luminance values per u32
-  -> external GPU-buffer input tensor
-  -> ONNX Runtime WebGPU inference
-  -> external GPU-buffer residual tensor
-  -> fullscreen shader fuses residual into reusable rgba8unorm texture
-  -> renderer presents the enhanced texture
-```
+Color processing uses two knobs:
 
-The renderer supplies one source texture and does not call the enhancer again
-until the previous result has been presented and its submitted work completed.
-The enhancer also waits for its previous residual shader before disposing the
-previous ONNX output tensor.
+- `saturation` applies a uniform chroma multiplier.
+- `vibrance` adds extra chroma in inverse proportion to the pixel's current
+  HSV-style relative saturation.
 
-`VideoEnhancer` is one external implementation of
-`AsyncFrameTextureProcessor`. The renderer knows only that each stage accepts
-one texture and returns the next one. It can run other asynchronous processors
-before or after this enhancer without depending on ONNX Runtime.
+The two factors are multiplied and applied around Rec.709 luminance, so the
+color boost does not substantially change perceived brightness. Increasing
+vibrance therefore affects muted game scenery more than an already saturated
+UI highlight and reduces clipping in vivid areas.
 
-The application owns model storage and supplies a model URL, path, or loader
-to `VideoEnhancer`. Core does not contain a trained model or a fixed application
-asset path. The Console supplies `/assets/models/latest/model.onnx`, which Vite
-copies from `app/console/public/assets/models/latest`.
+Both sharpening and color adjustment operate in the display-encoded domain
+already stored in the decoded `rgba8unorm` texture. Avoiding linear-light
+conversion removes six sRGB transfer evaluations per pixel, and perceptual
+edge contrast is appropriate for compressed display video. This is an
+enhancement filter rather than a physically calibrated color grader.
+
+### Ordered Processor Chain
+
+`VideoEnhancer` implements `AsyncFrameTextureProcessor`, so it participates in
+the same dynamically enabled chain as external asynchronous processors.
+`process()` submits its own one-pass command buffer and returns its reusable
+output texture. The renderer then passes that texture to the next processor or
+its presentation shader. Because every submission targets the same queue,
+several processors can remain independent while their GPU order is explicit.
+
+The shader path has no CPU readback, GPU-buffer tensor packing, inference
+session, or per-frame `onSubmittedWorkDone()` wait. The renderer's existing
+single-frame-in-flight policy still drops decoded frames while the full
+processor chain and presentation are completing.
 
 ## Implementation
 
-`VideoEnhancer` owns the GPU image processing and calls `OnnxVideoRuntime` for
-model inference. The runtime wrapper imports `onnxruntime-web/webgpu`
-dynamically, passes the renderer device directly to the WebGPU execution
-provider, validates the model metadata, and requests GPU-buffer output. Passing
-the device in the provider options keeps ORT input and output buffers on the
-same `GPUDevice` as the renderer shaders. Dynamic import keeps ORT WASM and
-JavaScript out of the initial Console startup path.
+`VideoEnhancer.initialize(device)` fetches the single WGSL asset, creates the
+render pipeline, linear clamp-to-edge sampler, and 32-byte uniform buffer, and
+checks WebGPU validation errors. The resource allocation is lazy: the first
+call to `MediaSessionMedia.setVideoEnhancementEnabled(true)` initializes the
+configured processor chain. Disabling switches the renderer back to its
+original source texture without destroying the enhancer. Enabling again
+reuses the pipeline.
 
-The renderer requests the adapter's `shader-f16` feature when creating its
-`GPUDevice`. Adapter features are not enabled on a device automatically, and
-the native WebGPU execution provider requires `shader-f16` to compile its
-FP16 Transpose program. The receiver's packing and fusion shaders use
-`pack2x16float`/`unpack2x16float` and do not themselves require WGSL's
-optional `enable f16` syntax.
+`VideoEnhancer.process(source)` creates or resizes its `rgba8unorm` output
+texture when the decoded resolution changes. It caches the source view and
+bind group while the renderer reuses that source texture, and writes the
+uniform buffer only when the source dimensions change. A fullscreen triangle
+then reads the source and writes the enhanced texture. The output texture is
+owned by the enhancer and borrowed by the renderer for presentation.
 
-`onnxruntime-web` is pinned to `1.30.0`. Version `1.31.x` has an upstream
-regression where a Session created with a page-supplied `GPUDevice` binds
-external `gpu-buffer` tensors with device ID zero while the Session runs on a
-custom device ID. That breaks the receiver's same-device input and output
-buffers with a "no data transfer registered" error. Remove the pin only after
-the upstream fix is included in a published package and verified in the
-browser.
+The public tuning values are:
 
-The WGSL sources are separate package assets under `core/receiver/src/shaders`.
-Core resolves them with static `new URL("./...wgsl", import.meta.url)`
-references from the shared shader index and fetches the ONNX pair in parallel
-only after model bytes exist. The application bundler emits the asset URLs;
-Core does not depend on Vite-specific raw imports. The fetched source strings
-are compiled into Pipelines once and are not requested per frame.
+| Option           | Range     | Default | Effect                                      |
+| ---------------- | --------- | ------- | ------------------------------------------- |
+| `sharpness`      | `0..1`    | `0.35`  | Luminance high-pass strength                |
+| `noiseThreshold` | `0..0.25` | `0.015` | Dead zone for low-amplitude detail/noise    |
+| `saturation`     | `0..2`    | `1.05`  | Uniform chroma multiplier; `1` is unchanged |
+| `vibrance`       | `0..1`    | `0.12`  | Extra boost focused on muted colors         |
 
-Small assets may be inlined as a `data:` URL by a bundler. The Console Vite
-configuration excludes `.wgsl` files from inlining so the deployed build keeps
-them as separate assets, replacing the former inline shader strings.
+The defaults are conservative for low-bitrate streams. Raising sharpness can
+make codec blocking and ringing more visible even though true edges become
+clearer. Because the filter cannot distinguish missing detail from compression
+noise, applications should tune these values against representative content
+and bitrates.
 
-The Session metadata must describe one FP16 input and one FP16 output with
-identical fixed shapes. Input and output names come from the metadata.
-
-`VideoEnhancer` accepts a model URL, `URL`, or lazy loader returning
-`ArrayBuffer` or `Uint8Array`. URL and loader acquisition runs only when
-enhancement is first enabled. The first enable fetches the bytes, creates the
-ONNX Session, and creates the GPU pipelines. Disabling bypasses the processor
-without destroying those resources; enabling again resumes the existing
-pipeline. An initialization failure releases partial resources so a later
-enable can retry.
-
-The compute shader uses `pack2x16float` without requiring WGSL's optional
-shader-f16 type. The fusion shader uses `unpack2x16float`. A maximum of one
-frame is processed at a time.
-
-Each `VideoEnhancer.process()` owns its queue boundaries: it submits the input
-packing pass, calls ONNX Runtime, then submits residual fusion and returns its
-output texture. The renderer awaits that promise and passes the returned
-texture to the next configured processor. Queue order remains explicit at each
-external boundary because every stage runs on the renderer device queue.
-
-An enhancer constructed without a model source raises
-`VideoEnhancementUnavailableError`, reported to the application as
-`unavailable`. Fetching a missing or invalid configured model reports `error`;
-the original video path remains active in either case.
+Initialization and shader loading happen only after the user enables
+enhancement. A fetch or GPU validation failure releases partial resources and
+follows the renderer's normal `unavailable`/`error` fallback: original frames
+remain active and the media session stays open.
 
 ## Collaborators
 
-| Collaborator             | Interaction                                             |
-| ------------------------ | ------------------------------------------------------- |
-| WebGPU video renderer    | Supplies source textures and presents returned textures |
-| ONNX Runtime WebGPU      | Executes the validated model on the same GPU device     |
-| Console stream page      | Toggles enhancement and displays its state              |
-| Training/export pipeline | Must produce a model matching the tensor contract       |
+| Collaborator              | Interaction                                                    |
+| ------------------------- | -------------------------------------------------------------- |
+| WebGPU video renderer     | Supplies source textures and presents returned textures        |
+| Async processor chain     | Runs the enhancer in configured order with other processors    |
+| Console stream page       | Toggles enhancement and displays its state                     |
+| Application configuration | May provide `VideoEnhancerOptions` when constructing the stage |
 
 ## Invariants and Failure Handling
 
-- Core never copies a steady-state frame through CPU memory.
-- ORT and custom shaders use the same `GPUDevice`.
-- The model has one FP16 luminance input and one same-shape residual output.
-- Input dimensions match the decoded frame; no implicit scaling or tiling is
-  performed.
-- A missing model source reports `unavailable`; a failed fetch, invalid model
-  metadata, or runtime inference failure reports `error`.
+- Core never copies a steady-state enhancement frame through CPU memory.
+- The enhancer uses the renderer's `GPUDevice` and never creates a device.
+- Sharpening changes luminance only and preserves source chroma relationships
+  apart from the explicit color adjustment.
+- The output texture matches the decoded source dimensions and format.
+- The shader loads only when enhancement is first enabled.
+- Disabling bypasses an enabled processor and prevents an in-flight result
+  from being presented after the generation changes.
 - Any initialization or processing failure falls back to original frames
   without closing the media session.
-- A pending inference result is discarded after enhancement is disabled or the
-  video track generation changes.
-- Model files remain application assets; core only consumes the configured
-  bytes or URL.
+- Disposal releases every GPU resource and is safe after partial
+  initialization or repeated calls.
 
 ## Change Checklist
 
@@ -185,8 +168,10 @@ yarn workspace @nictus/core typecheck
 yarn build:console
 ```
 
-Shader compilation, ONNX operator placement, GPU tensor compatibility, and
-visual output require browser validation by the user once model bytes exist.
+Shader compilation and visual output require browser validation by the user
+on the target GPU/browser. Check sharpening halos, text edges, low-bitrate
+blocking, skin tones, and already saturated UI colors before changing the
+defaults.
 
 ## Related Documents
 

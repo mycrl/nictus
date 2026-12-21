@@ -7,6 +7,7 @@ import type {
 } from "../../";
 import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../../../events";
 import type { InputGeometry } from "../../../input/index";
+import { Logger } from "../../../logging";
 import { WebAudioRenderer } from "./audio";
 import { WebGpuVideoRenderer } from "./video";
 
@@ -68,6 +69,10 @@ export class MediaRenderer extends EventEmitter<MediaRenderer> {
         try {
             return new MediaRenderer(video, new WebAudioRenderer());
         } catch (error) {
+            Logger.error("render", "Web Audio renderer initialization failed", {
+                error,
+            });
+
             await video.close();
 
             throw error;

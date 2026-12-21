@@ -16,5 +16,4 @@ export async function loadShader(url: URL): Promise<string> {
 }
 
 export const frameShaderUrl = new URL("./frame.wgsl", import.meta.url);
-export const onnxLumaShaderUrl = new URL("./onnx-luma.wgsl", import.meta.url);
-export const onnxResidualShaderUrl = new URL("./onnx-residual.wgsl", import.meta.url);
+export const enhancementShaderUrl = new URL("./enhancement.wgsl", import.meta.url);

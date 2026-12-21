@@ -1,4 +1,5 @@
 import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../../../events";
+import { Logger } from "../../../logging";
 
 interface WebAudioRendererEvents {
     audiostatechange: boolean;
@@ -30,6 +31,12 @@ export class WebAudioRenderer extends EventEmitter<WebAudioRenderer> {
         this.gain = this.context.createGain();
         this.gain.gain.value = 0;
         this.gain.connect(this.context.destination);
+
+        Logger.info("audio", "Web Audio renderer ready", {
+            sampleRate: this.context.sampleRate,
+            baseLatencyMs: this.context.baseLatency * 1000,
+            state: this.context.state,
+        });
     }
 
     /**
@@ -58,6 +65,12 @@ export class WebAudioRenderer extends EventEmitter<WebAudioRenderer> {
             },
         }).ended;
 
+        Logger.debug("audio", "audio track attached", {
+            trackId: track.id,
+            label: track.label,
+            muted: track.muted,
+        });
+
         if (this.enabled) {
             const generation = ++this.generation;
             void this.resumePlayback(generation).catch(() => {});
@@ -71,6 +84,10 @@ export class WebAudioRenderer extends EventEmitter<WebAudioRenderer> {
         if (!this.track || (track && track !== this.track)) {
             return;
         }
+
+        Logger.debug("audio", "audio track detached", {
+            trackId: this.track.id,
+        });
 
         this.generation += 1;
         this.setGain(false);
@@ -114,6 +131,8 @@ export class WebAudioRenderer extends EventEmitter<WebAudioRenderer> {
             return;
         }
 
+        Logger.debug("audio", "closing Web Audio renderer");
+
         this.closed = true;
         this.generation += 1;
         this.enabled = false;
@@ -137,8 +156,13 @@ export class WebAudioRenderer extends EventEmitter<WebAudioRenderer> {
             }
         } catch (error) {
             if (!this.closed && generation === this.generation) {
+                Logger.warn("audio", "audio playback could not start", {
+                    error,
+                });
+
                 this.setGain(false);
                 this.updateEnabled(false);
+
                 throw error;
             }
 
@@ -163,5 +187,9 @@ export class WebAudioRenderer extends EventEmitter<WebAudioRenderer> {
 
         this.enabled = enabled;
         this.emit("audiostatechange", enabled);
+
+        Logger.info("audio", "audio playback state changed", {
+            enabled,
+        });
     }
 }

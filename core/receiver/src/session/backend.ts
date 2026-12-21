@@ -1,6 +1,7 @@
 import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
 import { AdaptiveJitterBufferController } from "../jitter/index";
 import type { HostCursorState } from "../input/index";
+import { Logger } from "../logging";
 import { PeerConnectionController } from "./peer";
 import { SignalChannel, type Signal } from "./signaling";
 import { StreamStatsReader, type StreamStats } from "./stats";
@@ -17,8 +18,7 @@ interface MediaSessionBackendEvents {
     close: undefined;
 }
 
-export interface MediaSessionBackend
-    extends TypedEventTarget<MediaSessionBackendEvents> {}
+export interface MediaSessionBackend extends TypedEventTarget<MediaSessionBackendEvents> {}
 
 export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
     /**
@@ -79,6 +79,13 @@ export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
             this.sessionSignaling.onStateChange?.(state);
             this.emit("connectionstatechange", state);
         });
+
+        Logger.debug("backend", "session backend initialized", {
+            sessionId: session.id,
+            audioEnabled: config.audioEnabled,
+            iceServers: session.iceServers.length,
+            adaptiveJitterBuffer: this.adaptiveJitterBuffer.requestedTargetMs !== null,
+        });
     }
 
     /**
@@ -92,6 +99,11 @@ export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
     ): Promise<MediaSessionBackend> {
         // The provider expects a readable signal stream. The writable half is
         // retained by SignalChannel for local offer, answer, and candidate data.
+        Logger.info("backend", "opening provider session", {
+            agent: params.agent,
+            settings: params.settings,
+        });
+
         const signals = new TransformStream();
 
         let connection;
@@ -100,8 +112,19 @@ export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
         } catch (error) {
             await signals.writable.abort(error).catch(() => {});
 
+            Logger.error("backend", "provider failed to open session", {
+                agent: params.agent,
+                error,
+            });
+
             throw error;
         }
+
+        Logger.info("backend", "provider session ready", {
+            sessionId: connection.session.id,
+            agent: connection.session.agent,
+            iceServers: connection.session.iceServers.length,
+        });
 
         return new MediaSessionBackend(
             connection.session,
@@ -124,10 +147,20 @@ export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
             return;
         }
 
+        Logger.info("backend", "starting initial offer", {
+            sessionId: this.session.id,
+        });
+
         this.started = true;
+
         try {
             await this.signaling.startAsOfferer();
         } catch (error) {
+            Logger.error("backend", "initial negotiation failed", {
+                sessionId: this.session.id,
+                error,
+            });
+
             await this.close();
 
             throw error;
@@ -226,6 +259,10 @@ export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
         }
 
         this.closed = true;
+
+        Logger.debug("backend", "closing session backend", {
+            sessionId: this.session.id,
+        });
 
         // Stop receiving external state before cancelling signal streams. Once
         // signaling is closed, no collaborator can emit into a half-closed

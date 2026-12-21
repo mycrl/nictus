@@ -1,3 +1,5 @@
+import { Logger } from "../logging";
+
 interface BrowserKeyboard {
     lock(codes?: string[]): Promise<void>;
     unlock(): void;
@@ -31,6 +33,7 @@ export const DEFAULT_KEYBOARD_LOCK_CODES: readonly string[] = [
 export class KeyboardLockController {
     private readonly keyboard?: BrowserKeyboard;
     private locked = false;
+    private unsupportedLogged = false;
 
     public constructor() {
         this.keyboard = (navigator as Navigator & { keyboard?: BrowserKeyboard }).keyboard;
@@ -59,21 +62,38 @@ export class KeyboardLockController {
      */
     public async lock(codes: readonly string[] = DEFAULT_KEYBOARD_LOCK_CODES): Promise<boolean> {
         if (!this.keyboard) {
-            console.warn("[nictus] Keyboard Lock is not supported by this browser.");
+            if (!this.unsupportedLogged) {
+                this.unsupportedLogged = true;
+
+                Logger.warn("input", "Keyboard Lock is not supported by this browser");
+            }
+
             this.locked = false;
 
             return false;
         }
 
         try {
+            const previouslyLocked = this.locked;
             await this.keyboard.lock([...codes]);
             this.locked = true;
-            console.info("[nictus] Keyboard Lock enabled.");
+
+            if (previouslyLocked) {
+                Logger.debug("input", "Keyboard Lock remains enabled");
+            } else {
+                Logger.info("input", "Keyboard Lock enabled", {
+                    codes,
+                });
+            }
 
             return true;
         } catch (error) {
             this.locked = false;
-            console.warn("[nictus] Keyboard Lock request was rejected.", error);
+
+            Logger.warn("input", "Keyboard Lock request was rejected", {
+                codes,
+                error,
+            });
 
             return false;
         }
@@ -87,7 +107,12 @@ export class KeyboardLockController {
             return;
         }
 
+        const previouslyLocked = this.locked;
         this.keyboard.unlock();
         this.locked = false;
+
+        if (previouslyLocked) {
+            Logger.debug("input", "Keyboard Lock released");
+        }
     }
 }

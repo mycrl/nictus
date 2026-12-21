@@ -1,5 +1,6 @@
 import { ConnectionInputController, type StreamingInputOptions } from "../connection/input";
 import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
+import { Logger } from "../logging";
 import {
     type AsyncFrameTextureProcessor,
     MediaOutputController,
@@ -272,8 +273,8 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
 
     /**
      * Lazily initializes and enables video enhancement, or bypasses it for
-     * future frames. A pending inference keeps the current source texture until
-     * it settles, but its result is discarded after disable.
+     * future frames. A pending processor keeps the current source texture
+     * until it settles, but its result is discarded after disable.
      *
      * This operation is local to the browser receiver. It does not signal the
      * sender or recreate the peer connection. Initialization failure rejects
@@ -401,9 +402,12 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
         this.inputListeners.dispose();
         this.outputListeners.dispose();
         this.mediaTrackSubscription.dispose();
-
         this.stats.stop();
         this.input.close();
+
+        Logger.debug("session", "closing media collaborators", {
+            sessionId: this.backend.session.id,
+        });
 
         await this.outputController.close();
     }
@@ -488,6 +492,11 @@ export class MediaSession extends EventEmitter<MediaSession> {
         params: SessionParams,
         signaling: MediaSessionSignaling,
     ): Promise<MediaSession> {
+        Logger.info("session", "opening media session", {
+            agent: params.agent,
+            settings: params.settings,
+        });
+
         const outputController = await MediaOutputController.create(
             config.output,
             config.frameProcessor,
@@ -503,7 +512,17 @@ export class MediaSession extends EventEmitter<MediaSession> {
             throw error;
         }
 
-        return new MediaSession(backend, config, outputController, signaling);
+        const session = new MediaSession(backend, config, outputController, signaling);
+
+        Logger.info("session", "media session opened", {
+            sessionId: session.session.id,
+            agent: session.session.agent,
+            audioEnabled: config.audioEnabled,
+            synchronousProcessors: config.frameProcessor ? 1 : 0,
+            asynchronousProcessors: config.asyncFrameProcessors.length,
+        });
+
+        return session;
     }
 
     /**
@@ -524,7 +543,15 @@ export class MediaSession extends EventEmitter<MediaSession> {
      * Starts the initial offer when this browser peer is the offerer.
      */
     public async start(): Promise<void> {
+        Logger.info("session", "starting media negotiation", {
+            sessionId: this.session.id,
+        });
+
         await this.backend.start();
+
+        Logger.debug("session", "media negotiation started", {
+            sessionId: this.session.id,
+        });
     }
 
     /**
@@ -546,9 +573,17 @@ export class MediaSession extends EventEmitter<MediaSession> {
         this.mediaErrorSubscription.dispose();
         this.backendListeners.dispose();
 
+        Logger.debug("session", "closing media session", {
+            sessionId: this.session.id,
+        });
+
         await this.media.close();
         await this.backend.close();
 
         this.emit("close");
+
+        Logger.info("session", "media session closed", {
+            sessionId: this.session.id,
+        });
     }
 }

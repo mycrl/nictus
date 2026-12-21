@@ -1,5 +1,6 @@
 import { InputController, type HostCursorState, type InputControllerOptions } from "../input/index";
 import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
+import { Logger } from "../logging";
 
 /**
  * Browser input behavior applied when an input element is attached.
@@ -91,11 +92,20 @@ export class ConnectionInputController extends EventEmitter<ConnectionInputContr
         this.inputElement = element;
         this.inputOptions = options;
         this.syncInput();
+
+        Logger.debug("input", "input element attached", {
+            controlEnabled: this.controlEnabled,
+        });
     }
 
     public detachInput(): void {
+        const hadElement = this.inputElement !== undefined;
         this.stopInput();
         this.inputElement = undefined;
+
+        if (hadElement) {
+            Logger.debug("input", "input element detached");
+        }
     }
 
     public setControlEnabled(enabled: boolean): void {
@@ -105,6 +115,11 @@ export class ConnectionInputController extends EventEmitter<ConnectionInputContr
 
         this.controlEnabled = enabled;
         this.emit("controlchange", enabled);
+
+        Logger.info("input", "remote control state changed", {
+            enabled,
+            inputAttached: this.inputElement !== undefined,
+        });
 
         if (enabled) {
             this.syncInput();
@@ -140,6 +155,8 @@ export class ConnectionInputController extends EventEmitter<ConnectionInputContr
         this.hostCursorSubscription.dispose();
         this.pointerLockSubscription.dispose();
         this.detachInput();
+
+        Logger.debug("input", "closing input controller");
     }
 
     private setHostCursorVisible(visible: boolean): void {
@@ -150,8 +167,11 @@ export class ConnectionInputController extends EventEmitter<ConnectionInputContr
         this.hostCursorVisibleValue = visible;
         this.input?.setHostCursorVisible(visible);
         this.emit("hostcursorchange", visible);
-
         this.applyHostCursorVisibility();
+
+        Logger.debug("input", "host cursor visibility changed", {
+            visible,
+        });
     }
 
     private syncInput(): void {
@@ -174,6 +194,8 @@ export class ConnectionInputController extends EventEmitter<ConnectionInputContr
                 if (this.controlEnabled) {
                     this.controlEnabled = false;
                     this.emit("controlchange", false);
+
+                    Logger.info("input", "remote control disabled because channel closed");
                 }
             }
         });
@@ -195,8 +217,12 @@ export class ConnectionInputController extends EventEmitter<ConnectionInputContr
         this.input = input;
         input.setHostCursorVisible(this.hostCursorVisibleValue);
         void input.lockKeyboard();
-
         this.applyHostCursorVisibility();
+
+        Logger.debug("input", "remote input capture started", {
+            hostCursorVisible: this.hostCursorVisibleValue,
+            absolutePointer: this.hostCursorVisibleValue,
+        });
     }
 
     private applyHostCursorVisibility(): void {
@@ -218,12 +244,17 @@ export class ConnectionInputController extends EventEmitter<ConnectionInputContr
             return;
         }
 
-        void this.input.requestPointerLock().catch(() => {
+        void this.input.requestPointerLock().catch((error: unknown) => {
             this.setPointerCaptured(false);
+
+            Logger.debug("input", "Pointer Lock request was rejected", {
+                error,
+            });
         });
     }
 
     private stopInput(): void {
+        const hadInput = this.input !== undefined;
         this.inputCleanup?.dispose();
         this.inputCleanup = undefined;
         this.input?.unlockKeyboard();
@@ -232,6 +263,10 @@ export class ConnectionInputController extends EventEmitter<ConnectionInputContr
 
         if (document.pointerLockElement === this.inputElement) {
             document.exitPointerLock();
+        }
+
+        if (hadInput) {
+            Logger.debug("input", "remote input capture stopped");
         }
 
         this.setPointerCaptured(false);
@@ -244,5 +279,9 @@ export class ConnectionInputController extends EventEmitter<ConnectionInputContr
 
         this.pointerCaptured = captured;
         this.emit("pointercapturechange", captured);
+
+        Logger.debug("input", "pointer capture state changed", {
+            captured,
+        });
     }
 }

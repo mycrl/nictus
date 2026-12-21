@@ -75,9 +75,9 @@ export interface FrameTextureProcessor {
  * reaches a reusable WebGPU texture and before it is presented on the canvas.
  *
  * Unlike {@link FrameTextureProcessor}, an asynchronous processor owns its
- * command submissions. This lets a backend such as ONNX Runtime WebGPU run
- * without forcing the renderer to wait synchronously inside one command
- * encoder. A renderer may be configured with an ordered list of processors.
+ * command submissions. This lets an independent GPU backend run without
+ * forcing the renderer to wait synchronously inside one command encoder. A
+ * renderer may be configured with an ordered list of processors.
  * It passes the first source texture to the first processor, passes each
  * returned texture to the next processor, and presents only the final texture.
  *
@@ -162,10 +162,10 @@ export type VideoEnhancementState =
     | "error";
 
 /**
- * Indicates that an optional video enhancer has no usable model or backend.
+ * Indicates that an optional video enhancement stage has no usable backend.
  *
  * The renderer maps this expected condition to the `unavailable` state. Other
- * initialization and inference failures use `error`.
+ * initialization and processing failures use `error`.
  */
 export class VideoEnhancementUnavailableError extends Error {
     public readonly name = "VideoEnhancementUnavailableError";

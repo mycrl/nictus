@@ -68,7 +68,7 @@ interface EventListenerRegistration<Value> {
  * const events = new EventEmitter(window);
  * const listeners = events.on({
  *     resize: () => {
- *         console.log("resized");
+ *         scheduleLayout();
  *     },
  * });
  * ```
@@ -88,13 +88,11 @@ export class EventEmitter<T extends EventTarget = EventTarget> extends EventTarg
      * itself a subscription. Its `dispose()` removes every child, while each
      * named property can be disposed independently.
      */
-    public on<EventNames extends keyof EventMapOf<T> & string>(
-        listeners: {
-            [EventName in EventNames]:
-                | ((value: EventMapOf<T>[EventName]) => void)
-                | EventListenerRegistration<EventMapOf<T>[EventName]>;
-        },
-    ): {
+    public on<EventNames extends keyof EventMapOf<T> & string>(listeners: {
+        [EventName in EventNames]:
+            | ((value: EventMapOf<T>[EventName]) => void)
+            | EventListenerRegistration<EventMapOf<T>[EventName]>;
+    }): {
         [EventName in EventNames]: EventSubscription;
     } & EventSubscription {
         const target = this.target;
@@ -111,10 +109,12 @@ export class EventEmitter<T extends EventTarget = EventTarget> extends EventTarg
                           listener: registration as (value: unknown) => void,
                       }
                     : (registration as EventListenerRegistration<unknown>);
+
             const listenerOptions: AddEventListenerOptions = {
                 capture: descriptor.capture,
                 passive: descriptor.passive,
             };
+
             let active = true;
             let handler: EventListener;
             const dispose = (): void => {
@@ -176,6 +176,7 @@ export class EventEmitter<T extends EventTarget = EventTarget> extends EventTarg
         const event = new CustomEvent(name, {
             detail: args[0],
         });
+
         emittedEvents.add(event);
 
         return this.target.dispatchEvent(event);

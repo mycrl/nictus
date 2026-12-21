@@ -17,6 +17,7 @@ The package provides:
 - Browser input capture and host-cursor-driven pointer behavior.
 - WebGPU presentation into an application-owned canvas.
 - Real RTC statistics and adaptive jitter-buffer control.
+- Package-wide filtered diagnostic logging.
 
 ## Source Map
 
@@ -24,6 +25,7 @@ The package provides:
 | ------------------- | ----------------------------------------------------------------------------- |
 | Public package root | `core/receiver/src/index.ts`                                                  |
 | Typed events        | `core/receiver/src/events.ts`                                                 |
+| Diagnostic logger   | `core/receiver/src/logging.ts`                                                |
 | Main session facade | `core/receiver/src/media/session.ts`                                          |
 | Session backend     | `core/receiver/src/session/backend.ts`                                        |
 | Peer and signaling  | `core/receiver/src/session/peer.ts`, `core/receiver/src/session/signaling.ts` |
@@ -86,6 +88,9 @@ provider opening fails, the output is closed.
 
 `MediaSessionBackend` wires the application signaling stream to `SignalChannel`, the browser peer to `PeerConnectionController`, and one shared stats reader to both application subscriptions and adaptive jitter.
 
+All receiver diagnostics pass through the shared logger. Applications select
+the package-wide level through `Logger.setLevel`; see [Logging](logging.md).
+
 ## Collaborators
 
 | Collaborator                    | Contract                                                                                      |
@@ -103,6 +108,8 @@ provider opening fails, the output is closed.
 - A provider-owned session is closed when its signaling stream ends unexpectedly.
 - Fatal render errors pass through signaling callbacks, emit a session error, and close the session.
 - Statistics are derived from real RTC data.
+- Receiver modules do not write directly to the console or log high-frequency
+  media/input traffic.
 - Close operations are idempotent.
 
 ## Change Checklist
@@ -117,5 +124,6 @@ Browser, GPU, codec, pointer-lock, and media-device behavior require user valida
 ## Related Documents
 
 - [SDK index](sdk/README.md)
+- [Logging](logging.md)
 - [System overview](../../architecture/system.md)
 - [End-to-end flows](../../architecture/flows.md)

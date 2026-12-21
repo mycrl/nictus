@@ -18,15 +18,15 @@ Read this page before changing WebGPU initialization, frame sampling, texture fo
 
 ## Source Map
 
-| Item                | Path                                           |
-| ------------------- | ---------------------------------------------- |
-| Media renderer      | `core/receiver/src/render/direct/renderer/index.ts` |
-| Video renderer      | `core/receiver/src/render/direct/renderer/video/index.ts` |
-| Audio renderer      | `core/receiver/src/render/direct/renderer/audio.ts` |
-| Presentation pipeline | `core/receiver/src/render/direct/renderer/video/pipeline.ts` |
-| Shader assets and loader | `core/receiver/src/shaders/`                   |
-| Viewport            | `core/receiver/src/render/direct/renderer/video/viewport.ts` |
-| Wake lock           | `core/receiver/src/render/direct/wake-lock.ts`     |
+| Item                     | Path                                                         |
+| ------------------------ | ------------------------------------------------------------ |
+| Media renderer           | `core/receiver/src/render/direct/renderer/index.ts`          |
+| Video renderer           | `core/receiver/src/render/direct/renderer/video/index.ts`    |
+| Audio renderer           | `core/receiver/src/render/direct/renderer/audio.ts`          |
+| Presentation pipeline    | `core/receiver/src/render/direct/renderer/video/pipeline.ts` |
+| Shader assets and loader | `core/receiver/src/shaders/`                                 |
+| Viewport                 | `core/receiver/src/render/direct/renderer/video/viewport.ts` |
+| Wake lock                | `core/receiver/src/render/direct/wake-lock.ts`               |
 
 ## Design
 
@@ -145,13 +145,13 @@ texture, unconfigures the canvas context, and destroys the device.
 
 ## Collaborators
 
-| Collaborator          | Interaction                                       |
-| --------------------- | ------------------------------------------------- |
-| Peer track event      | Supplies decoded video/audio tracks               |
-| Application processor | Runs custom GPU work on the copied source texture |
-| ONNX enhancer         | Runs optional asynchronous GPU work before presentation |
-| Input controller      | Uses visible canvas aspect-fit geometry           |
-| Audio renderer        | Owns Web Audio playback on an independent track   |
+| Collaborator          | Interaction                                             |
+| --------------------- | ------------------------------------------------------- |
+| Peer track event      | Supplies decoded video/audio tracks                     |
+| Application processor | Runs custom GPU work on the copied source texture       |
+| Shader enhancer       | Runs optional asynchronous GPU work before presentation |
+| Input controller      | Uses visible canvas aspect-fit geometry                 |
+| Audio renderer        | Owns Web Audio playback on an independent track         |
 
 ## Invariants and Failure Handling
 
@@ -162,7 +162,7 @@ texture, unconfigures the canvas context, and destroys the device.
 - Application processors own returned textures.
 - Asynchronous enhancement has at most one frame in flight and never queues
   decoded frames.
-- Enhancement initialization or inference failure returns to original frames
+- Enhancement initialization or processing failure returns to original frames
   without turning into a fatal media error.
 - Device loss or uncaptured errors become fatal render errors.
 - Media closure disposes external processor resources best effort.

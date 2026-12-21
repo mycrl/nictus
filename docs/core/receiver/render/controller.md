@@ -17,14 +17,14 @@ Read this page before changing the output-provider contract, frame processor int
 
 ## Source Map
 
-| Item                           | Path                                                               |
-| ------------------------------ | ------------------------------------------------------------------ |
-| Output controller and types    | `core/receiver/src/render/controller.ts`, `core/receiver/src/render/index.ts` |
-| Video enhancement              | `core/receiver/src/enhancement/`                                   |
-| Media renderer                 | `core/receiver/src/render/direct/renderer/index.ts`                |
-| WebGPU video renderer          | `core/receiver/src/render/direct/renderer/video/index.ts`          |
-| Web Audio renderer             | `core/receiver/src/render/direct/renderer/audio.ts`                |
-| Session integration            | `core/receiver/src/media/session.ts`                               |
+| Item                        | Path                                                                          |
+| --------------------------- | ----------------------------------------------------------------------------- |
+| Output controller and types | `core/receiver/src/render/controller.ts`, `core/receiver/src/render/index.ts` |
+| Video enhancement           | `core/receiver/src/enhancement/`                                              |
+| Media renderer              | `core/receiver/src/render/direct/renderer/index.ts`                           |
+| WebGPU video renderer       | `core/receiver/src/render/direct/renderer/video/index.ts`                     |
+| Web Audio renderer          | `core/receiver/src/render/direct/renderer/audio.ts`                           |
+| Session integration         | `core/receiver/src/media/session.ts`                                          |
 
 ## Design
 
@@ -80,12 +80,11 @@ Disabling increments a generation token so an in-flight result cannot appear
 after the user has selected the original path. State changes are reported
 through `enhancementstatechange`.
 
-`VideoEnhancer` is one external processor implementation, with ONNX Runtime
-WebGPU encapsulated behind it. Applications configure its model URL, `URL`, or
-loader explicitly. The first enable fetches and initializes the model; later
-disable and enable operations bypass or resume the initialized processor
-without recreating the session. The FP16 packing, inference, residual fusion,
-and cleanup path described in [Video enhancement](enhancement.md) runs as one
+`VideoEnhancer` is the built-in shader processor. The first enable fetches its
+single WGSL asset and creates the enhancement pipeline; later disable and
+enable operations bypass or resume the initialized processor without
+recreating the session. Its luminance sharpening, vibrance/saturation pass,
+and cleanup path described in [Video enhancement](enhancement.md) run as one
 stage in the ordered chain.
 
 ## Implementation

@@ -30,12 +30,9 @@ export type {
     VideoEnhancementState,
 } from "./render/index";
 export { VideoEnhancementUnavailableError } from "./render/index";
-export {
-    VideoEnhancer,
-    type VideoEnhancerModelLoader,
-    type VideoEnhancerModelSource,
-} from "./enhancement";
+export { VideoEnhancer, type VideoEnhancerOptions } from "./enhancement";
 export { MediaSession, MediaSessionConfig, MediaSessionMedia } from "./media/session";
+export { Logger, type LogLevel } from "./logging";
 
 /**
  * Public console SDK entry point.
@@ -47,6 +44,7 @@ export { MediaSession, MediaSessionConfig, MediaSessionMedia } from "./media/ses
  */
 import { MediaSession, MediaSessionConfig } from "./media/session";
 import type { MediaSessionProvider, MediaSessionSignaling, SessionParams } from "./session/index";
+import { Logger } from "./logging";
 
 /**
  * One console SDK instance and its application-owned session provider.
@@ -113,11 +111,22 @@ export class Nictus {
         }
 
         this.sessions.set(session.session.id, session);
+
+        Logger.debug("sdk", "media session registered", {
+            sessionId: session.session.id,
+            sessions: this.sessions.size,
+        });
+
         session.on({
             close: {
                 listener: () => {
                     if (this.sessions.get(session.session.id) === session) {
                         this.sessions.delete(session.session.id);
+
+                        Logger.debug("sdk", "media session unregistered", {
+                            sessionId: session.session.id,
+                            sessions: this.sessions.size,
+                        });
                     }
                 },
                 once: true,
@@ -154,6 +163,10 @@ export class Nictus {
         }
 
         this.closed = true;
+
+        Logger.info("sdk", "closing receiver SDK", {
+            sessions: this.sessions.size,
+        });
 
         await Promise.allSettled(Array.from(this.sessions.values(), (session) => session.close()));
 

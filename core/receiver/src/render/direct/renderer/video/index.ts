@@ -8,6 +8,7 @@ import {
 } from "../../../";
 import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../../../../events";
 import type { InputGeometry } from "../../../../input/index";
+import { Logger } from "../../../../logging";
 import { ScreenWakeLockController } from "../../wake-lock";
 import { WebGpuPipelines } from "./pipeline";
 import { fitViewport } from "./viewport";
@@ -65,6 +66,7 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
     private gpuBusy = false;
     private enhancementEnabled = false;
     private enhancementReady = false;
+    private noProcessorsWarningLogged = false;
     private enhancementInitialization?: Promise<void>;
     private enhancementWork?: Promise<void>;
     private enhancementGeneration = 0;
@@ -123,16 +125,25 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
         asyncProcessors: readonly AsyncFrameTextureProcessor[] = [],
     ): Promise<WebGpuVideoRenderer> {
         if (processor && asyncProcessors.length > 0) {
+            Logger.error("video", "conflicting frame processor configuration", {
+                synchronousProcessors: 1,
+                asynchronousProcessors: asyncProcessors.length,
+            });
+
             throw new TypeError(
                 "a synchronous frame processor and asynchronous frame processors cannot be combined",
             );
         }
 
         if (!navigator.gpu) {
+            Logger.error("video", "WebGPU is not available in this browser");
+
             throw new Error("WebGPU is not available in this browser");
         }
 
         if (typeof MediaStreamTrackProcessor === "undefined") {
+            Logger.error("video", "MediaStreamTrackProcessor is not available in this browser");
+
             throw new Error("MediaStreamTrackProcessor is not available in this browser");
         }
 
@@ -148,10 +159,18 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
             }
 
             device = await requestDeviceWithTimeout(adapter);
-            console.info("[Nictus enhancement] WebGPU device ready", {
+
+            Logger.info("video", "WebGPU adapter selected", {
+                vendor: adapter.info?.vendor ?? "",
+                architecture: adapter.info?.architecture ?? "",
+                device: adapter.info?.device ?? "",
+                description: adapter.info?.description ?? "",
                 shaderF16: device.features.has("shader-f16"),
+                maxTextureDimension2D: device.limits.maxTextureDimension2D,
             });
         } catch (error) {
+            Logger.error("video", "WebGPU device initialization failed", { error });
+
             throw new Error("WebGPU device initialization failed", { cause: error });
         }
 
@@ -166,6 +185,10 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
                 processorInitialized = true;
             }
         } catch (error) {
+            Logger.error("video", "synchronous frame processor initialization failed", {
+                error,
+            });
+
             await disposeProcessor(processor);
             device.destroy();
 
@@ -191,8 +214,7 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
             });
 
             const pipelines = await WebGpuPipelines.create(device, format);
-
-            return new WebGpuVideoRenderer(
+            const renderer = new WebGpuVideoRenderer(
                 element,
                 device,
                 context,
@@ -201,7 +223,19 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
                 processor,
                 asyncProcessors,
             );
+
+            Logger.info("video", "WebGPU renderer ready", {
+                canvasWidth: element.width,
+                canvasHeight: element.height,
+                format,
+                synchronousProcessors: processor ? 1 : 0,
+                asynchronousProcessors: asyncProcessors.length,
+            });
+
+            return renderer;
         } catch (error) {
+            Logger.error("video", "WebGPU canvas initialization failed", { error });
+
             if (processorInitialized) {
                 await disposeProcessor(processor);
             }
@@ -233,16 +267,17 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
      *
      * Initialization is paid only on the first enable. Once ready, later
      * disable and enable operations only switch the renderer between original
-     * and enhanced frames. Disabling while one inference is pending prevents
-     * its result from being presented; original frames resume when that call
-     * settles because the source texture remains reserved until then.
+     * and enhanced frames. Disabling while an asynchronous processor is
+     * pending prevents its result from being presented; original frames resume
+     * when that call settles because the source texture remains reserved
+     * until then.
      */
     public async setVideoEnhancementEnabled(enabled: boolean): Promise<void> {
         if (this.closed) {
             throw new Error("the WebGPU video renderer is closed");
         }
 
-        console.info("[Nictus enhancement] enhancement state requested", {
+        Logger.debug("video", "video enhancement requested", {
             enabled,
             currentState: this.enhancementState,
             ready: this.enhancementReady,
@@ -258,7 +293,12 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
         }
 
         if (this.asyncProcessors.length === 0) {
-            console.warn("[Nictus enhancement] no enhancement processors are configured");
+            if (!this.noProcessorsWarningLogged) {
+                this.noProcessorsWarningLogged = true;
+
+                Logger.warn("video", "no video enhancement processors are configured");
+            }
+
             this.setVideoEnhancementState("unavailable");
 
             throw new Error("video enhancement is not configured for this session");
@@ -274,7 +314,10 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
 
         if (!this.enhancementReady) {
             try {
-                console.info("[Nictus enhancement] starting processor initialization");
+                Logger.debug("video", "initializing asynchronous frame processors", {
+                    processors: this.asyncProcessors.length,
+                });
+
                 this.enhancementInitialization ??= withTimeout(
                     Promise.resolve().then(async () => {
                         for (const processor of this.asyncProcessors) {
@@ -283,11 +326,16 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
                     }),
                     "WebGPU video enhancement initialization timed out",
                 );
+
                 await this.enhancementInitialization;
                 this.enhancementReady = true;
-                console.info("[Nictus enhancement] processors initialized");
+
+                Logger.debug("video", "asynchronous frame processors initialized");
             } catch (error) {
-                console.error("[Nictus enhancement] processor initialization failed", error);
+                Logger.error("video", "video enhancement initialization failed", {
+                    error,
+                });
+
                 this.enhancementInitialization = undefined;
                 this.enhancementReady = false;
 
@@ -332,9 +380,20 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
 
         this.videoTrackSubscription = new EventEmitter(track).on({
             ended: () => {
+                Logger.debug("video", "video track ended", {
+                    trackId: track.id,
+                });
+
                 this.wakeLock.setActive(false);
             },
         }).ended;
+
+        Logger.debug("video", "video track attached", {
+            trackId: track.id,
+            label: track.label,
+            muted: track.muted,
+            readyState: track.readyState,
+        });
 
         void previousReader?.cancel().catch(() => {});
         void this.consumeVideo(track, generation);
@@ -356,6 +415,10 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
         this.videoTrackSubscription?.dispose();
         this.videoTrackSubscription = undefined;
         void reader?.cancel().catch(() => {});
+
+        Logger.info("video", "video track detached", {
+            trackId: track.id,
+        });
     }
 
     /**
@@ -379,7 +442,6 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
         const scale = Math.min(bounds.width / this.sourceWidth, bounds.height / this.sourceHeight);
         const width = this.sourceWidth * scale;
         const height = this.sourceHeight * scale;
-
         const area = new DOMRect(
             bounds.left + (bounds.width - width) / 2,
             bounds.top + (bounds.height - height) / 2,
@@ -401,6 +463,11 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
         if (this.closed) {
             return;
         }
+
+        Logger.debug("video", "closing WebGPU video renderer", {
+            width: this.sourceWidth,
+            height: this.sourceHeight,
+        });
 
         this.closed = true;
         this.videoGeneration += 1;
@@ -571,7 +638,10 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
                 }
             }
         } catch (error) {
-            console.error("[Nictus enhancement] frame processing failed", error);
+            Logger.error("video", "video enhancement frame processing failed", {
+                error,
+            });
+
             await this.device.queue.onSubmittedWorkDone().catch(() => {});
             await this.failEnhancement();
 
@@ -611,7 +681,8 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
             return;
         }
 
-        console.error("[Nictus enhancement] disabling enhancement after failure");
+        Logger.warn("video", "video enhancement disabled after failure");
+
         this.enhancementEnabled = false;
         this.enhancementReady = false;
         this.enhancementGeneration += 1;
@@ -630,8 +701,14 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
             return;
         }
 
+        const previous = this.enhancementState;
         this.enhancementState = state;
         this.emit("enhancementstatechange", state);
+
+        Logger.info("video", "video enhancement state changed", {
+            previous,
+            state,
+        });
     }
 
     private ensureSourceTexture(width: number, height: number): GPUTexture {
@@ -643,6 +720,8 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
             return this.sourceTexture;
         }
 
+        const previousWidth = this.sourceTextureWidth;
+        const previousHeight = this.sourceTextureHeight;
         this.sourceTexture?.destroy();
         this.sourceTexture = this.device.createTexture({
             label: "nictus-video-frame",
@@ -656,6 +735,13 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
 
         this.sourceTextureWidth = width;
         this.sourceTextureHeight = height;
+
+        Logger.info("video", "decoded video texture size changed", {
+            width,
+            height,
+            previousWidth,
+            previousHeight,
+        });
 
         return this.sourceTexture;
     }
@@ -680,12 +766,21 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
             return;
         }
 
+        const previousWidth = this.canvas.width;
+        const previousHeight = this.canvas.height;
         this.canvas.width = width;
         this.canvas.height = height;
         this.context.configure({
             device: this.device,
             format: this.format,
             alphaMode: "opaque",
+        });
+
+        Logger.debug("video", "canvas backing size changed", {
+            width,
+            height,
+            previousWidth,
+            previousHeight,
         });
     }
 
@@ -694,11 +789,17 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
             return;
         }
 
+        const failure = error instanceof Error ? error : new Error(String(error));
+
         this.failed = true;
         this.wakeLock.setActive(false);
-        this.emit("error", error instanceof Error ? error : new Error(String(error)));
+        this.emit("error", failure);
         void this.videoReader?.cancel().catch(() => {});
         this.videoReader = undefined;
+
+        Logger.error("video", "fatal WebGPU renderer failure", {
+            error: failure,
+        });
     }
 }
 

@@ -79,7 +79,7 @@ new MediaSessionConfig({
     audioEnabled: true,
     output,
     inputElement: outputContainer,
-    asyncFrameProcessors: [new VideoEnhancer("/assets/models/latest/model.onnx")],
+    asyncFrameProcessors: [new VideoEnhancer()],
 });
 ```
 
@@ -89,16 +89,15 @@ statistics. The React page owns DOM mounting and lifecycle.
 The in-page controls include a local enhancement toggle. It calls
 `MediaSessionMedia.setVideoEnhancementEnabled` and renders the
 `enhancementstatechange` event. This is receiver-only work and sends nothing to
-the Agent. The model URL points to the Console's static
-`app/console/public/assets/models/latest/model.onnx` asset. The Broker already
-serves the Console's `/assets` directory, so this path does not require a
-separate model route. The model is fetched lazily only when enhancement is
-first enabled. Disabling bypasses the initialized processor; enabling again
-resumes it without fetching or initializing the model again.
+the Agent. The built-in `VideoEnhancer` lazily loads its WGSL shader when
+enhancement is first enabled. Disabling bypasses the initialized processor;
+enabling again resumes it without loading or initializing the pipeline again.
+Applications can tune sharpening, noise suppression, saturation, and vibrance
+through `VideoEnhancerOptions`.
 
-`VideoEnhancer` is only one external implementation of
+`VideoEnhancer` is only one implementation of
 `AsyncFrameTextureProcessor`. The renderer receives the ordered processor list
-and does not depend on ONNX-specific behavior.
+and does not depend on shader-specific behavior.
 
 ## Implementation
 

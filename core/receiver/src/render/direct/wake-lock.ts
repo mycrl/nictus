@@ -1,4 +1,5 @@
 import { EventEmitter, type EventSubscription } from "../../events";
+import { Logger } from "../../logging";
 
 /**
  * Keeps the display awake while the WebGPU renderer is presenting video.
@@ -13,6 +14,8 @@ export class ScreenWakeLockController {
     private sentinelSubscription?: EventSubscription;
     private pendingRequest?: Promise<void>;
     private active = false;
+    private unsupportedLogged = false;
+    private failureLogged = false;
     private closed = false;
 
     public constructor() {
@@ -76,6 +79,12 @@ export class ScreenWakeLockController {
 
         const wakeLock = navigator.wakeLock as WakeLock | undefined;
         if (!wakeLock) {
+            if (!this.unsupportedLogged) {
+                this.unsupportedLogged = true;
+
+                Logger.debug("wake-lock", "screen Wake Lock is not available");
+            }
+
             return;
         }
 
@@ -102,10 +111,20 @@ export class ScreenWakeLockController {
                     once: true,
                 },
             }).release;
+
             this.sentinel = sentinel;
-        } catch {
+
+            Logger.info("wake-lock", "screen Wake Lock acquired");
+        } catch (error) {
             // Wake Lock is an optional enhancement. Playback and session
             // shutdown must continue when the browser or platform rejects it.
+            if (!this.failureLogged) {
+                this.failureLogged = true;
+
+                Logger.warn("wake-lock", "screen Wake Lock request failed", {
+                    error,
+                });
+            }
         }
     }
 
@@ -120,6 +139,7 @@ export class ScreenWakeLockController {
         this.sentinelSubscription = undefined;
         try {
             await sentinel.release();
+            Logger.debug("wake-lock", "screen Wake Lock released");
         } catch {
             // The browser may release the sentinel concurrently while the page
             // is hidden. A failed explicit release needs no further cleanup.

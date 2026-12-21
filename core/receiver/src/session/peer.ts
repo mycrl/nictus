@@ -3,6 +3,7 @@ import { decode } from "@msgpack/msgpack";
 import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
 import type { AdaptiveJitterBufferController } from "../jitter/index";
 import type { HostCursorState } from "../input/index";
+import { Logger } from "../logging";
 import type { MediaSessionRtcConfiguration } from "./index";
 
 /**
@@ -109,6 +110,13 @@ export class PeerConnectionController extends EventEmitter<PeerConnectionControl
                     this.mediaStream.addTrack(event.track);
                 }
 
+                Logger.info("peer", "remote media track received", {
+                    trackId: event.track.id,
+                    kind: event.track.kind,
+                    label: event.track.label,
+                    muted: event.track.muted,
+                });
+
                 this.emit("track", event.track);
 
                 try {
@@ -127,18 +135,28 @@ export class PeerConnectionController extends EventEmitter<PeerConnectionControl
                 this.emit("icecandidate", toRtcIceCandidate(event.candidate));
             },
             connectionstatechange: () => {
+                Logger.info("peer", "connection state changed", {
+                    state: this.peer.connectionState,
+                });
+
                 this.emit("connectionstatechange", this.peer.connectionState);
             },
         });
 
         this.inputChannelListeners = new EventEmitter(this.inputChannel).on({
             open: () => {
+                Logger.info("peer", "input channel opened");
+
                 this.emit("inputchannelstate", this.inputChannel.readyState);
             },
             closing: () => {
+                Logger.debug("peer", "input channel closing");
+
                 this.emit("inputchannelstate", this.inputChannel.readyState);
             },
             close: () => {
+                Logger.info("peer", "input channel closed");
+
                 this.emit("inputchannelstate", this.inputChannel.readyState);
             },
             message: (event) => {
@@ -150,6 +168,13 @@ export class PeerConnectionController extends EventEmitter<PeerConnectionControl
                 this.hostCursorState = state;
                 this.emit("hostcursorstate", state);
             },
+        });
+
+        Logger.debug("peer", "peer connection created", {
+            audioEnabled: options.audioEnabled,
+            iceServers: options.iceServers.length,
+            iceCandidatePoolSize: options.iceCandidatePoolSize,
+            inputChannelState: this.inputChannel.readyState,
         });
     }
 
@@ -295,6 +320,8 @@ export class PeerConnectionController extends EventEmitter<PeerConnectionControl
         if (this.closed) {
             return;
         }
+
+        Logger.debug("peer", "closing peer connection");
 
         this.closed = true;
         this.peerListeners.dispose();

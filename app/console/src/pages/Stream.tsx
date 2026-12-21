@@ -85,9 +85,7 @@ export default function StreamPage() {
                 provideOutput,
                 {
                     inputElement: output,
-                    asyncFrameProcessors: [
-                        new VideoEnhancer("/assets/models/latest/model.onnx"),
-                    ],
+                    asyncFrameProcessors: [new VideoEnhancer()],
                 },
             )
             .then((opened) => {

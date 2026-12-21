@@ -124,6 +124,14 @@ listeners.controlchange.dispose();
 See [Event subscriptions](events.md) for object-form registrations, target
 inheritance/composition, and direct subscription ownership.
 
+### Diagnostics
+
+Applications control receiver console output through `Logger.setLevel` and
+read `Logger.level`. The default is `info`; use `debug` for detailed
+negotiation, track, rendering, input, and jitter diagnostics. The setting
+applies to every session in the loaded receiver module. See
+[Logging](../logging.md).
+
 ### Close
 
 ```text
@@ -158,9 +166,9 @@ dispose backend/session subscriptions
   becoming the next input.
 - Optional enhancement failures fall back to original frames and do not close
   the session.
-- `VideoEnhancer` currently leaves only model acquisition unimplemented.
-  Supplying the fixed-contract FP16 model activates its GPU processing path;
-  without model bytes, enabling it reports an unavailable state.
+- `VideoEnhancer` uses a built-in single-pass WGSL processor for luminance
+  sharpening and color enhancement. It needs neither model assets nor a
+  network request beyond loading the shader shipped with the receiver.
 - The SDK never mounts the output element; the application owns DOM lifecycle.
 - Session start is explicit and only begins negotiation.
 - Fatal renderer errors close the whole session.
@@ -179,5 +187,6 @@ Pointer Lock, audio autoplay, WebGPU, and codec behavior require browser validat
 
 - [Session backend](session-backend.md)
 - [Event subscriptions](events.md)
+- [Logging](../logging.md)
 - [Peer and signaling](../session/peer-signaling.md)
 - [Canvas output controller](../render/controller.md)

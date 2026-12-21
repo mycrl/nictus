@@ -1,4 +1,5 @@
 import type { EventSubscription } from "../events";
+import { Logger } from "../logging";
 import type { IceCandidate, PeerConnectionController } from "./peer";
 
 /**
@@ -65,6 +66,7 @@ export class SignalChannel {
     private readonly pendingCandidates: IceCandidate[] = [];
     private readonly candidateSubscription: EventSubscription;
     private remoteDescriptionSet = false;
+    private candidateWriteFailureLogged = false;
     private closed = false;
 
     public constructor(
@@ -84,7 +86,15 @@ export class SignalChannel {
                 };
 
                 this.onLocalSignal(signal);
-                void this.signalWriter.write(signal).catch(() => {});
+                void this.signalWriter.write(signal).catch((error: unknown) => {
+                    if (!this.closed && !this.candidateWriteFailureLogged) {
+                        this.candidateWriteFailureLogged = true;
+
+                        Logger.warn("signaling", "failed to write ICE candidate", {
+                            error,
+                        });
+                    }
+                });
             }
         });
     }
@@ -93,6 +103,8 @@ export class SignalChannel {
      * Starts remote signal consumption and sends the browser's initial offer.
      */
     public async startAsOfferer(): Promise<void> {
+        Logger.info("signaling", "creating initial offer");
+
         void this.consumeSignals();
 
         const offer = await this.peer.createOffer();
@@ -108,6 +120,8 @@ export class SignalChannel {
 
         this.onLocalSignal(signal);
         await this.signalWriter.write(signal);
+
+        Logger.info("signaling", "initial offer sent");
     }
 
     /**
@@ -118,12 +132,15 @@ export class SignalChannel {
             return;
         }
 
+        Logger.debug("signaling", "closing signal channel");
+
         this.closed = true;
         this.candidateSubscription.dispose();
         await Promise.allSettled([this.signalReader.cancel(), this.signalWriter.close()]);
     }
 
     private async consumeSignals(): Promise<void> {
+        let failed = false;
         try {
             while (!this.closed) {
                 const { done, value } = await this.signalReader.read();
@@ -133,12 +150,20 @@ export class SignalChannel {
 
                 await this.handleSignal(value);
             }
-        } catch {
+        } catch (error) {
             // The provider may close the stream while the peer is already closing.
+            if (!this.closed) {
+                failed = true;
+                Logger.error("signaling", "signal stream failed", { error });
+            }
         } finally {
             // A remote stream ending without an explicit close means the session
             // can no longer negotiate and should release all local resources.
             if (!this.closed) {
+                if (!failed) {
+                    Logger.warn("signaling", "signal stream ended; closing session");
+                }
+
                 this.onClosed();
             }
         }
@@ -152,6 +177,8 @@ export class SignalChannel {
         // description establishes the media sections they reference.
         switch (signal.kind) {
             case "offer": {
+                Logger.info("signaling", "applying remote offer");
+
                 await this.applyRemoteDescription(signal.value);
 
                 // Apply the remote offer first, then create and publish the
@@ -169,9 +196,13 @@ export class SignalChannel {
                 this.onLocalSignal(answerSignal);
                 await this.signalWriter.write(answerSignal);
 
+                Logger.info("signaling", "answer sent");
+
                 break;
             }
             case "answer":
+                Logger.info("signaling", "applying remote answer");
+
                 await this.applyRemoteDescription(signal.value);
 
                 break;
@@ -191,7 +222,14 @@ export class SignalChannel {
         this.remoteDescriptionSet = true;
 
         // Drain in arrival order now that the peer can accept the candidates.
-        for (const candidate of this.pendingCandidates.splice(0)) {
+        const pendingCandidates = this.pendingCandidates.splice(0);
+        if (pendingCandidates.length > 0) {
+            Logger.debug("signaling", "flushing queued ICE candidates", {
+                candidates: pendingCandidates.length,
+            });
+        }
+
+        for (const candidate of pendingCandidates) {
             await this.peer.addIceCandidate(candidate);
         }
     }
