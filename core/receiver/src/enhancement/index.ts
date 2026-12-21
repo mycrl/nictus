@@ -6,30 +6,25 @@ const GPU_BUFFER_USAGE_COPY_DST = 0x0008;
 const GPU_BUFFER_USAGE_UNIFORM = 0x0040;
 const GPU_TEXTURE_USAGE_TEXTURE_BINDING = 0x0004;
 const GPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 0x0010;
-const PARAMETER_BUFFER_BYTES = 32;
+const PARAMETER_BUFFER_BYTES = 16;
 
 /**
- * Tuning values for the built-in shader-based video enhancer.
+ * Tuning values for the built-in FidelityFX RCAS video enhancer.
  *
- * The defaults are intentionally conservative for compressed game video:
- * sharpen visible edges, ignore low-level codec noise, and add a small amount
- * of color without saturating already vivid pixels.
+ * The sharpening stage is AMD's Robust Contrast Adaptive Sharpening algorithm.
+ * Saturation and vibrance remain an explicit Nictus extension after RCAS and
+ * are not part of the AMD algorithm.
  */
 export interface VideoEnhancerOptions {
     /**
-     * Strength of luminance sharpening in `[0, 1]`. The default is `0.35`.
+     * FidelityFX RCAS sharpness in `[0, 1]`. The default is `0.35`.
      *
-     * Higher values increase local contrast, but also make blocking and
-     * ringing in a heavily compressed source more visible.
+     * FidelityFX maps this value to `2 - 2 * sharpness` stops of sharpening
+     * reduction. Consequently `1` selects maximum RCAS strength and `0`
+     * selects the minimum supported strength rather than bypassing the pass.
+     * Disable the media session's enhancement switch to bypass processing.
      */
     sharpness?: number;
-    /**
-     * Luminance difference ignored as noise in `[0, 0.25]`.
-     *
-     * Values are normalized display components, so `0.015` is about four
-     * levels in an 8-bit frame. The default is `0.015`.
-     */
-    noiseThreshold?: number;
     /**
      * Uniform color saturation multiplier in `[0, 2]`. The default is `1.05`.
      * A value of `1` leaves saturation unchanged.
@@ -48,11 +43,12 @@ export interface VideoEnhancerOptions {
 /**
  * Built-in shader-based enhancement for one media session.
  *
- * The processor runs one full-resolution render pass on the renderer device.
- * It reconstructs a 3x3 Gaussian blur from four bilinear samples, sharpens
- * only luminance, and applies a luminance-preserving saturation/vibrance
- * adjustment. The output is a reusable `rgba8unorm` texture consumed by the
- * renderer's normal presentation pass.
+ * The processor runs AMD FidelityFX Robust Contrast Adaptive Sharpening
+ * (RCAS) in one full-resolution WGSL render pass on the renderer device. RCAS
+ * uses a five-tap cross, solves for the strongest local sharpening lobe that
+ * does not clip, and attenuates sharpening where high-frequency oscillation
+ * looks like noise. A luminance-preserving saturation/vibrance adjustment
+ * optionally follows the RCAS result.
  *
  * This processor implements {@link AsyncFrameTextureProcessor} so it can be
  * included in the dynamically enabled processor chain together with external
@@ -64,7 +60,6 @@ export interface VideoEnhancerOptions {
  * ```ts
  * const enhancer = new VideoEnhancer({
  *     sharpness: 0.4,
- *     noiseThreshold: 0.012,
  *     saturation: 1.04,
  *     vibrance: 0.1,
  * });
@@ -81,17 +76,14 @@ export interface VideoEnhancerOptions {
 export class VideoEnhancer implements AsyncFrameTextureProcessor {
     private device?: GPUDevice;
     private pipeline?: GPURenderPipeline;
-    private sampler?: GPUSampler;
     private parameters?: GPUBuffer;
     private outputTexture?: GPUTexture;
     private outputWidth = 0;
     private outputHeight = 0;
     private boundSource?: GPUTexture;
     private bindGroup?: GPUBindGroup;
-    private parameterWidth = 0;
-    private parameterHeight = 0;
     private readonly sharpness: number;
-    private readonly noiseThreshold: number;
+    private readonly rcasScale: number;
     private readonly saturation: number;
     private readonly vibrance: number;
 
@@ -103,7 +95,9 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
      */
     public constructor(options: VideoEnhancerOptions = {}) {
         this.sharpness = VideoEnhancer.clampOption(options.sharpness, 0.35, 0, 1);
-        this.noiseThreshold = VideoEnhancer.clampOption(options.noiseThreshold, 0.015, 0, 0.25);
+        // FidelityFX remaps its public sharpness value to RCAS stops and then
+        // calls FsrRcasCon, whose constant is exp2(-stops).
+        this.rcasScale = 2 ** (2 * this.sharpness - 2);
         this.saturation = VideoEnhancer.clampOption(options.saturation, 1.05, 0, 2);
         this.vibrance = VideoEnhancer.clampOption(options.vibrance, 0.12, 0, 1);
     }
@@ -144,14 +138,6 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
                 },
             });
 
-            const sampler = device.createSampler({
-                label: "nictus-video-enhancement",
-                magFilter: "linear",
-                minFilter: "linear",
-                addressModeU: "clamp-to-edge",
-                addressModeV: "clamp-to-edge",
-            });
-
             parameters = device.createBuffer({
                 label: "nictus-video-enhancement-parameters",
                 size: PARAMETER_BUFFER_BYTES,
@@ -166,12 +152,22 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
 
             this.device = device;
             this.pipeline = pipeline;
-            this.sampler = sampler;
             this.parameters = parameters;
 
-            Logger.info("enhancement", "WebGPU shader pipeline ready", {
+            device.queue.writeBuffer(
+                parameters,
+                0,
+                new Float32Array([
+                    this.rcasScale,
+                    this.saturation,
+                    this.vibrance,
+                    0,
+                ]),
+            );
+
+            Logger.info("enhancement", "WebGPU FidelityFX RCAS pipeline ready", {
                 sharpness: this.sharpness,
-                noiseThreshold: this.noiseThreshold,
+                rcasScale: this.rcasScale,
                 saturation: this.saturation,
                 vibrance: this.vibrance,
             });
@@ -194,9 +190,8 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
     public process(source: GPUTexture): GPUTexture {
         const device = this.device;
         const pipeline = this.pipeline;
-        const sampler = this.sampler;
         const parameters = this.parameters;
-        if (!device || !pipeline || !sampler || !parameters) {
+        if (!device || !pipeline || !parameters) {
             throw new Error("the video enhancer is not initialized");
         }
 
@@ -224,14 +219,10 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
                 entries: [
                     {
                         binding: 0,
-                        resource: sampler,
-                    },
-                    {
-                        binding: 1,
                         resource: source.createView(),
                     },
                     {
-                        binding: 2,
+                        binding: 1,
                         resource: {
                             buffer: parameters,
                         },
@@ -240,24 +231,6 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
             });
 
             this.boundSource = source;
-        }
-
-        if (this.parameterWidth !== source.width || this.parameterHeight !== source.height) {
-            const values = new Float32Array([
-                1 / source.width,
-                1 / source.height,
-                this.sharpness,
-                this.noiseThreshold,
-                this.saturation,
-                this.vibrance,
-                0,
-                0,
-            ]);
-
-            device.queue.writeBuffer(parameters, 0, values);
-
-            this.parameterWidth = source.width;
-            this.parameterHeight = source.height;
         }
 
         const output = this.outputTexture;
@@ -300,14 +273,11 @@ export class VideoEnhancer implements AsyncFrameTextureProcessor {
         this.outputTexture = undefined;
         this.parameters = undefined;
         this.pipeline = undefined;
-        this.sampler = undefined;
         this.bindGroup = undefined;
         this.boundSource = undefined;
         this.device = undefined;
         this.outputWidth = 0;
         this.outputHeight = 0;
-        this.parameterWidth = 0;
-        this.parameterHeight = 0;
     }
 
     private static clampOption(

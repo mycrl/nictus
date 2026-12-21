@@ -83,9 +83,9 @@ through `enhancementstatechange`.
 `VideoEnhancer` is the built-in shader processor. The first enable fetches its
 single WGSL asset and creates the enhancement pipeline; later disable and
 enable operations bypass or resume the initialized processor without
-recreating the session. Its luminance sharpening, vibrance/saturation pass,
-and cleanup path described in [Video enhancement](enhancement.md) run as one
-stage in the ordered chain.
+recreating the session. Its FidelityFX RCAS sharpening, optional
+vibrance/saturation pass, and cleanup path described in
+[Video enhancement](enhancement.md) run as one stage in the ordered chain.
 
 ## Implementation
 

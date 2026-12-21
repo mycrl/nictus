@@ -174,9 +174,10 @@ without waiting for unrelated rendering resources.
   becoming the next input.
 - Optional enhancement failures fall back to original frames and do not close
   the session.
-- `VideoEnhancer` uses a built-in single-pass WGSL processor for luminance
-  sharpening and color enhancement. It needs neither model assets nor a
-  network request beyond loading the shader shipped with the receiver.
+- `VideoEnhancer` uses a built-in single-pass WGSL port of AMD FidelityFX RCAS
+  for adaptive sharpening, followed by an optional Nictus color adjustment. It
+  needs neither model assets nor a network request beyond loading the shader
+  shipped with the receiver.
 - The SDK never mounts the output element; the application owns DOM lifecycle.
 - Session start is explicit and only begins negotiation.
 - Fatal renderer errors close the whole session.

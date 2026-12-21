@@ -1,6 +1,8 @@
 # Video Enhancement
 
-> `VideoEnhancer` is a built-in `AsyncFrameTextureProcessor` that sharpens luminance and enhances color in one WebGPU render pass on a reusable `rgba8unorm` texture.
+> `VideoEnhancer` is a built-in `AsyncFrameTextureProcessor` that runs AMD
+> FidelityFX Robust Contrast Adaptive Sharpening (RCAS) in one WebGPU render
+> pass, with an optional Nictus color adjustment after it.
 
 ## Read This When
 
@@ -10,12 +12,12 @@ lifecycle.
 
 ## Responsibilities
 
-- Lazily load the receiver's enhancement WGSL asset.
+- Lazily load the receiver's RCAS WGSL asset.
 - Use the renderer-owned `GPUDevice` and its queue.
-- Sharpen perceptual luminance without creating colored edge fringes.
-- Suppress low-amplitude codec noise and bound sharpening halos.
-- Enhance muted colors with less clipping than uniform saturation alone.
-- Reuse the output texture, sampler, pipeline, uniform buffer, and bind group.
+- Apply FidelityFX RCAS with its five-tap cross filter and built-in noise gate.
+- Preserve alpha and avoid clipping by solving the local negative lobe limit.
+- Optionally apply Nictus saturation and vibrance after RCAS.
+- Reuse the output texture, pipeline, uniform buffer, and bind group.
 - Return commands already submitted so later processors and presentation keep
   queue order.
 
@@ -32,59 +34,93 @@ lifecycle.
 
 ## Design
 
-### Why This Algorithm
+### Why RCAS
 
-The target is compressed game video at full display resolution, not image
-upscaling or generative restoration. The selected approach is a luminance
-unsharp mask with a noise dead zone and bounded output delta, followed by a
-luminance-preserving color adjustment.
+RCAS is the sharpen-only stage used after FidelityFX EASU spatial scaling. It
+is an evolution of AMD's Contrast Adaptive Sharpening that solves for the
+maximum negative lobe weight that does not clip the current local color range.
+It also includes a high-frequency noise detector that reduces sharpening where
+oscillation looks like grain or codec noise.
 
-The alternatives have worse tradeoffs for this path:
+The port is based on the `FsrRcasF` path in the
+[FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK),
+including its `FSR_RCAS_DENOISE` path. The upstream implementation is MIT
+licensed. The complete applicable notice is retained in `enhancement.wgsl`.
 
-- A two-pass separable Gaussian blur has predictable quality, but doubles the
-  full-resolution texture bandwidth and requires another intermediate texture.
-- Independent RGB unsharpening is simple, but amplifies chroma compression
-  noise and creates colored fringes around sharp luminance edges.
-- A heavy learned or edge-directed filter can reconstruct detail, but its
-  compute and model/transmission costs dominate the low-latency receiver path.
-- Contrast-adaptive sharpening is useful for upscaling, but the decoded frame
-  is already at its presentation resolution and does not need resampling.
+Nictus does not implement EASU in this stage. The receiver enhancer is a
+same-resolution filter, so RCAS receives the decoded texture directly. The
+presentation pass continues to fit that texture to the canvas viewport.
 
-Four bilinear samples at half-texel diagonal offsets reconstruct a separable
-3x3 Gaussian kernel `[1, 2, 1] / 4` with only four fetches. Including the
-center fetch needed for the high-pass signal, the complete pass uses five
-texture samples and one texture write per output pixel.
+### RCAS
 
-### Luminance Sharpening
+RCAS reads the center pixel and its north, west, east, and south neighbors with
+exact texel fetches:
 
-The shader converts the center and blurred samples to Rec.709 luminance,
-calculates `detail = center_luma - blurred_luma`, removes the configured noise
-threshold, scales the remaining detail, and applies one scalar delta to all
-three RGB channels.
+```text
+    b
+  d e f
+    h
+```
 
-This preserves the original chroma differences. The maximum absolute
-luminance delta is `0.08`, about 20 levels in an 8-bit frame, which prevents
-the strongest unsharp-mask halos at hard contrast edges. Alpha is copied
+Its negative lobe produces the equivalent cross filter:
+
+```text
+    w
+  w 1 w
+    w
+
+output = (w * (b + d + f + h) + e) / (4 * w + 1)
+```
+
+Instead of applying a fixed weight, the shader:
+
+1. Computes the minimum and maximum color values around the center.
+2. Solves the positive and negative clipping limits for each channel.
+3. Chooses the negative lobe that maximizes sharpening without forcing values
+   outside the available range.
+4. Limits the lobe magnitude to RCAS's `0.1875` maximum.
+5. Uses the cross-shaped high-frequency detector to reduce the lobe on likely
+   noise.
+6. Applies the RCAS scale and resolves the five-tap cross.
+
+The shader uses FidelityFX's quick `G + 0.5 * (R + B)` doubled-luminance
+approximation for the noise detector. Input remains in the display-encoded
+`rgba8unorm` domain produced by WebGPU video decoding. No intermediate color
+conversion is required by RCAS.
+
+The port follows FidelityFX's medium-precision reciprocal approximation in the
+noise detector and final resolve. The separate clipping equations use exact
+reciprocals. FidelityFX can produce an undefined zero denominator on uniformly
+white or black pixels; the WGSL port maps that numerical edge case to zero so
+the original color remains stable instead of producing `NaN`.
+
+### Sharpness Mapping
+
+FidelityFX exposes an application sharpness value in `[0, 1]` and remaps it to
+RCAS stops before calling `FsrRcasCon`:
+
+```text
+stops  = 2 - 2 * sharpness
+scale  = exp2(-stops)
+```
+
+The uniform buffer carries this final scale. `sharpness = 1` selects maximum
+RCAS strength. `sharpness = 0` selects the minimum FidelityFX strength, which
+is not a no-op. Bypass enhancement through
+`MediaSessionMedia.setVideoEnhancementEnabled(false)`.
+
+### Optional Color Adjustment
+
+RCAS ends before the color stage. Nictus then optionally applies:
+
+- `saturation`: uniform chroma multiplier.
+- `vibrance`: extra chroma in inverse proportion to current relative
+  saturation.
+
+This adjustment is not part of AMD RCAS. It operates around Rec.709 luminance
+so the color boost does not substantially change perceived brightness. The
+final RGB result is clamped to `[0, 1]`; alpha comes from the center texel
 unchanged.
-
-### Color Enhancement
-
-Color processing uses two knobs:
-
-- `saturation` applies a uniform chroma multiplier.
-- `vibrance` adds extra chroma in inverse proportion to the pixel's current
-  HSV-style relative saturation.
-
-The two factors are multiplied and applied around Rec.709 luminance, so the
-color boost does not substantially change perceived brightness. Increasing
-vibrance therefore affects muted game scenery more than an already saturated
-UI highlight and reduces clipping in vivid areas.
-
-Both sharpening and color adjustment operate in the display-encoded domain
-already stored in the decoded `rgba8unorm` texture. Avoiding linear-light
-conversion removes six sRGB transfer evaluations per pixel, and perceptual
-edge contrast is appropriate for compressed display video. This is an
-enhancement filter rather than a physically calibrated color grader.
 
 ### Ordered Processor Chain
 
@@ -95,42 +131,38 @@ output texture. The renderer then passes that texture to the next processor or
 its presentation shader. Because every submission targets the same queue,
 several processors can remain independent while their GPU order is explicit.
 
-The shader path has no CPU readback, GPU-buffer tensor packing, inference
-session, or per-frame `onSubmittedWorkDone()` wait. The renderer's existing
-single-frame-in-flight policy still drops decoded frames while the full
-processor chain and presentation are completing.
+The shader path has no CPU readback, inference session, or per-frame
+`onSubmittedWorkDone()` wait. The renderer's existing single-frame-in-flight
+policy still drops decoded frames while the full processor chain and
+presentation are completing.
 
 ## Implementation
 
 `VideoEnhancer.initialize(device)` fetches the single WGSL asset, creates the
-render pipeline, linear clamp-to-edge sampler, and 32-byte uniform buffer, and
-checks WebGPU validation errors. The resource allocation is lazy: the first
-call to `MediaSessionMedia.setVideoEnhancementEnabled(true)` initializes the
-configured processor chain. Disabling switches the renderer back to its
-original source texture without destroying the enhancer. Enabling again
-reuses the pipeline.
+render pipeline and 16-byte uniform buffer, writes the immutable tuning
+values, and checks WebGPU validation errors. The resource allocation is lazy:
+the first call to `MediaSessionMedia.setVideoEnhancementEnabled(true)`
+initializes the configured processor chain. Disabling switches the renderer
+back to its original source texture without destroying the enhancer. Enabling
+again reuses the pipeline.
 
 `VideoEnhancer.process(source)` creates or resizes its `rgba8unorm` output
 texture when the decoded resolution changes. It caches the source view and
-bind group while the renderer reuses that source texture, and writes the
-uniform buffer only when the source dimensions change. A fullscreen triangle
-then reads the source and writes the enhanced texture. The output texture is
-owned by the enhancer and borrowed by the renderer for presentation.
+bind group while the renderer reuses that source texture. A fullscreen
+triangle reads exact source texels and writes the enhanced texture. The output
+texture is owned by the enhancer and borrowed by the renderer for presentation.
 
 The public tuning values are:
 
-| Option           | Range     | Default | Effect                                      |
-| ---------------- | --------- | ------- | ------------------------------------------- |
-| `sharpness`      | `0..1`    | `0.35`  | Luminance high-pass strength                |
-| `noiseThreshold` | `0..0.25` | `0.015` | Dead zone for low-amplitude detail/noise    |
-| `saturation`     | `0..2`    | `1.05`  | Uniform chroma multiplier; `1` is unchanged |
-| `vibrance`       | `0..1`    | `0.12`  | Extra boost focused on muted colors         |
+| Option       | Range | Default | Effect                                            |
+| ------------ | ----- | ------- | ------------------------------------------------- |
+| `sharpness`  | `0..1` | `0.35` | FidelityFX RCAS sharpness parameter               |
+| `saturation` | `0..2` | `1.05`  | Color-stage chroma multiplier; `1` is unchanged   |
+| `vibrance`   | `0..1` | `0.12`  | Color-stage boost focused on muted colors         |
 
-The defaults are conservative for low-bitrate streams. Raising sharpness can
-make codec blocking and ringing more visible even though true edges become
-clearer. Because the filter cannot distinguish missing detail from compression
-noise, applications should tune these values against representative content
-and bitrates.
+`noiseThreshold` was removed because RCAS uses its own built-in noise
+detector. Mapping the former parameter onto that detector would not be a
+faithful FidelityFX port.
 
 Initialization and shader loading happen only after the user enables
 enhancement. A fetch or GPU validation failure releases partial resources and
@@ -150,8 +182,9 @@ remain active and the media session stays open.
 
 - Core never copies a steady-state enhancement frame through CPU memory.
 - The enhancer uses the renderer's `GPUDevice` and never creates a device.
-- Sharpening changes luminance only and preserves source chroma relationships
-  apart from the explicit color adjustment.
+- RCAS uses exact source texel fetches and passes alpha from the center texel.
+- The optional Nictus color adjustment remains visibly separate from the AMD
+  RCAS stage in the shader.
 - The output texture matches the decoded source dimensions and format.
 - The shader loads only when enhancement is first enabled.
 - Disabling bypasses an enabled processor and prevents an in-flight result
@@ -169,9 +202,9 @@ yarn build:console
 ```
 
 Shader compilation and visual output require browser validation by the user
-on the target GPU/browser. Check sharpening halos, text edges, low-bitrate
-blocking, skin tones, and already saturated UI colors before changing the
-defaults.
+on the target GPU/browser. Compare the RCAS result against the previous
+unsharp implementation on text, game edges, low-bitrate blocking, and UI
+details before changing its defaults.
 
 ## Related Documents
 
