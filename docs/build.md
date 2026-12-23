@@ -192,12 +192,22 @@ dist/
   broker/
   console/
   lib/
+  plugins/
+    unreal/
+      NictusCore/
+        Source/
+        ThirdParty/Nictus/
   manifest.json
 ```
 
 The Agent directory contains the standalone `agent.exe` and the runtime
 DLLs it loads directly from its directory. The Agent has no configuration file,
 Windows service, installer, or child worker executable.
+
+The Unreal directory contains the installable `NictusCore` Plugin plus its C
+ABI headers, import library, `nictus-core.dll`, and required FFmpeg runtime
+DLLs. The build stages this package directly; it does not invoke Unreal Editor
+or compile an Unreal project.
 
 ## Common build options
 

@@ -33,6 +33,8 @@ The crate provides:
 | Adapter         | `core/sender/src/adapter.rs`  | FFmpeg backends exposed through WebRTC codec interfaces |
 | Streamer        | `core/sender/src/streamer/`   | Rust WebRTC wrappers and C ABI                          |
 | Input           | `core/sender/src/input/`      | Input protocol and USB/IP HID injection                 |
+| Engine ABI      | `core/sender/src/ffi/`        | Stable sender C ABI for engine-owned capture and input  |
+| Unreal adapter  | `plugins/unreal`              | D3D12 shared ring, C++ wrapper, and UBT plugin module   |
 | Native bindings | `core/sender/src/lib.rs::cxx` | Generated librtc bindings                               |
 
 ## Design
@@ -85,14 +87,19 @@ The normal desktop application path is:
 
 Engines can bypass `desktop` and retain `MediaSession::media()`, then submit their own `VideoFrame` and `AudioFrame` values.
 
+The Unreal adapter uses the same source-agnostic path. It copies a D3D12 render
+target into a shared texture ring, while Core opens that resource through its
+current D3D11 device, converts BGRA8 to NV12, and feeds the regular encoder
+factory. The adapter never depends on Gateway or acts as an Agent.
+
 ## Collaborators
 
-| Consumer           | Contract                                                                                             |
-| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| Consumer           | Contract                                                                                                            |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | `app/agent`        | Parses command-line options, owns `Nictus`, adapts Gateway signals, and runs each session on its own runtime thread |
-| Engine integration | Creates `Nictus`, optionally with a known adapter LUID, and submits native frames                    |
-| Codec backend      | Receives graphics textures and returns encoded packets                                               |
-| librtc             | Receives tracks, MediaStream frames, data channels, and observer callbacks                           |
+| Engine integration | Creates `Nictus`, optionally with a known adapter LUID, and submits native frames                                   |
+| Codec backend      | Receives graphics textures and returns encoded packets                                                              |
+| librtc             | Receives tracks, MediaStream frames, data channels, and observer callbacks                                          |
 
 ## Invariants and Failure Handling
 

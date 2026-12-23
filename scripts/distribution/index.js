@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 
 import { ThirdPartyLicenses } from "./licenses.js";
+import { UnrealCorePlugin } from "./unreal.js";
 
 /**
  * Stages executables, runtimes, console assets, and licenses.
@@ -16,6 +17,12 @@ export class Distribution {
         this.profile = profile;
         this.cargoProfile = cargoProfile;
         this.licenses = new ThirdPartyLicenses(paths);
+        this.unrealCore = new UnrealCorePlugin(
+            paths,
+            toolchain,
+            filesystem,
+            cargoProfile,
+        );
     }
 
     async stage(hasAgent) {
@@ -71,6 +78,7 @@ export class Distribution {
         );
 
         const licenseOutput = await this.licenses.stage();
+        const unrealCoreOutput = await this.unrealCore.stage();
 
         const manifest = {
             builtAt: new Date().toISOString(),
@@ -81,6 +89,7 @@ export class Distribution {
             broker: this.paths.relative(brokerOutput),
             console: this.paths.relative(consoleOutput),
             libraries: this.paths.relative(libraryOutput),
+            unrealCore: this.paths.relative(unrealCoreOutput),
             licenses: this.paths.relative(licenseOutput),
             runtimes: Array.from(runtimeFiles.keys()).sort(),
         };
