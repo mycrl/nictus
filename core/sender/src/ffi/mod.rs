@@ -1,4 +1,4 @@
-//! Stable C ABI used by engine integrations.
+//! Stable raw-session C ABI used by engine integrations.
 
 mod abi;
 mod session;

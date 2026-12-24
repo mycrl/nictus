@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     codec::VideoCodecId,
     cxx::{BundelPolicy, IceTransportPolicy, RtcpMuxPolicy},
-    streamer::{
+    rtc::{
         codec::{
             RTCVideoCodecFactories,
             bridge::{IDecoderFactoryHandle, IEncoderFactoryHandle},
@@ -34,11 +34,11 @@ pub enum RTCError {
     /// No Rust encoder backend is available for the selected codec.
     CodecUnavailable(VideoCodecId),
     /// Data channel creation failed or returned a null channel.
-    CreateDataChannelFailed(crate::streamer::channel::DataChannelError),
+    CreateDataChannelFailed(crate::rtc::channel::DataChannelError),
     /// Adding a track failed.
-    AddTrackFailed(crate::streamer::track::TrackAddError),
+    AddTrackFailed(crate::rtc::track::TrackAddError),
     /// Removing a track failed.
-    RemoveTrackFailed(crate::streamer::track::TrackRemoveError),
+    RemoveTrackFailed(crate::rtc::track::TrackRemoveError),
     /// The native completion callback never ran.
     CallbackDropped,
     /// A string passed to librtc contained an interior nul.
@@ -154,7 +154,7 @@ pub struct RTCPlayoutDelayFieldTrial {
 /// # Examples
 ///
 /// ```
-/// use nictus_core::streamer::connection::{RTCFieldTrials, RTCPlayoutDelayFieldTrial};
+/// use nictus_core::rtc::connection::{RTCFieldTrials, RTCPlayoutDelayFieldTrial};
 ///
 /// let trials = RTCFieldTrials {
 ///     force_send_playout_delay: Some(RTCPlayoutDelayFieldTrial {
@@ -299,7 +299,7 @@ impl fmt::Display for RTCFieldTrials {
 /// # Example
 ///
 /// ```no_run
-/// use nictus_core::streamer::connection::{RTCConfigurationBuilder, RTCIceServerBuilder};
+/// use nictus_core::rtc::connection::{RTCConfigurationBuilder, RTCIceServerBuilder};
 ///
 /// let stun = RTCIceServerBuilder::default()
 ///     .set_urls(vec!["stun:stun.l.google.com:19302".into()])
@@ -516,7 +516,7 @@ impl RTCPeerConnection {
     /// decoder factories independently; leave either side `None` when that
     /// video direction is unused. This call initializes librtc's SSL state when
     /// [`crate::initialize`] has not run. It does not install the log hook and
-    /// does not check [`crate::streamer::ABI_VERSION`].
+    /// does not check [`crate::rtc::ABI_VERSION`].
     ///
     /// # Errors
     ///
@@ -526,7 +526,7 @@ impl RTCPeerConnection {
     /// # Example
     ///
     /// ```no_run
-    /// use nictus_core::streamer::{
+    /// use nictus_core::rtc::{
     ///     codec::RTCVideoCodecFactories,
     ///     connection::{RTCConfiguration, RTCError, RTCPeerConnection},
     ///     observer::RTCPeerConnectionObserver,

@@ -1,6 +1,6 @@
-//! Desktop capture and input integration for one Nictus media session.
+//! Capture-backed media-session integration for monitors and game windows.
 //!
-//! This module is the desktop host adapter. It owns Windows Graphics Capture,
+//! This module is the shared host adapter. It owns Windows Graphics Capture,
 //! system-audio loopback, and browser input injection while delegating WebRTC
 //! and media-track lifetime to [`MediaSession`].
 
@@ -26,7 +26,7 @@ use crate::{
             AudioSink,
         },
         video::{
-            MonitorInfo, VideoCapture, VideoCaptureOptions, VideoCapturedFrame, VideoFrameSink,
+            CaptureInfo, VideoCapture, VideoCaptureOptions, VideoCapturedFrame, VideoFrameSink,
         },
     },
     codec::{AudioFrame, VideoFrame, VideoFrameType},
@@ -41,10 +41,10 @@ use crate::{
     },
 };
 
-/// Failure from desktop capture, input, or the underlying media session.
+/// Failure from capture, input, or the underlying media session.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum DesktopMediaSessionError {
+pub enum CaptureMediaSessionError {
     /// The media session failed.
     #[error(transparent)]
     Session(#[from] MediaSessionError),
@@ -53,7 +53,7 @@ pub enum DesktopMediaSessionError {
     #[error("graphics failed: {0}")]
     Graphics(#[from] GraphicsError),
 
-    /// The selected display could not be used for capture.
+    /// The selected display or window could not be used for capture.
     #[error("capture failed: {0}")]
     Capture(#[from] CaptureError),
 
@@ -70,14 +70,14 @@ pub enum DesktopMediaSessionError {
     CaptureWorker(IoError),
 }
 
-/// Result type used by the desktop media-session adapter.
-pub type Result<T> = StdResult<T, DesktopMediaSessionError>;
+/// Result type used by the capture media-session adapter.
+pub type Result<T> = StdResult<T, CaptureMediaSessionError>;
 
-/// Desktop capture and input configuration for one media session.
+/// Capture target and input configuration for one media session.
 #[derive(Debug)]
-pub struct DesktopMediaSessionConfig {
-    /// Display selected for capture.
-    pub monitor: MonitorInfo,
+pub struct CaptureMediaSessionConfig {
+    /// Display or window selected for capture.
+    pub target: CaptureInfo,
     /// Optional system-audio loopback configuration.
     pub audio: Option<AudioCaptureOptions>,
     /// Whether Windows Graphics Capture includes the cursor.
@@ -88,23 +88,27 @@ pub struct DesktopMediaSessionConfig {
     pub input_enabled: bool,
 }
 
-impl DesktopMediaSessionConfig {
-    /// Creates a desktop configuration with default capture and input options.
+impl CaptureMediaSessionConfig {
+    /// Creates a capture configuration for one monitor or window.
     ///
     /// ```no_run
-    /// use nictus_core::{capture::video::MonitorInfo, desktop::DesktopMediaSessionConfig};
+    /// use nictus_core::{
+    ///     capture::video::{CaptureInfo, MonitorInfo},
+    ///     session::capture::CaptureMediaSessionConfig,
+    /// };
     ///
-    /// fn configure(monitor: MonitorInfo) -> DesktopMediaSessionConfig {
-    ///     let mut config = DesktopMediaSessionConfig::new(monitor);
+    /// fn configure(monitor: MonitorInfo) -> CaptureMediaSessionConfig {
+    ///     let mut config =
+    ///         CaptureMediaSessionConfig::new(CaptureInfo::Monitor(monitor));
     ///     config.cursor = false;
     ///     config.draw_border = false;
     ///     config.input_enabled = true;
     ///     config
     /// }
     /// ```
-    pub fn new(monitor: MonitorInfo) -> Self {
+    pub fn new(target: CaptureInfo) -> Self {
         Self {
-            monitor,
+            target,
             audio: None,
             cursor: false,
             draw_border: false,
@@ -113,23 +117,23 @@ impl DesktopMediaSessionConfig {
     }
 }
 
-/// One desktop capture-backed media session.
+/// One WGC capture-backed media session for a monitor or window.
 ///
 /// Fields are ordered so input stops first, capture releases its devices before
 /// the peer connection, and the core media session is dropped last.
-pub struct DesktopMediaSession {
+pub struct CaptureMediaSession {
     input: Option<InputWorker>,
-    _capture: DesktopCaptureController,
+    _capture: CaptureController,
     media: MediaSession,
 }
 
-impl DesktopMediaSession {
+impl CaptureMediaSession {
     /// Returns the core session information associated with this stream.
     ///
     /// ```no_run
-    /// use nictus_core::desktop::DesktopMediaSession;
+    /// use nictus_core::session::capture::CaptureMediaSession;
     ///
-    /// fn describe(session: &DesktopMediaSession) {
+    /// fn describe(session: &CaptureMediaSession) {
     ///     println!("{}", session.session().id);
     /// }
     /// ```
@@ -140,9 +144,9 @@ impl DesktopMediaSession {
     /// Returns the cloneable media-track handle used by capture sources.
     ///
     /// ```no_run
-    /// use nictus_core::desktop::DesktopMediaSession;
+    /// use nictus_core::session::capture::CaptureMediaSession;
     ///
-    /// fn inspect(session: &DesktopMediaSession) {
+    /// fn inspect(session: &CaptureMediaSession) {
     ///     let media = session.media();
     ///     println!("active: {}", media.is_active());
     /// }
@@ -154,9 +158,9 @@ impl DesktopMediaSession {
     /// Starts negotiation when this SDK instance is the offerer.
     ///
     /// ```no_run
-    /// use nictus_core::desktop::{DesktopMediaSession, DesktopMediaSessionError};
+    /// use nictus_core::session::capture::{CaptureMediaSession, CaptureMediaSessionError};
     ///
-    /// async fn negotiate(session: &mut DesktopMediaSession) -> Result<(), DesktopMediaSessionError> {
+    /// async fn negotiate(session: &mut CaptureMediaSession) -> Result<(), CaptureMediaSessionError> {
     ///     session.start().await?;
     ///     Ok(())
     /// }
@@ -169,11 +173,11 @@ impl DesktopMediaSession {
     ///
     /// ```no_run
     /// use nictus_core::{
-    ///     desktop::{DesktopMediaSession, DesktopMediaSessionError},
+    ///     session::capture::{CaptureMediaSession, CaptureMediaSessionError},
     ///     session::{IceCandidate, Signal},
     /// };
     ///
-    /// async fn apply(session: &mut DesktopMediaSession) -> Result<(), DesktopMediaSessionError> {
+    /// async fn apply(session: &mut CaptureMediaSession) -> Result<(), CaptureMediaSessionError> {
     ///     session
     ///         .on_signal(Signal::IceCandidate(IceCandidate {
     ///             candidate: "candidate:1 1 udp 1 127.0.0.1 5000 typ host".to_owned(),
@@ -190,22 +194,18 @@ impl DesktopMediaSession {
 
     pub(crate) fn attach(
         media: MediaSession,
-        desktop: DesktopMediaSessionConfig,
+        capture: CaptureMediaSessionConfig,
         graphics: Arc<Graphics>,
     ) -> Result<Self> {
         let session_id = media.session().id.clone();
-        let monitor_name = desktop.monitor.name.clone();
-        let monitor_device_name = desktop.monitor.device_name.clone();
-        let monitor_index = desktop.monitor.index;
-        let source_width = desktop.monitor.width;
-        let source_height = desktop.monitor.height;
+        let target = capture.target.clone();
         let output_width = media.session().settings.resolution.width;
         let output_height = media.session().settings.resolution.height;
         let output_fps = media.session().settings.fps;
-        let audio_enabled = desktop.audio.is_some();
-        let input_enabled = desktop.input_enabled;
+        let audio_enabled = capture.audio.is_some();
+        let input_enabled = capture.input_enabled;
 
-        let input = desktop
+        let input = capture
             .input_enabled
             .then(|| {
                 let input_state = media.input();
@@ -219,10 +219,10 @@ impl DesktopMediaSession {
             media.set_input_handler(move |message| input.send(message));
         }
 
-        let capture = DesktopCaptureController::new(DesktopCaptureStartup {
+        let capture = CaptureController::new(CaptureStartup {
             graphics,
             video: media.session().settings.clone(),
-            config: desktop,
+            config: capture,
             media: media.media(),
             signaling: media.signaling(),
         })?;
@@ -230,17 +230,13 @@ impl DesktopMediaSession {
         tracing::info!(
             target: "nictus",
             session_id = %session_id,
-            monitor = %monitor_name,
-            device_name = %monitor_device_name,
-            monitor_index,
-            source_width,
-            source_height,
+            capture_target = ?target,
             output_width,
             output_height,
             output_fps,
             audio_enabled,
             input_enabled,
-            "desktop capture attached to media session"
+            "capture attached to media session"
         );
 
         Ok(Self {
@@ -251,13 +247,13 @@ impl DesktopMediaSession {
     }
 }
 
-impl Drop for DesktopMediaSession {
+impl Drop for CaptureMediaSession {
     fn drop(&mut self) {
         tracing::info!(
             target: "nictus",
             session_id = %self.media.session().id,
             input = self.input.is_some(),
-            "dropping desktop media session; stopping input before capture and WebRTC teardown"
+            "dropping capture media session; stopping input before capture and WebRTC teardown"
         );
 
         if let Some(input) = &mut self.input {
@@ -266,41 +262,41 @@ impl Drop for DesktopMediaSession {
     }
 }
 
-struct DesktopCaptureStartup {
-    config: DesktopMediaSessionConfig,
+struct CaptureStartup {
+    config: CaptureMediaSessionConfig,
     graphics: Arc<Graphics>,
     video: VideoSettings,
     media: MediaSessionMedia,
     signaling: Arc<dyn MediaSessionSignaling>,
 }
 
-struct DesktopCaptureController {
+struct CaptureController {
     stop: Sender<()>,
     worker: Option<JoinHandle<()>>,
 }
 
-impl DesktopCaptureController {
-    fn new(startup: DesktopCaptureStartup) -> Result<Self> {
+impl CaptureController {
+    fn new(startup: CaptureStartup) -> Result<Self> {
         let (stop, receiver) = channel();
         let (startup_tx, startup_rx) = channel();
         let worker = Builder::new()
             .name("nictus-capture".to_owned())
             .spawn(move || Self::run(receiver, startup, startup_tx))
-            .map_err(DesktopMediaSessionError::CaptureWorker)?;
+            .map_err(CaptureMediaSessionError::CaptureWorker)?;
 
         match startup_rx.recv() {
             Ok(Ok(())) => {}
             Ok(Err(message)) => {
                 let _ = worker.join();
 
-                return Err(DesktopMediaSessionError::CaptureWorker(IoError::other(
+                return Err(CaptureMediaSessionError::CaptureWorker(IoError::other(
                     message,
                 )));
             }
             Err(_) => {
                 let _ = worker.join();
 
-                return Err(DesktopMediaSessionError::CaptureWorker(IoError::other(
+                return Err(CaptureMediaSessionError::CaptureWorker(IoError::other(
                     "capture worker exited before publishing startup",
                 )));
             }
@@ -314,7 +310,7 @@ impl DesktopCaptureController {
 
     fn run(
         receiver: Receiver<()>,
-        startup: DesktopCaptureStartup,
+        startup: CaptureStartup,
         startup_tx: Sender<StdResult<(), String>>,
     ) {
         let audio_capture =
@@ -329,7 +325,7 @@ impl DesktopCaptureController {
             };
 
         let screen_capture = match start_screen_capture(
-            startup.config.monitor.clone(),
+            startup.config.target.clone(),
             startup.graphics,
             &startup.config,
             &startup.video,
@@ -360,7 +356,7 @@ impl DesktopCaptureController {
     }
 }
 
-impl Drop for DesktopCaptureController {
+impl Drop for CaptureController {
     fn drop(&mut self) {
         let _ = self.stop.send(());
         if let Some(worker) = self.worker.take() {
@@ -374,11 +370,11 @@ impl Drop for DesktopCaptureController {
     }
 }
 
-struct DesktopAudioSink {
+struct CaptureAudioSink {
     media: MediaSessionMedia,
 }
 
-impl AudioSink for DesktopAudioSink {
+impl AudioSink for CaptureAudioSink {
     fn on_audio(&self, frame: &CapturedAudioFrame<'_>) {
         self.media.submit_audio(&AudioFrame {
             frames: frame.frames() as usize,
@@ -391,7 +387,7 @@ impl AudioSink for DesktopAudioSink {
 }
 
 #[derive(Default)]
-struct DesktopVideoTimestamps {
+struct CaptureVideoTimestamps {
     // The first delivered frame anchors the Windows Graphics Capture clock to
     // the Unix clock used by WebRTC.
     origin_us: Option<i64>,
@@ -400,14 +396,14 @@ struct DesktopVideoTimestamps {
     last_us: i64,
 }
 
-struct DesktopVideoSink {
+struct CaptureVideoSink {
     media: MediaSessionMedia,
-    timestamps: Mutex<DesktopVideoTimestamps>,
+    timestamps: Mutex<CaptureVideoTimestamps>,
     failed: AtomicBool,
     signaling: Arc<dyn MediaSessionSignaling>,
 }
 
-impl DesktopVideoSink {
+impl CaptureVideoSink {
     fn fail(&self, message: &str) {
         if !self.failed.swap(true, Ordering::AcqRel) {
             tracing::error!("{message}");
@@ -417,7 +413,7 @@ impl DesktopVideoSink {
     }
 }
 
-impl VideoFrameSink for DesktopVideoSink {
+impl VideoFrameSink for CaptureVideoSink {
     fn on_frame(&self, frame: &VideoCapturedFrame) {
         if !self.media.is_active() {
             return;
@@ -468,7 +464,7 @@ fn start_audio_capture(
 
     let mut capture = AudioCapture::new_with_options(
         config.clone(),
-        DesktopAudioSink {
+        CaptureAudioSink {
             media: media.clone(),
         },
     )?;
@@ -479,9 +475,9 @@ fn start_audio_capture(
 }
 
 fn start_screen_capture(
-    monitor: MonitorInfo,
+    target: CaptureInfo,
     graphics: Arc<Graphics>,
-    config: &DesktopMediaSessionConfig,
+    config: &CaptureMediaSessionConfig,
     video: &VideoSettings,
     media: MediaSessionMedia,
     signaling: &Arc<dyn MediaSessionSignaling>,
@@ -495,11 +491,11 @@ fn start_screen_capture(
     )?);
 
     let mut capture = VideoCapture::new_with_options(
-        monitor.id,
+        target,
         slots,
-        DesktopVideoSink {
+        CaptureVideoSink {
             media,
-            timestamps: Mutex::new(DesktopVideoTimestamps::default()),
+            timestamps: Mutex::new(CaptureVideoTimestamps::default()),
             failed: AtomicBool::new(false),
             signaling: signaling.clone(),
         },

@@ -63,9 +63,6 @@ pub enum VideoEncoderError {
     /// FFmpeg could not allocate the packet that receives encoded output.
     #[error("failed to allocate the encoder packet")]
     CreatePacket,
-    /// The configured codec is a decoder instead of an encoder.
-    #[error("codec is not an encoder")]
-    InvalidCodec,
     /// The requested geometry is invalid for 4:2:0 video.
     #[error("width and height must be non-zero even values representable as i32")]
     InvalidDimensions,

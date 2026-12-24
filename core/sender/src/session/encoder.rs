@@ -8,7 +8,7 @@ use crate::{
         encoder::{VideoEncoder, VideoEncoderError, VideoEncoderOptions},
     },
     graphics::Graphics,
-    streamer::codec::{
+    rtc::codec::{
         CodecResult, ICodecError, ICodecSupport, IEncodedImage, IEncoderInfo,
         IRateControlParameters, ISdpVideoFormat, IVideoCodecSettings, IVideoEncoder,
         IVideoEncoderFactory, IVideoEncoderOptions,
@@ -18,7 +18,6 @@ use crate::{
 fn encoder_error(error: VideoEncoderError) -> ICodecError {
     match error {
         VideoEncoderError::CodecNotFound
-        | VideoEncoderError::InvalidCodec
         | VideoEncoderError::UnsupportedFrame
         | VideoEncoderError::FrameKindMismatch
         | VideoEncoderError::UnsupportedTextureFormat => {
@@ -421,7 +420,7 @@ impl VideoCodecCatalog {
     /// ```no_run
     /// use std::sync::Arc;
     ///
-    /// use nictus_core::{adapter::VideoCodecCatalog, graphics::Graphics};
+    /// use nictus_core::{graphics::Graphics, session::encoder::VideoCodecCatalog};
     ///
     /// fn list_available(graphics: &Arc<Graphics>) {
     ///     for codec in VideoCodecCatalog::available(graphics) {
@@ -455,7 +454,9 @@ impl VideoCodecCatalog {
     /// ```no_run
     /// use std::sync::Arc;
     ///
-    /// use nictus_core::{adapter::VideoCodecCatalog, codec::VideoCodecId, graphics::Graphics};
+    /// use nictus_core::{
+    ///     codec::VideoCodecId, graphics::Graphics, session::encoder::VideoCodecCatalog,
+    /// };
     ///
     /// fn list_h264(graphics: &Arc<Graphics>) {
     ///     let encoders = VideoCodecCatalog::encoder_implementations(VideoCodecId::AVC, graphics);
@@ -466,27 +467,12 @@ impl VideoCodecCatalog {
         RuntimeCodecProbe::new(graphics.clone()).probe(id)
     }
 
-    /// Returns decoder implementations available for `id`.
-    ///
-    /// The streamer layer retains decoder interfaces, but this SDK does not
-    /// install a concrete decoder implementation yet.
-    ///
-    /// ```no_run
-    /// use nictus_core::{adapter::VideoCodecCatalog, codec::VideoCodecId};
-    ///
-    /// let decoders = VideoCodecCatalog::decoder_implementations(VideoCodecId::AV1);
-    /// assert!(decoders.is_empty());
-    /// ```
-    pub fn decoder_implementations(_id: VideoCodecId) -> Vec<VideoCodec> {
-        Vec::new()
-    }
-
     /// Returns the first codec with an encoder available.
     ///
     /// ```no_run
     /// use std::sync::Arc;
     ///
-    /// use nictus_core::{adapter::VideoCodecCatalog, graphics::Graphics};
+    /// use nictus_core::{graphics::Graphics, session::encoder::VideoCodecCatalog};
     ///
     /// fn preferred_codec(graphics: &Arc<Graphics>) {
     ///     println!("{:?}", VideoCodecCatalog::default_encoder(graphics));
@@ -499,16 +485,5 @@ impl VideoCodecCatalog {
             .find(|codec| codec.encoder_hardware)
             .or_else(|| codecs.first())
             .map(|codec| codec.id)
-    }
-
-    /// Returns the first codec with a decoder available.
-    ///
-    /// ```no_run
-    /// use nictus_core::adapter::VideoCodecCatalog;
-    ///
-    /// assert!(VideoCodecCatalog::default_decoder().is_none());
-    /// ```
-    pub fn default_decoder() -> Option<VideoCodecId> {
-        None
     }
 }

@@ -18,7 +18,7 @@ use futures::channel::oneshot::{Sender, channel};
 
 use crate::{
     codec::{AudioFrame, VideoFrame},
-    streamer::{
+    rtc::{
         connection::{RTCError, RTCPeerConnection},
         media::{MediaFrame, video_frame_to_raw},
     },
@@ -790,7 +790,7 @@ impl RTCPeerConnection {
     /// The connection drops its stored handle when librtc reports success.
     /// After the signaling state is stable, stopping a track requires another
     /// offer/answer exchange.
-    /// [`RTCPeerConnectionObserver::on_renegotiation_needed`](crate::streamer::observer::RTCPeerConnectionObserver::on_renegotiation_needed)
+    /// [`RTCPeerConnectionObserver::on_renegotiation_needed`](crate::rtc::observer::RTCPeerConnectionObserver::on_renegotiation_needed)
     /// reports that.
     ///
     /// # Errors

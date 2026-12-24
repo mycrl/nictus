@@ -1,9 +1,9 @@
 //! Peer-to-peer data channels.
 //!
 //! Create a local channel with
-//! [`RTCPeerConnection::create_data_channel`](crate::streamer::connection::RTCPeerConnection::create_data_channel).
+//! [`RTCPeerConnection::create_data_channel`](crate::rtc::connection::RTCPeerConnection::create_data_channel).
 //! The remote peer receives it through
-//! [`RTCPeerConnectionObserver::on_data_channel`](crate::streamer::observer::RTCPeerConnectionObserver::on_data_channel).
+//! [`RTCPeerConnectionObserver::on_data_channel`](crate::rtc::observer::RTCPeerConnectionObserver::on_data_channel).
 
 use std::{
     collections::HashMap,
@@ -19,7 +19,7 @@ use parking_lot::RwLock;
 
 use crate::{
     cxx::{DataState, Priority},
-    streamer::connection::{RTCError, RTCPeerConnection},
+    rtc::connection::{RTCError, RTCPeerConnection},
 };
 
 /// Failure while creating a data channel.
@@ -73,7 +73,7 @@ impl std::fmt::Display for DataChannelError {
 }
 
 /// Options for
-/// [`RTCPeerConnection::create_data_channel`](crate::streamer::connection::RTCPeerConnection::create_data_channel).
+/// [`RTCPeerConnection::create_data_channel`](crate::rtc::connection::RTCPeerConnection::create_data_channel).
 ///
 ///
 /// Build them with [`RTCDataChannelOptionsBuilder`]. The default keeps
@@ -269,7 +269,7 @@ impl RTCPeerConnection {
     /// The returned channel accepts [`RTCDataChannel::send`] once
     /// [`RTCDataChannel::get_state`] reports [`DataState::DataStateOpen`].
     /// The remote peer receives the channel through
-    /// [`RTCPeerConnectionObserver::on_data_channel`](crate::streamer::observer::RTCPeerConnectionObserver::on_data_channel).
+    /// [`RTCPeerConnectionObserver::on_data_channel`](crate::rtc::observer::RTCPeerConnectionObserver::on_data_channel).
     ///
     /// # Errors
     ///
@@ -284,7 +284,7 @@ impl RTCPeerConnection {
     /// # Example
     ///
     /// ```no_run
-    /// use nictus_core::streamer::{
+    /// use nictus_core::rtc::{
     ///     channel::DataChannelOptions,
     ///     connection::{RTCError, RTCPeerConnection},
     /// };

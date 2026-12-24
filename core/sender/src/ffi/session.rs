@@ -1,4 +1,4 @@
-//! Session command queue, worker, signaling, and shared-texture bridge.
+//! Raw-session command queue, worker, signaling, and shared-texture bridge.
 
 use std::{
     collections::HashMap,
@@ -31,8 +31,8 @@ use crate::{
     codec::{AudioFrame, VideoFrame, VideoFrameType},
     ffi::{
         CoreObserver, EventPayload, RuntimeState, abi::NictusCoreEventKind,
-        abi::NictusCoreObserver, abi::NictusCoreOptions, abi::NictusCoreSessionConfig,
-        abi::NictusCoreSignal, abi::NictusCoreStatus, abi::SessionConfig, read_observer,
+        abi::NictusCoreObserver, abi::NictusCoreOptions, abi::NictusCoreRawSessionConfig,
+        abi::NictusCoreSignal, abi::NictusCoreStatus, abi::RawSessionConfig, read_observer,
         read_options,
     },
     graphics::{
@@ -47,15 +47,15 @@ const AUDIO_SAMPLE_RATE: usize = 48_000;
 const AUDIO_CHANNELS: usize = 2;
 const AUDIO_FRAMES: usize = 480;
 
-/// Opaque one-session media handle.
-pub struct NictusCoreSession {
-    commands: mpsc::Sender<SessionCommand>,
+/// Opaque one-raw-session media handle.
+pub struct NictusCoreRawSession {
+    commands: mpsc::Sender<RawSessionCommand>,
     close: watch::Sender<bool>,
     worker: Mutex<Option<JoinHandle<()>>>,
     closing: AtomicBool,
 }
 
-enum SessionCommand {
+enum RawSessionCommand {
     Start,
     Signal(Signal),
     BindTexture {
@@ -81,11 +81,11 @@ enum SessionCommand {
     SetHostCursorVisible(bool),
 }
 
-struct SessionSignaling {
+struct RawSessionSignaling {
     observer: Arc<CoreObserver>,
 }
 
-impl MediaSessionSignaling for SessionSignaling {
+impl MediaSessionSignaling for RawSessionSignaling {
     fn on_signal(&self, signal: Signal) {
         self.observer.emit(
             EventPayload::new(NictusCoreEventKind::Signal, NictusCoreStatus::Ok)
@@ -113,12 +113,12 @@ struct SharedFence {
     fence: ID3D11Fence,
 }
 
-struct SessionVideoTimestamps {
+struct RawSessionVideoTimestamps {
     origin_us: Option<i64>,
     last_us: i64,
 }
 
-impl SessionVideoTimestamps {
+impl RawSessionVideoTimestamps {
     fn new() -> Self {
         Self {
             origin_us: None,
@@ -145,14 +145,14 @@ impl SessionVideoTimestamps {
     }
 }
 
-/// Creates one asynchronous media session.
+/// Creates one asynchronous raw media session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_core_session_create(
+pub unsafe extern "C" fn nictus_core_raw_session_create(
     runtime: *const crate::ffi::NictusCoreRuntime,
-    config: *const NictusCoreSessionConfig,
+    config: *const NictusCoreRawSessionConfig,
     options: *const NictusCoreOptions,
     observer: *const NictusCoreObserver,
-    out_session: *mut *mut NictusCoreSession,
+    out_session: *mut *mut NictusCoreRawSession,
 ) -> NictusCoreStatus {
     if out_session.is_null() {
         return NictusCoreStatus::InvalidArgument;
@@ -170,7 +170,7 @@ pub unsafe extern "C" fn nictus_core_session_create(
         return NictusCoreStatus::InvalidArgument;
     };
 
-    let config = match SessionConfig::try_from(*config) {
+    let config = match RawSessionConfig::try_from(*config) {
         Ok(config) => config,
         Err(status) => return status,
     };
@@ -191,9 +191,9 @@ pub unsafe extern "C" fn nictus_core_session_create(
     let runtime = runtime.state.clone();
 
     let worker = match thread::Builder::new()
-        .name("nictus-core-session".to_owned())
+        .name("nictus-core-raw-session".to_owned())
         .spawn(move || {
-            SessionWorker::run(runtime, config, worker_observer, command_rx, close_rx);
+            RawSessionWorker::run(runtime, config, worker_observer, command_rx, close_rx);
         }) {
         Ok(worker) => worker,
         Err(error) => {
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn nictus_core_session_create(
         }
     };
 
-    let session = Box::new(NictusCoreSession {
+    let session = Box::new(NictusCoreRawSession {
         commands,
         close,
         worker: Mutex::new(Some(worker)),
@@ -220,7 +220,10 @@ pub unsafe extern "C" fn nictus_core_session_create(
     NictusCoreStatus::Ok
 }
 
-fn enqueue_command(session: *const NictusCoreSession, command: SessionCommand) -> NictusCoreStatus {
+fn enqueue_command(
+    session: *const NictusCoreRawSession,
+    command: RawSessionCommand,
+) -> NictusCoreStatus {
     let Some(session) = (unsafe { session.as_ref() }) else {
         return NictusCoreStatus::InvalidArgument;
     };
@@ -238,16 +241,16 @@ fn enqueue_command(session: *const NictusCoreSession, command: SessionCommand) -
 
 /// Starts WebRTC offer generation for a session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_core_session_start(
-    session: *const NictusCoreSession,
+pub unsafe extern "C" fn nictus_core_raw_session_start(
+    session: *const NictusCoreRawSession,
 ) -> NictusCoreStatus {
-    enqueue_command(session, SessionCommand::Start)
+    enqueue_command(session, RawSessionCommand::Start)
 }
 
 /// Queues one typed WebRTC signal for a session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_core_session_receive_signal(
-    session: *const NictusCoreSession,
+pub unsafe extern "C" fn nictus_core_raw_session_receive_signal(
+    session: *const NictusCoreRawSession,
     signal: *const NictusCoreSignal,
 ) -> NictusCoreStatus {
     let Some(signal) = (unsafe { signal.as_ref() }).copied() else {
@@ -259,13 +262,13 @@ pub unsafe extern "C" fn nictus_core_session_receive_signal(
         Err(status) => return status,
     };
 
-    enqueue_command(session, SessionCommand::Signal(signal))
+    enqueue_command(session, RawSessionCommand::Signal(signal))
 }
 
 /// Opens one shared D3D11-compatible texture for a session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_core_session_bind_texture(
-    session: *const NictusCoreSession,
+pub unsafe extern "C" fn nictus_core_raw_session_bind_texture(
+    session: *const NictusCoreRawSession,
     slot_id: u64,
     shared_handle: u64,
     format: u32,
@@ -280,7 +283,7 @@ pub unsafe extern "C" fn nictus_core_session_bind_texture(
     let (reply, response) = std_mpsc::sync_channel(1);
     let status = enqueue_command(
         session,
-        SessionCommand::BindTexture {
+        RawSessionCommand::BindTexture {
             slot_id,
             handle: shared_handle as usize,
             format,
@@ -300,8 +303,8 @@ pub unsafe extern "C" fn nictus_core_session_bind_texture(
 
 /// Opens one shared fence for source-write and conversion-release signaling.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_core_session_bind_fence(
-    session: *const NictusCoreSession,
+pub unsafe extern "C" fn nictus_core_raw_session_bind_fence(
+    session: *const NictusCoreRawSession,
     shared_handle: u64,
 ) -> NictusCoreStatus {
     if shared_handle == 0 {
@@ -311,7 +314,7 @@ pub unsafe extern "C" fn nictus_core_session_bind_fence(
     let (reply, response) = std_mpsc::sync_channel(1);
     let status = enqueue_command(
         session,
-        SessionCommand::BindFence {
+        RawSessionCommand::BindFence {
             handle: shared_handle as usize,
             reply,
         },
@@ -326,8 +329,8 @@ pub unsafe extern "C" fn nictus_core_session_bind_fence(
 
 /// Submits one shared texture that the engine has finished writing.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_core_session_submit_video(
-    session: *const NictusCoreSession,
+pub unsafe extern "C" fn nictus_core_raw_session_submit_video(
+    session: *const NictusCoreRawSession,
     slot_id: u64,
     wait_fence_value: u64,
     release_fence_value: u64,
@@ -339,7 +342,7 @@ pub unsafe extern "C" fn nictus_core_session_submit_video(
 
     enqueue_command(
         session,
-        SessionCommand::SubmitVideo {
+        RawSessionCommand::SubmitVideo {
             slot_id,
             wait_value: wait_fence_value,
             release_value: release_fence_value,
@@ -350,8 +353,8 @@ pub unsafe extern "C" fn nictus_core_session_submit_video(
 
 /// Submits one 48 kHz stereo 10 ms interleaved float32 audio block.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_core_session_submit_audio_f32(
-    session: *const NictusCoreSession,
+pub unsafe extern "C" fn nictus_core_raw_session_submit_audio_f32(
+    session: *const NictusCoreRawSession,
     samples: *const f32,
     sample_count: u64,
     timestamp_ms: i64,
@@ -369,7 +372,7 @@ pub unsafe extern "C" fn nictus_core_session_submit_audio_f32(
 
     enqueue_command(
         session,
-        SessionCommand::SubmitAudio(AudioFrame {
+        RawSessionCommand::SubmitAudio(AudioFrame {
             frames: AUDIO_FRAMES,
             channels: AUDIO_CHANNELS,
             sample_rate: AUDIO_SAMPLE_RATE as i32,
@@ -381,14 +384,17 @@ pub unsafe extern "C" fn nictus_core_session_submit_audio_f32(
 
 /// Publishes whether the engine currently renders a visible host cursor.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_core_session_set_host_cursor_visible(
-    session: *const NictusCoreSession,
+pub unsafe extern "C" fn nictus_core_raw_session_set_host_cursor_visible(
+    session: *const NictusCoreRawSession,
     visible: u8,
 ) -> NictusCoreStatus {
-    enqueue_command(session, SessionCommand::SetHostCursorVisible(visible != 0))
+    enqueue_command(
+        session,
+        RawSessionCommand::SetHostCursorVisible(visible != 0),
+    )
 }
 
-fn request_close(session: &NictusCoreSession) {
+fn request_close(session: &NictusCoreRawSession) {
     if !session.closing.swap(true, Ordering::AcqRel) {
         let _ = session.close.send(true);
     }
@@ -396,7 +402,7 @@ fn request_close(session: &NictusCoreSession) {
 
 /// Requests asynchronous session closure.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_core_session_close(session: *mut NictusCoreSession) {
+pub unsafe extern "C" fn nictus_core_raw_session_close(session: *mut NictusCoreRawSession) {
     if let Some(session) = unsafe { session.as_ref() } {
         request_close(session);
     }
@@ -406,7 +412,7 @@ pub unsafe extern "C" fn nictus_core_session_close(session: *mut NictusCoreSessi
 ///
 /// This function waits for the session worker and all active callbacks to stop.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_core_session_destroy(session: *mut NictusCoreSession) {
+pub unsafe extern "C" fn nictus_core_raw_session_destroy(session: *mut NictusCoreRawSession) {
     if session.is_null() {
         return;
     }
@@ -419,14 +425,14 @@ pub unsafe extern "C" fn nictus_core_session_destroy(session: *mut NictusCoreSes
     }
 }
 
-struct SessionWorker;
+struct RawSessionWorker;
 
-impl SessionWorker {
+impl RawSessionWorker {
     fn run(
         runtime: Arc<RuntimeState>,
-        config: SessionConfig,
+        config: RawSessionConfig,
         observer: Arc<CoreObserver>,
-        mut commands: mpsc::Receiver<SessionCommand>,
+        mut commands: mpsc::Receiver<RawSessionCommand>,
         mut close: watch::Receiver<bool>,
     ) {
         let tokio_runtime = match tokio::runtime::Builder::new_current_thread()
@@ -447,7 +453,7 @@ impl SessionWorker {
         tokio_runtime.block_on(async move {
             let mut media_config = MediaSessionConfig::new();
             media_config.audio_enabled = config.audio_enabled;
-            let signaling = SessionSignaling {
+            let signaling = RawSessionSignaling {
                 observer: observer.clone(),
             };
 
@@ -460,7 +466,7 @@ impl SessionWorker {
                 Err(error) => {
                     observer.emit_error(
                         NictusCoreStatus::InternalError,
-                        format!("failed to create media session: {error}"),
+                        format!("failed to create raw media session: {error}"),
                     );
 
                     observer.emit(EventPayload::new(
@@ -480,7 +486,7 @@ impl SessionWorker {
                 );
             });
 
-            let mut state = match SessionRuntime::new(media) {
+            let mut state = match RawSessionRuntime::new(media) {
                 Ok(state) => state,
                 Err(error) => {
                     observer.emit_error(
@@ -534,16 +540,16 @@ impl SessionWorker {
     }
 }
 
-struct SessionRuntime {
+struct RawSessionRuntime {
     media: MediaSession,
     slots: TextureSlots,
     textures: HashMap<u64, SharedTexture>,
     fence: Option<SharedFence>,
-    timestamps: SessionVideoTimestamps,
+    timestamps: RawSessionVideoTimestamps,
     host_cursor_visible: Option<bool>,
 }
 
-impl SessionRuntime {
+impl RawSessionRuntime {
     fn new(media: MediaSession) -> Result<Self, crate::graphics::GraphicsError> {
         let resolution = media.session().settings.resolution;
         let slots = TextureSlots::new(
@@ -559,22 +565,22 @@ impl SessionRuntime {
             slots,
             textures: HashMap::new(),
             fence: None,
-            timestamps: SessionVideoTimestamps::new(),
+            timestamps: RawSessionVideoTimestamps::new(),
             host_cursor_visible: None,
         })
     }
 
-    async fn execute(&mut self, command: SessionCommand, observer: &CoreObserver) {
+    async fn execute(&mut self, command: RawSessionCommand, observer: &CoreObserver) {
         match command {
-            SessionCommand::Start => {
+            RawSessionCommand::Start => {
                 if let Err(error) = self.media.start().await {
                     observer.emit_error(
                         NictusCoreStatus::InternalError,
-                        format!("failed to start media session: {error}"),
+                        format!("failed to start raw media session: {error}"),
                     );
                 }
             }
-            SessionCommand::Signal(signal) => {
+            RawSessionCommand::Signal(signal) => {
                 if let Err(error) = self.media.on_signal(signal).await {
                     observer.emit_error(
                         NictusCoreStatus::InternalError,
@@ -582,7 +588,7 @@ impl SessionRuntime {
                     );
                 }
             }
-            SessionCommand::BindTexture {
+            RawSessionCommand::BindTexture {
                 slot_id,
                 handle,
                 format,
@@ -618,7 +624,7 @@ impl SessionRuntime {
                     }
                 }
             }
-            SessionCommand::BindFence { handle, reply } => {
+            RawSessionCommand::BindFence { handle, reply } => {
                 match open_shared_fence(self.media.graphics(), handle) {
                     Ok(fence) => {
                         self.fence = Some(fence);
@@ -634,7 +640,7 @@ impl SessionRuntime {
                     }
                 }
             }
-            SessionCommand::SubmitVideo {
+            RawSessionCommand::SubmitVideo {
                 slot_id,
                 wait_value,
                 release_value,
@@ -642,7 +648,7 @@ impl SessionRuntime {
             } => {
                 self.submit_video(slot_id, wait_value, release_value, timestamp_ns, observer);
             }
-            SessionCommand::SubmitAudio(frame) => {
+            RawSessionCommand::SubmitAudio(frame) => {
                 if !self.media.submit_audio(&frame) {
                     tracing::debug!(
                         target: "media",
@@ -651,7 +657,7 @@ impl SessionRuntime {
                     );
                 }
             }
-            SessionCommand::SetHostCursorVisible(visible) => {
+            RawSessionCommand::SetHostCursorVisible(visible) => {
                 self.host_cursor_visible = Some(visible);
 
                 self.publish_cursor_visibility();

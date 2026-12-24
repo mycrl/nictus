@@ -45,16 +45,16 @@ report_missing_dependency("${WEBRTC_SRC}/out/Release/obj/webrtc.lib" "WebRTC")
 report_missing_dependency("${LIBPLACEBO_DIR}/include/libplacebo/colorspace.h" "libplacebo")
 
 # ===========================================================================
-# Streamer
+# RTC
 # ===========================================================================
 
-file(GLOB_RECURSE STREAMER_SOURCES CONFIGURE_DEPENDS
+file(GLOB_RECURSE RTC_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx/*.h")
 
-add_library(nictus_streamer_ide STATIC EXCLUDE_FROM_ALL ${STREAMER_SOURCES})
+add_library(nictus_rtc_ide STATIC EXCLUDE_FROM_ALL ${RTC_SOURCES})
 
-target_include_directories(nictus_streamer_ide PRIVATE
+target_include_directories(nictus_rtc_ide PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/core/sender/cxx"
     "${WEBRTC_SRC}"
     "${WEBRTC_SRC}/out/Release/gen"
@@ -62,7 +62,7 @@ target_include_directories(nictus_streamer_ide PRIVATE
     "${WEBRTC_SRC}/third_party/libyuv/include"
     "${FFMPEG_DIR}/include")
 
-target_compile_definitions(nictus_streamer_ide PRIVATE
+target_compile_definitions(nictus_rtc_ide PRIVATE
     LIBRTC_STATIC
     NDEBUG
     DYNAMIC_ANNOTATIONS_ENABLED=0
@@ -100,11 +100,11 @@ target_compile_definitions(nictus_streamer_ide PRIVATE
     ABSL_ALLOCATOR_NOTHROW=1
     _HAS_ITERATOR_DEBUGGING=0)
 
-target_link_directories(nictus_streamer_ide PRIVATE
+target_link_directories(nictus_rtc_ide PRIVATE
     "${WEBRTC_SRC}/out/Release/obj"
     "${FFMPEG_DIR}/lib")
 
-target_link_libraries(nictus_streamer_ide PRIVATE
+target_link_libraries(nictus_rtc_ide PRIVATE
     webrtc
     avcodec
     avutil
@@ -119,10 +119,10 @@ target_link_libraries(nictus_streamer_ide PRIVATE
     dbghelp)
 
 if (MSVC)
-    target_compile_options(nictus_streamer_ide PRIVATE /utf-8 /bigobj /EHsc)
-    set_property(TARGET nictus_streamer_ide PROPERTY
+    target_compile_options(nictus_rtc_ide PRIVATE /utf-8 /bigobj /EHsc)
+    set_property(TARGET nictus_rtc_ide PROPERTY
                  MSVC_RUNTIME_LIBRARY "MultiThreaded")
 endif()
 
-set_target_properties(nictus_streamer_ide PROPERTIES
-    FOLDER "C++/Streamer")
+set_target_properties(nictus_rtc_ide PROPERTIES
+    FOLDER "C++/RTC")

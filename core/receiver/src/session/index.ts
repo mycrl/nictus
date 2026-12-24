@@ -8,78 +8,15 @@ export type { SessionDescription, SessionDescriptionType, Signal } from "./signa
 export type { StreamStats } from "./stats";
 
 /**
- * Video codec requested for one console streaming session.
- */
-export type VideoCodec = "h264" | "hevc" | "av1";
-
-/**
- * Encoded video dimensions requested for one streaming session.
- */
-export interface VideoResolution {
-    /**
-     * Visible width in pixels.
-     */
-    width: number;
-    /**
-     * Visible height in pixels.
-     */
-    height: number;
-}
-
-/**
- * Video settings selected when a session is created.
- */
-export interface VideoSettings {
-    /**
-     * Codec used by the agent encoder.
-     */
-    codec: VideoCodec;
-    /**
-     * Requested encoded resolution.
-     */
-    resolution: VideoResolution;
-    /**
-     * Requested maximum frame rate.
-     */
-    fps: number;
-    /**
-     * Requested maximum bitrate in kilobits per second.
-     */
-    bitrateKbps: number;
-}
-
-/**
- * Parameters used to create one streaming session.
- */
-export interface SessionParams {
-    /**
-     * Agent that should own the session.
-     */
-    agent: string;
-    /**
-     * Requested video settings.
-     */
-    settings: VideoSettings;
-}
-
-/**
  * Immutable metadata returned for one created session.
  */
 export interface SessionInfo {
     /**
-     * Stable broker-assigned identifier.
+     * Stable provider-assigned identifier.
      */
     id: string;
     /**
-     * Identifier of the agent bound to this session.
-     */
-    agent: string;
-    /**
-     * Settings selected when the session was created.
-     */
-    settings: VideoSettings;
-    /**
-     * ICE servers shared by the console and agent peers.
+     * ICE servers shared by the local and remote peers.
      */
     iceServers: IceServer[];
 }
@@ -89,26 +26,26 @@ export interface SessionInfo {
  */
 export interface MediaSessionConnection {
     /**
-     * Broker-created session metadata.
+     * Provider-created session metadata.
      */
     session: SessionInfo;
     /**
-     * Signals produced by the agent for this session.
+     * Signals produced by the remote peer for this session.
      */
     output: ReadableStream<Signal>;
 }
 
 /**
  * Creates streaming sessions through an application-owned transport.
+ *
+ * The application binds discovery, routing, and session selection inside its
+ * provider. The receiver supplies only the signaling input stream.
  */
 export interface MediaSessionProvider {
     /**
      * Opens one session and starts its signaling input stream.
      */
-    createSession(
-        params: SessionParams,
-        input: ReadableStream<Signal>,
-    ): Promise<MediaSessionConnection>;
+    createSession(input: ReadableStream<Signal>): Promise<MediaSessionConnection>;
 }
 
 /**

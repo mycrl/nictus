@@ -5,15 +5,13 @@
 
 mod ffi;
 
-pub mod adapter;
 pub mod capture;
 pub mod codec;
 pub mod convert;
-pub mod desktop;
 pub mod graphics;
 pub mod input;
+pub mod rtc;
 pub mod session;
-pub mod streamer;
 
 use std::{
     str::FromStr,
@@ -24,13 +22,14 @@ use std::{
 };
 
 use crate::{
-    adapter::VideoCodecCatalog,
     codec::{VideoCodec, VideoCodecId},
-    desktop::{DesktopMediaSession, DesktopMediaSessionConfig, Result as DesktopResult},
     graphics::{AdapterInfo, AdapterLuid, Graphics, GraphicsError},
     session::{
         MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionSignaling,
-        Result as MediaSessionResult, SessionInfo, create_media_session,
+        Result as MediaSessionResult, SessionInfo,
+        capture::{CaptureMediaSession, CaptureMediaSessionConfig, Result as CaptureResult},
+        create_media_session,
+        encoder::VideoCodecCatalog,
     },
 };
 
@@ -80,7 +79,7 @@ pub fn initialize() -> bool {
         return false;
     }
 
-    if let Err(error) = streamer::initialize() {
+    if let Err(error) = rtc::initialize() {
         tracing::error!(target: "nictus", "{error:?}");
 
         return false;
@@ -110,7 +109,7 @@ pub fn initialize() -> bool {
 pub fn shutdown() {
     if INITIALIZED.swap(false, Ordering::AcqRel) {
         codec::remove_log_handler();
-        streamer::shutdown();
+        rtc::shutdown();
 
         tracing::info!(target: "nictus", "Nictus Core shut down");
     }
@@ -305,7 +304,8 @@ impl Nictus {
                 .into_iter()
                 .flat_map(|codec| VideoCodecCatalog::encoder_implementations(codec, &graphics))
                 .collect::<Vec<_>>();
-            let score = Self::encoder_adapter_score(&implementations);
+
+            let score = Self::encoder_score(&implementations);
             let encoder_names = implementations
                 .iter()
                 .map(VideoCodec::codec_name)
@@ -382,7 +382,7 @@ impl Nictus {
         Ok(Some((adapter, graphics)))
     }
 
-    fn encoder_adapter_score(implementations: &[VideoCodec]) -> u32 {
+    fn encoder_score(implementations: &[VideoCodec]) -> u32 {
         implementations
             .iter()
             .map(|implementation| match implementation {
@@ -414,9 +414,9 @@ impl Nictus {
 
     /// Creates one source-agnostic media session.
     ///
-    /// This forwards to [`create_media_session`], which owns the
-    /// implementation. Callers submit frames through the returned session's
-    /// `MediaSessionMedia` handle.
+    /// Use this when the application produces video or audio frames itself.
+    /// Callers submit frames through the returned session's
+    /// [`session::MediaSessionMedia`] handle.
     ///
     /// ```no_run
     /// use nictus_core::{
@@ -426,7 +426,7 @@ impl Nictus {
     ///         IceServer, MediaSessionConfig, MediaSessionError, NoopMediaSessionSignaling,
     ///         SessionInfo, VideoSettings,
     ///     },
-    ///     streamer::VideoResolution,
+    ///     rtc::VideoResolution,
     /// };
     ///
     /// async fn run(nictus: &Nictus) -> Result<(), MediaSessionError> {
@@ -467,29 +467,34 @@ impl Nictus {
         create_media_session(config, session, signaling, self.graphics.clone()).await
     }
 
-    /// Creates one desktop capture-backed media session.
+    /// Creates one WGC capture-backed media session for a monitor or window.
     ///
-    /// Creates the core media session and then attaches desktop capture,
+    /// [`CaptureMediaSessionConfig::target`] selects the monitor or window.
+    /// Core creates the underlying session and then attaches WGC video,
     /// system-audio loopback, and optional browser input.
     ///
     /// ```no_run
     /// use nictus_core::{
     ///     codec::VideoCodecId,
+    ///     capture::video::{CaptureInfo, MonitorInfo},
+    ///     session::capture::{CaptureMediaSessionConfig, CaptureMediaSessionError},
     ///     Nictus,
-    ///     capture::video::MonitorInfo,
-    ///     desktop::{DesktopMediaSessionConfig, DesktopMediaSessionError},
     ///     session::{
     ///         MediaSessionConfig, NoopMediaSessionSignaling, SessionInfo, VideoSettings,
     ///     },
-    ///     streamer::VideoResolution,
+    ///     rtc::VideoResolution,
     /// };
     ///
-    /// async fn run(nictus: &Nictus, monitor: MonitorInfo) -> Result<(), DesktopMediaSessionError> {
-    ///     let mut desktop = DesktopMediaSessionConfig::new(monitor);
-    ///     desktop.input_enabled = true;
+    /// async fn run(
+    ///     nictus: &Nictus,
+    ///     monitor: MonitorInfo,
+    /// ) -> Result<(), CaptureMediaSessionError> {
+    ///     let mut capture =
+    ///         CaptureMediaSessionConfig::new(CaptureInfo::Monitor(monitor));
+    ///     capture.input_enabled = true;
     ///
     ///     let info = SessionInfo {
-    ///         id: "desktop-session".to_owned(),
+    ///         id: "capture-session".to_owned(),
     ///         settings: VideoSettings {
     ///             codec: VideoCodecId::AVC,
     ///             resolution: VideoResolution {
@@ -502,9 +507,9 @@ impl Nictus {
     ///         ice_servers: Vec::new(),
     ///     };
     ///     let mut session = nictus
-    ///         .create_desktop_media_session(
+    ///         .create_capture_media_session(
     ///             MediaSessionConfig::new(),
-    ///             desktop,
+    ///             capture,
     ///             info,
     ///             NoopMediaSessionSignaling,
     ///         )
@@ -513,22 +518,22 @@ impl Nictus {
     ///     Ok(())
     /// }
     /// ```
-    pub async fn create_desktop_media_session<H>(
+    pub async fn create_capture_media_session<H>(
         &self,
         mut config: MediaSessionConfig,
-        desktop: DesktopMediaSessionConfig,
+        capture: CaptureMediaSessionConfig,
         session: SessionInfo,
         signaling: H,
-    ) -> DesktopResult<DesktopMediaSession>
+    ) -> CaptureResult<CaptureMediaSession>
     where
         H: MediaSessionSignaling + 'static,
     {
         check_initialized()?;
 
-        config.audio_enabled = desktop.audio.is_some();
+        config.audio_enabled = capture.audio.is_some();
 
         let media = create_media_session(config, session, signaling, self.graphics.clone()).await?;
 
-        DesktopMediaSession::attach(media, desktop, self.graphics.clone())
+        CaptureMediaSession::attach(media, capture, self.graphics.clone())
     }
 }

@@ -39,6 +39,7 @@ use windows_capture::{
         ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
         GraphicsCaptureItemType, MinimumUpdateIntervalSettings, SecondaryWindowSettings,
     },
+    window::Window,
 };
 
 use windows_future::AsyncActionCompletedHandler;
@@ -71,10 +72,89 @@ impl PartialEq for MonitorId {
 
 impl Eq for MonitorId {}
 
+/// Stable handle for one top-level window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowId {
+    window: Window,
+}
+
+impl WindowId {
+    /// Creates a window identifier from a Win32 `HWND`.
+    pub const fn from_raw_hwnd(raw: *mut std::ffi::c_void) -> Self {
+        Self {
+            window: Window::from_raw_hwnd(raw),
+        }
+    }
+
+    /// Returns the underlying Win32 `HWND`.
+    pub const fn raw_hwnd(&self) -> *mut std::ffi::c_void {
+        self.window.as_raw_hwnd()
+    }
+}
+
+/// Metadata for one capturable top-level window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowInfo {
+    /// Window handle accepted by window capture.
+    pub id: WindowId,
+    /// Current window title.
+    pub title: String,
+    /// Identifier of the process that owns the window.
+    pub process_id: u32,
+    /// Current window width.
+    pub width: u32,
+    /// Current window height.
+    pub height: u32,
+}
+
+/// Returns the largest capturable top-level window owned by one of the
+/// supplied processes.
+pub fn find_window_for_processes(process_ids: &[u32]) -> Result<Option<WindowInfo>> {
+    if process_ids.is_empty() {
+        return Ok(None);
+    }
+
+    let mut best: Option<(u64, WindowInfo)> = None;
+    for window in Window::enumerate()? {
+        let process_id = window.process_id()?;
+        if !process_ids.contains(&process_id) {
+            continue;
+        }
+
+        let rect = window.rect()?;
+        let width = u32::try_from(rect.right.saturating_sub(rect.left)).unwrap_or_default();
+        let height = u32::try_from(rect.bottom.saturating_sub(rect.top)).unwrap_or_default();
+        if width == 0 || height == 0 {
+            continue;
+        }
+
+        let area = u64::from(width) * u64::from(height);
+        if best
+            .as_ref()
+            .is_some_and(|(best_area, _)| *best_area >= area)
+        {
+            continue;
+        }
+
+        best = Some((
+            area,
+            WindowInfo {
+                id: WindowId { window },
+                title: window.title()?,
+                process_id,
+                width,
+                height,
+            },
+        ));
+    }
+
+    Ok(best.map(|(_, window)| window))
+}
+
 /// Metadata for one active display.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorInfo {
-    /// Opaque monitor handle accepted by [`VideoCapture::new`].
+    /// Opaque monitor handle used for monitor capture.
     pub id: MonitorId,
     /// One-based position in the enumeration returned by Windows.
     pub index: usize,
@@ -111,6 +191,7 @@ pub fn list_monitors() -> Result<Vec<MonitorInfo>> {
                 cbSize: u32::try_from(mem::size_of::<MONITORINFO>()).unwrap(),
                 ..MONITORINFO::default()
             };
+
             if unsafe {
                 !GetMonitorInfoW(HMONITOR(monitor.as_raw_hmonitor()), &mut bounds).as_bool()
             } {
@@ -119,6 +200,7 @@ pub fn list_monitors() -> Result<Vec<MonitorInfo>> {
 
             let width = u32::try_from(bounds.rcMonitor.right - bounds.rcMonitor.left)
                 .map_err(|_| windows_capture::monitor::Error::FailedToGetMonitorInfo)?;
+
             let height = u32::try_from(bounds.rcMonitor.bottom - bounds.rcMonitor.top)
                 .map_err(|_| windows_capture::monitor::Error::FailedToGetMonitorInfo)?;
 
@@ -212,7 +294,9 @@ impl Default for VideoCaptureOptions {
 /// use std::sync::Arc;
 ///
 /// use nictus_core::{
-///     capture::video::{VideoCapture, VideoCapturedFrame, VideoFrameSink, list_monitors},
+///     capture::video::{
+///         CaptureInfo, VideoCapture, VideoCapturedFrame, VideoFrameSink, list_monitors,
+///     },
 ///     graphics::{Graphics, TextureFormat, texture_slots::TextureSlots},
 /// };
 ///
@@ -234,7 +318,8 @@ impl Default for VideoCaptureOptions {
 ///     8,
 /// )?);
 /// let monitor = list_monitors()?.into_iter().next().ok_or("no monitor")?;
-/// let mut capture = VideoCapture::new(monitor.id, slots, Arc::new(Sink), 60.0)?;
+/// let mut capture =
+///     VideoCapture::new(CaptureInfo::Monitor(monitor), slots, Arc::new(Sink), 60.0)?;
 /// capture.start()?;
 /// capture.set_output_fps(30.0)?;
 /// capture.stop()?;
@@ -242,7 +327,7 @@ impl Default for VideoCaptureOptions {
 /// # }
 /// ```
 pub struct VideoCapture {
-    monitor: MonitorId,
+    target: CaptureInfo,
     slots: Arc<TextureSlots>,
     sink: Arc<dyn VideoFrameSink>,
     rate: Arc<VideoRateControl>,
@@ -251,10 +336,19 @@ pub struct VideoCapture {
     control: Option<CaptureControl<VideoCaptureHandler, VideoCaptureHandlerError>>,
 }
 
+/// Metadata and identity for one Windows Graphics Capture target.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CaptureInfo {
+    /// Capture one top-level application window.
+    Window(WindowInfo),
+    /// Capture one entire display.
+    Monitor(MonitorInfo),
+}
+
 impl VideoCapture {
-    /// Creates a paused capture session for one monitor.
+    /// Creates a paused capture session for one monitor or window.
     pub fn new<S>(
-        monitor: MonitorId,
+        target: CaptureInfo,
         slots: Arc<TextureSlots>,
         sink: S,
         output_fps: f64,
@@ -263,7 +357,7 @@ impl VideoCapture {
         S: VideoFrameSink,
     {
         Self::new_with_options(
-            monitor,
+            target,
             slots,
             sink,
             VideoCaptureOptions {
@@ -275,7 +369,7 @@ impl VideoCapture {
 
     /// Creates a paused capture session with explicit capture options.
     pub fn new_with_options<S>(
-        monitor: MonitorId,
+        target: CaptureInfo,
         slots: Arc<TextureSlots>,
         sink: S,
         options: VideoCaptureOptions,
@@ -284,7 +378,7 @@ impl VideoCapture {
         S: VideoFrameSink,
     {
         Ok(Self {
-            monitor,
+            target,
             slots,
             sink: Arc::new(sink),
             rate: Arc::new(VideoRateControl::new(options.output_fps)?),
@@ -309,7 +403,7 @@ impl VideoCapture {
         };
 
         let worker = VideoCaptureWorker {
-            monitor: self.monitor,
+            target: self.target.clone(),
             slots: self.slots.clone(),
             flags,
             cursor: self.cursor,
@@ -320,7 +414,7 @@ impl VideoCapture {
 
         tracing::info!(
             target: "capture",
-            monitor = ?self.monitor,
+            capture_target = ?self.target,
             output_fps = self.output_fps(),
             output_width = self.slots.width(),
             output_height = self.slots.height(),
@@ -428,6 +522,7 @@ impl GraphicsCaptureApiHandler for VideoCaptureHandler {
             .map_err(VideoCaptureHandlerError::Texture)?
         else {
             self.dropped_frames += 1;
+
             if self.dropped_frames.is_multiple_of(30) {
                 tracing::warn!(
                     target: "capture",
@@ -495,7 +590,7 @@ enum VideoCaptureHandlerError {
 }
 
 struct VideoCaptureWorker {
-    monitor: MonitorId,
+    target: CaptureInfo,
     slots: Arc<TextureSlots>,
     flags: VideoHandlerFlags,
     cursor: bool,
@@ -546,30 +641,46 @@ impl VideoCaptureWorker {
         let thread_id = unsafe { GetCurrentThreadId() };
         let result = Arc::new(Mutex::new(None));
         let callback = Arc::new(Mutex::new(VideoCaptureHandler::from_flags(self.flags)));
-        let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
-            .map_err(|error| {
+        let item = match self.target {
+            CaptureInfo::Monitor(monitor) => {
+                let interop =
+                    windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
+                        .map_err(|error| {
+                            tracing::error!(
+                                target: "capture",
+                                %error,
+                                "failed to activate GraphicsCaptureItem factory"
+                            );
+
+                            GraphicsCaptureApiError::ItemConvertFailed
+                        })?;
+
+                let hmonitor = HMONITOR(monitor.id.raw_hmonitor());
+                let item = unsafe { interop.CreateForMonitor(hmonitor) }.map_err(|error| {
+                    tracing::error!(
+                        target: "capture",
+                        %error,
+                        hmonitor = ?monitor.id.raw_hmonitor(),
+                        "failed to create GraphicsCaptureItem for monitor"
+                    );
+
+                    GraphicsCaptureApiError::ItemConvertFailed
+                })?;
+
+                GraphicsCaptureItemType::Monitor((item, monitor.id.monitor))
+            }
+            CaptureInfo::Window(window) => window.id.window.try_into().map_err(|error| {
                 tracing::error!(
                     target: "capture",
                     %error,
-                    "failed to activate GraphicsCaptureItem factory"
+                    hwnd = ?window.id.raw_hwnd(),
+                    "failed to create GraphicsCaptureItem for window"
                 );
 
                 GraphicsCaptureApiError::ItemConvertFailed
-            })?;
+            })?,
+        };
 
-        let monitor = HMONITOR(self.monitor.raw_hmonitor());
-        let item = unsafe { interop.CreateForMonitor(monitor) }.map_err(|error| {
-            tracing::error!(
-                target: "capture",
-                %error,
-                hmonitor = ?self.monitor.raw_hmonitor(),
-                "failed to create GraphicsCaptureItem for monitor"
-            );
-
-            GraphicsCaptureApiError::ItemConvertFailed
-        })?;
-
-        let item = GraphicsCaptureItemType::Monitor((item, self.monitor.monitor));
         let mut capture = GraphicsCaptureApi::new(
             self.slots.graphics().device().clone(),
             self.slots.graphics().context().clone(),
@@ -610,6 +721,7 @@ impl VideoCaptureWorker {
         let async_action = controller
             .ShutdownQueueAsync()
             .map_err(|_| GraphicsCaptureApiError::FailedToShutdownDispatcherQueue)?;
+
         async_action
             .SetCompleted(&AsyncActionCompletedHandler::new(
                 move |_, _| -> WindowsResult<()> {

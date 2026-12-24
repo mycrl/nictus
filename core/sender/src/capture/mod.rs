@@ -35,6 +35,10 @@ pub enum CaptureError {
     #[error("monitor discovery failed: {0}")]
     Monitor(#[from] windows_capture::monitor::Error),
 
+    /// Window discovery failed.
+    #[error("window discovery failed: {0}")]
+    Window(#[from] windows_capture::window::Error),
+
     /// The capture worker could not be started.
     #[error("capture start failed: {0}")]
     Start(String),

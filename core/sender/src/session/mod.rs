@@ -3,8 +3,11 @@
 //! The session owns WebRTC tracks and the signaling state machine.
 //! Applications provide a [`MediaSessionSignaling`] implementation, exchange
 //! the descriptions and candidates produced by [`MediaSession`], and submit
-//! frames through [`MediaSessionMedia`]. Desktop capture is provided by the
-//! separate [`crate::desktop`] adapter.
+//! frames through [`MediaSessionMedia`]. Monitor and window capture is provided
+//! by [`crate::session::capture`].
+
+pub mod capture;
+pub mod encoder;
 
 use std::{
     mem,
@@ -19,13 +22,12 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    adapter::{NictusVideoEncoderFactory, VideoCodecCatalog},
     codec::{AudioFrame, VideoCodec as EncoderImplementation, VideoCodecId, VideoFrame},
     cxx::{DataState, PeerConnectionState},
     graphics::{Graphics, GraphicsError},
     input::{HostCursorState, HostCursorStateMessage, InputMessage},
-    streamer::{
-        VideoSettings as StreamerVideoSettings,
+    rtc::{
+        VideoSettings as RTCVideoSettings,
         channel::{RTCDataChannel, Sink, SinkListener},
         codec::{IVideoEncoderFactory, RTCVideoCodecFactories},
         connection::{
@@ -42,12 +44,13 @@ use crate::{
             VideoTrack,
         },
     },
+    session::encoder::{NictusVideoEncoderFactory, VideoCodecCatalog},
 };
 
 const MIN_VIDEO_BITRATE_BPS: u32 = 500_000;
 
 /// Video settings for one session.
-pub type VideoSettings = StreamerVideoSettings;
+pub type VideoSettings = RTCVideoSettings;
 
 /// One STUN or TURN server used during ICE.
 pub type IceServer = RTCIceServer;
@@ -382,7 +385,7 @@ type InputChannels = Arc<InputChannelStore>;
 
 /// Cloneable handle for publishing host input state to the browser.
 ///
-/// Native desktop or engine integrations use this handle to report state that
+/// Native capture and engine integrations use this handle to report state that
 /// affects browser pointer behavior without accessing the underlying WebRTC
 /// data channel.
 #[derive(Clone)]
@@ -532,8 +535,9 @@ impl MediaSessionMedia {
 
 /// One active WebRTC media session independent of its media source.
 ///
-/// Desktop capture is layered over this type by [`crate::desktop`]. Engines can
-/// instead retain [`MediaSession::media`] and submit native frames directly.
+/// Monitor and window capture is layered over this type by
+/// [`crate::session::capture`]. Engines can instead retain [`MediaSession::media`]
+/// and submit native frames directly.
 pub struct MediaSession {
     session: SessionInfo,
     signaling: Arc<dyn MediaSessionSignaling>,
@@ -843,6 +847,9 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
 /// produced while handling them are
 /// delivered through [`MediaSessionSignaling::on_signal`].
 ///
+/// Applications that own frame production use this path through
+/// [`Nictus::create_media_session`](crate::Nictus::create_media_session).
+///
 /// The application must call [`crate::initialize`] before this function.
 ///
 /// ```no_run
@@ -963,7 +970,7 @@ where
         &rtc,
         RTCVideoCodecFactories {
             encoder: encoder_factory,
-            decoder: None,
+            ..Default::default()
         },
         observer,
     )?;

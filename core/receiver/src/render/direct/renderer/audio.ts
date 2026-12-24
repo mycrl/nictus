@@ -10,7 +10,7 @@ interface WebAudioRendererEvents {
  *
  * A MediaStreamAudioSourceNode routes the WebRTC track directly into an
  * AudioDestinationNode without creating or mounting an HTML audio element.
- * The interactive latency hint favors low-latency remote gameplay.
+ * The interactive latency hint favors low-latency remote interaction.
  */
 export interface WebAudioRenderer extends TypedEventTarget<WebAudioRendererEvents> {}
 

@@ -4,8 +4,8 @@
 </div>
 <br/>
 <div align="center">
-    <strong>A low-latency desktop streaming SDK implemented in Rust</strong>
-    <p>Capture Windows desktops, stream media to consoles over WebRTC, and build your own real-time applications.</p>
+    <strong>Low-latency game streaming, built in Rust</strong>
+    <p>Stream Windows games or desktops to consoles over WebRTC, and build your own low-latency cloud gaming experiences.</p>
 </div>
 <div align="center">
     <img src="https://img.shields.io/badge/implementation-Rust-orange?style=flat-square"/>
@@ -16,7 +16,7 @@
 
 ---
 
-Nictus is a low-latency Windows desktop streaming system built for cloud gaming and remote desktop scenarios. It captures the desktop and system audio, transports them to a console over WebRTC, and sends mouse and keyboard input back to the agent.
+Nictus is a low-latency Windows streaming system built primarily for cloud gaming. Remote desktop streaming is supported as an optional SDK capability. It captures game windows or desktop frames together with system audio, transports them to a console over WebRTC, and sends mouse and keyboard input back to the agent.
 
 At its core, Nictus is an SDK. Applications can integrate the native Rust SDK and console SDK to build their own streaming products, while the included broker, agent, renderer, and protocol services serve as complete reference implementations.
 
@@ -26,7 +26,7 @@ The project focuses on making the latest frame visible as soon as possible rathe
 
 - SDK-first architecture for building custom streaming applications
 - Console-based streaming without client-side plugins or native viewers
-- Windows Graphics Capture for desktop frames
+- Windows Graphics Capture for game windows and optional desktop capture
 - WASAPI loopback capture for system audio
 - H.264 and AV1 streaming paths
 - Shared-device GPU frame processing and hardware encoder integration
@@ -36,7 +36,7 @@ The project focuses on making the latest frame visible as soon as possible rathe
 
 ## Build with Nictus
 
-Use the native Rust SDK to build custom Windows capture and streaming agents. Use the TypeScript SDK to build console clients with WebRTC media, remote input, and connection statistics. The included applications demonstrate one complete way to combine those pieces, but they are not required.
+Use the native Rust SDK to build custom Windows game streaming agents, including callers that capture a monitor or window. Use the TypeScript SDK to build browser cloud-gaming clients with WebRTC media, remote input, and connection statistics. The included applications demonstrate one complete way to combine those pieces, but they are not required.
 
 See [docs/build.md](docs/build.md) for the complete Windows toolchain and build
 instructions.

@@ -1,15 +1,15 @@
 //! Connection events delivered by a
-//! [`RTCPeerConnection`](crate::streamer::connection::RTCPeerConnection).
+//! [`RTCPeerConnection`](crate::rtc::connection::RTCPeerConnection).
 //!
 //! Implement [`RTCPeerConnectionObserver`] and pass it to
-//! [`RTCPeerConnection::new`](crate::streamer::connection::RTCPeerConnection::new).
+//! [`RTCPeerConnection::new`](crate::rtc::connection::RTCPeerConnection::new).
 //! Every method runs on a WebRTC thread.
 
 use std::ffi::{CStr, c_void};
 
 use crate::{
     cxx::{IceConnectionState, IceGatheringState, PeerConnectionState, SignalingState},
-    streamer::{
+    rtc::{
         channel::RTCDataChannel,
         description::RTCIceCandidate,
         track::{AudioTrack, MediaStreamTrack, VideoTrack},
@@ -21,7 +21,7 @@ struct ObserverContext {
 }
 
 /// Events for one
-/// [`RTCPeerConnection`](crate::streamer::connection::RTCPeerConnection).
+/// [`RTCPeerConnection`](crate::rtc::connection::RTCPeerConnection).
 ///
 /// Methods are called on WebRTC threads and must not block or call back into
 /// the connection. Move work onto the application runtime. Methods that are
@@ -31,12 +31,12 @@ struct ObserverContext {
 ///
 /// Local candidates have to be forwarded to the remote peer. The callback
 /// itself cannot await
-/// [`RTCPeerConnection::add_ice_candidate`](crate::streamer::connection::RTCPeerConnection::add_ice_candidate).
+/// [`RTCPeerConnection::add_ice_candidate`](crate::rtc::connection::RTCPeerConnection::add_ice_candidate).
 ///
 /// ```no_run
 /// use std::sync::mpsc::Sender;
 ///
-/// use nictus_core::streamer::{
+/// use nictus_core::rtc::{
 ///     description::RTCIceCandidate,
 ///     observer::RTCPeerConnectionObserver,
 /// };
@@ -82,10 +82,10 @@ pub trait RTCPeerConnectionObserver: Send + Sync {
     /// A local ICE candidate is ready to send to the remote peer.
     ///
     /// This is the WebRTC `icecandidate` event. It fires after
-    /// [`set_local_description`](crate::streamer::connection::RTCPeerConnection::set_local_description)
+    /// [`set_local_description`](crate::rtc::connection::RTCPeerConnection::set_local_description)
     /// as the ICE agent finds each local candidate. Forward `candidate` over
     /// the signaling channel so the remote peer can pass it to
-    /// [`add_ice_candidate`](crate::streamer::connection::RTCPeerConnection::add_ice_candidate).
+    /// [`add_ice_candidate`](crate::rtc::connection::RTCPeerConnection::add_ice_candidate).
     ///
     /// An empty [`RTCIceCandidate::candidate`] is the end-of-candidates marker
     /// for this gathering generation. Forward that marker too.
@@ -96,7 +96,7 @@ pub trait RTCPeerConnectionObserver: Send + Sync {
     /// This is the WebRTC `negotiationneeded` event. It fires for the initial
     /// setup and again when the session changes, such as when a track is added
     /// or removed or the first data channel is created. Create an offer with
-    /// [`create_offer`](crate::streamer::connection::RTCPeerConnection::create_offer),
+    /// [`create_offer`](crate::rtc::connection::RTCPeerConnection::create_offer),
     /// apply it locally, and send it to the remote peer.
     fn on_renegotiation_needed(&self) {}
 
@@ -112,7 +112,7 @@ pub trait RTCPeerConnectionObserver: Send + Sync {
     /// The remote description added an audio track.
     ///
     /// This is the WebRTC `track` event. It fires when
-    /// [`set_remote_description`](crate::streamer::connection::RTCPeerConnection::set_remote_description)
+    /// [`set_remote_description`](crate::rtc::connection::RTCPeerConnection::set_remote_description)
     /// applies a description that adds an audio track to a receiver. Install a
     /// sink with [`MediaStreamTrack::<AudioTrack>::add_sink`] to receive PCM.
     fn on_audio_track(&self, track: MediaStreamTrack<AudioTrack>) {}
@@ -120,7 +120,7 @@ pub trait RTCPeerConnectionObserver: Send + Sync {
     /// The remote description added a video track.
     ///
     /// This is the WebRTC `track` event. It fires when
-    /// [`set_remote_description`](crate::streamer::connection::RTCPeerConnection::set_remote_description)
+    /// [`set_remote_description`](crate::rtc::connection::RTCPeerConnection::set_remote_description)
     /// applies a description that adds a video track to a receiver. Install a
     /// sink with [`MediaStreamTrack::<VideoTrack>::add_sink`] to receive video
     /// frames.
@@ -129,7 +129,7 @@ pub trait RTCPeerConnectionObserver: Send + Sync {
     /// The remote peer created a data channel.
     ///
     /// This is the WebRTC `datachannel` event. It fires when the remote peer's
-    /// [`create_data_channel`](crate::streamer::connection::RTCPeerConnection::create_data_channel)
+    /// [`create_data_channel`](crate::rtc::connection::RTCPeerConnection::create_data_channel)
     /// adds a channel to this connection. `channel` is that channel. Call
     /// [`RTCDataChannel::register_sink`] to receive its messages, and
     /// [`RTCDataChannel::send`] once

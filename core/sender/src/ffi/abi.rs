@@ -8,14 +8,14 @@ use std::{
 use crate::{
     codec::VideoCodecId,
     input::{ButtonState, InputMessage, Key, KeyState, KeyboardEvent, MouseButton, MouseEvent},
+    rtc::VideoResolution,
     session::{
         IceCandidate, IceServer, MediaSessionState, SessionDescription, SessionDescriptionType,
         SessionInfo, Signal, VideoSettings,
     },
-    streamer::VideoResolution,
 };
 
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 pub const OPTION_USE_ADAPTER_LUID: u32 = 1;
 
 /// Result of a local SDK operation or asynchronous session event.
@@ -302,10 +302,10 @@ pub struct NictusCoreSessionInfo {
     pub ice_servers_size: u64,
 }
 
-/// Complete session creation configuration.
+/// Complete raw-session creation configuration.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
-pub struct NictusCoreSessionConfig {
+pub struct NictusCoreRawSessionConfig {
     /// Core session metadata and video settings.
     pub session: NictusCoreSessionInfo,
     /// Non-zero creates and advertises an outgoing audio track.
@@ -518,7 +518,7 @@ const _: () = {
     assert!(std::mem::size_of::<NictusCoreVideoSettings>() == 20);
     assert!(std::mem::size_of::<NictusCoreIceServer>() == 32);
     assert!(std::mem::size_of::<NictusCoreSessionInfo>() == 48);
-    assert!(std::mem::size_of::<NictusCoreSessionConfig>() == 56);
+    assert!(std::mem::size_of::<NictusCoreRawSessionConfig>() == 56);
     assert!(std::mem::size_of::<NictusCoreSessionDescription>() == 16);
     assert!(std::mem::size_of::<NictusCoreIceCandidate>() == 24);
     assert!(std::mem::size_of::<NictusCoreSignal>() == 48);
@@ -526,15 +526,15 @@ const _: () = {
     assert!(std::mem::size_of::<NictusCoreEvent>() == 160);
 };
 
-pub(super) struct SessionConfig {
+pub(super) struct RawSessionConfig {
     pub session: SessionInfo,
     pub audio_enabled: bool,
 }
 
-impl TryFrom<NictusCoreSessionConfig> for SessionConfig {
+impl TryFrom<NictusCoreRawSessionConfig> for RawSessionConfig {
     type Error = NictusCoreStatus;
 
-    fn try_from(config: NictusCoreSessionConfig) -> Result<Self, Self::Error> {
+    fn try_from(config: NictusCoreRawSessionConfig) -> Result<Self, Self::Error> {
         let info = config.session;
         let settings = VideoSettings {
             codec: info.settings.codec.try_into()?,

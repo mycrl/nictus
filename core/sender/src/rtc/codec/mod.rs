@@ -23,7 +23,7 @@ use crate::{
 
 /// Concrete codec factories supplied to one peer connection.
 ///
-/// Streamer owns only the WebRTC-facing interfaces and bridges. The caller
+/// RTC owns only the WebRTC-facing interfaces and bridges. The caller
 /// chooses and constructs the concrete implementations.
 #[derive(Default)]
 pub struct RTCVideoCodecFactories {
@@ -33,7 +33,7 @@ pub struct RTCVideoCodecFactories {
     pub decoder: Option<Box<dyn IVideoDecoderFactory>>,
 }
 
-/// Error classification shared between streamer and concrete codec adapters.
+/// Error classification shared between rtc and concrete codec adapters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ICodecError {
     /// The caller supplied invalid arguments or an invalid state.

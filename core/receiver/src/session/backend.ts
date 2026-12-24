@@ -10,7 +10,6 @@ import type {
     MediaSessionProvider,
     MediaSessionSignaling,
     SessionInfo,
-    SessionParams,
 } from "./index";
 
 interface MediaSessionBackendEvents {
@@ -106,36 +105,28 @@ export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
      */
     public static async open(
         provider: MediaSessionProvider,
-        params: SessionParams,
         config: MediaSessionBackendConfig,
         signaling: MediaSessionSignaling,
     ): Promise<MediaSessionBackend> {
         // The provider expects a readable signal stream. The writable half is
         // retained by SignalChannel for local offer, answer, and candidate data.
-        Logger.info("backend", "opening provider session", {
-            agent: params.agent,
-            settings: params.settings,
-        });
+        Logger.info("backend", "opening provider session");
 
         const signals = new TransformStream();
 
         let connection;
         try {
-            connection = await provider.createSession(params, signals.readable);
+            connection = await provider.createSession(signals.readable);
         } catch (error) {
             await signals.writable.abort(error).catch(() => {});
 
-            Logger.error("backend", "provider failed to open session", {
-                agent: params.agent,
-                error,
-            });
+            Logger.error("backend", "provider failed to open session", { error });
 
             throw error;
         }
 
         Logger.info("backend", "provider session ready", {
             sessionId: connection.session.id,
-            agent: connection.session.agent,
             iceServers: connection.session.iceServers.length,
         });
 

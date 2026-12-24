@@ -1,5 +1,5 @@
-//! Shared media frames and low-latency video encoding/decoding for D3D11
-//! textures and system memory.
+//! Shared media frames and low-latency video encoding for D3D11 textures and
+//! system memory.
 //!
 //! Hardware encoding accepts NV12 [`Texture`] surfaces from [`crate::graphics`].
 //! Software encoding accepts three shared YUV420P/I420 plane buffers with
@@ -203,7 +203,7 @@ pub enum VideoFramePayload {
     },
 }
 
-/// One input or decoded video frame.
+/// One video frame submitted to an encoder.
 ///
 /// Payload storage remains owned by the frame. Hardware submissions retain an
 /// additional texture reference until every encoder consumer releases it.

@@ -16,7 +16,6 @@ import {
     type MediaSessionSignaling,
     type MediaSessionState,
     type SessionInfo,
-    type SessionParams,
     type Signal,
     type StreamStats,
 } from "../session/index";
@@ -497,13 +496,9 @@ export class MediaSession extends EventEmitter<MediaSession> {
     public static async open(
         provider: MediaSessionProvider,
         config: MediaSessionConfig,
-        params: SessionParams,
         signaling: MediaSessionSignaling,
     ): Promise<MediaSession> {
-        Logger.info("session", "opening media session", {
-            agent: params.agent,
-            settings: params.settings,
-        });
+        Logger.info("session", "opening media session");
 
         const outputController = await MediaOutputController.create(
             config.output,
@@ -513,7 +508,7 @@ export class MediaSession extends EventEmitter<MediaSession> {
 
         let backend: MediaSessionBackend;
         try {
-            backend = await MediaSessionBackend.open(provider, params, config, signaling);
+            backend = await MediaSessionBackend.open(provider, config, signaling);
         } catch (error) {
             await outputController.close();
 
@@ -524,7 +519,6 @@ export class MediaSession extends EventEmitter<MediaSession> {
 
         Logger.info("session", "media session opened", {
             sessionId: session.session.id,
-            agent: session.session.agent,
             audioEnabled: config.audioEnabled,
             synchronousProcessors: config.frameProcessor ? 1 : 0,
             asynchronousProcessors: config.asyncFrameProcessors.length,

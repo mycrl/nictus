@@ -1,4 +1,4 @@
-//! Native implementation of the Nictus streamer module for [librtc](https://github.com/mycrl/librtc), a C ABI
+//! Native implementation of the Nictus rtc module for [librtc](https://github.com/mycrl/librtc), a C ABI
 //! over WebRTC M154.
 //!
 //! Signaling methods return [`Future`]s and do not require
@@ -28,7 +28,7 @@
 //! # Example
 //!
 //! ```no_run
-//! use nictus_core::streamer::{
+//! use nictus_core::rtc::{
 //!     codec::RTCVideoCodecFactories,
 //!     connection::{RTCConfiguration, RTCPeerConnection},
 //!     observer::RTCPeerConnectionObserver,
@@ -121,7 +121,7 @@ impl FromStr for VideoResolution {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoSettings {
-    /// Codec used to encode and decode the session.
+    /// Codec used to encode the session.
     pub codec: VideoCodecId,
     /// Output resolution.
     pub resolution: VideoResolution,
@@ -179,21 +179,21 @@ pub enum InitializeError {
 /// # Example
 ///
 /// ```no_run
-/// fn main() -> Result<(), nictus_core::streamer::InitializeError> {
-///     nictus_core::streamer::initialize()?;
+/// fn main() -> Result<(), nictus_core::rtc::InitializeError> {
+///     nictus_core::rtc::initialize()?;
 ///     Ok(())
 /// }
 /// ```
 pub fn initialize() -> Result<(), InitializeError> {
     let abi_version = unsafe { crate::cxx::rtc_get_abi_version() };
-    if abi_version != crate::streamer::ABI_VERSION {
+    if abi_version != crate::rtc::ABI_VERSION {
         return Err(InitializeError::AbiMismatch {
-            expected: crate::streamer::ABI_VERSION,
+            expected: crate::rtc::ABI_VERSION,
             actual: abi_version,
         });
     }
 
-    crate::streamer::logger::set_log_handler();
+    crate::rtc::logger::set_log_handler();
 
     unsafe {
         if !crate::cxx::rtc_initialize() {
@@ -213,7 +213,7 @@ pub fn initialize() -> Result<(), InitializeError> {
 /// # Example
 ///
 /// ```no_run
-/// use nictus_core::streamer::{
+/// use nictus_core::rtc::{
 ///     codec::RTCVideoCodecFactories,
 ///     connection::{RTCConfiguration, RTCError, RTCPeerConnection},
 ///     observer::RTCPeerConnectionObserver,
@@ -230,7 +230,7 @@ pub fn initialize() -> Result<(), InitializeError> {
 ///         App,
 ///     )?;
 ///     drop(pc);
-///     nictus_core::streamer::shutdown();
+///     nictus_core::rtc::shutdown();
 ///     Ok(())
 /// }
 /// ```
@@ -239,5 +239,5 @@ pub fn shutdown() {
         crate::cxx::rtc_shutdown();
     }
 
-    crate::streamer::logger::remove_log_handler();
+    crate::rtc::logger::remove_log_handler();
 }

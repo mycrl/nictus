@@ -20,7 +20,7 @@ use crate::{
         ICodecVideoEncoderOptions, ICodecVideoFormatList, ICodecVideoFrameType,
         ICodecVideoFrameTypeKey, IVideoFrame, RTCVideoFrameBufferType,
     },
-    streamer::{
+    rtc::{
         codec::{
             CodecResult, ICodecError, IEncodedImage, IRateControlParameters, ISdpVideoFormat,
             IVideoCodecSettings, IVideoDecoder, IVideoDecoderFactory, IVideoDecoderOptions,
@@ -59,7 +59,7 @@ impl IVideoFrame {
         } = frame
         else {
             return video_frame_to_raw(&frame)
-                .map(crate::streamer::media::RawVideoFrame::into_raw)
+                .map(crate::rtc::media::RawVideoFrame::into_raw)
                 .map_err(|_| ICodecError::InvalidArgument("invalid video frame"));
         };
 
@@ -255,7 +255,7 @@ impl IEncoderFactoryHandle {
     pub(crate) fn create(factory: Box<dyn IVideoEncoderFactory>) -> *mut ICodecVideoEncoderFactory {
         let mut handle = Box::new(Self {
             interface: ICodecVideoEncoderFactory {
-                abi_version: crate::streamer::ABI_VERSION,
+                abi_version: crate::rtc::ABI_VERSION,
                 reserved: 0,
                 methods: &ENCODER_FACTORY_METHODS,
                 context: ptr::null_mut(),
@@ -385,7 +385,7 @@ impl IEncoderHandle {
     fn create(encoder: Box<dyn IVideoEncoder>) -> *mut ICodecVideoEncoder {
         let mut handle = Box::new(Self {
             interface: ICodecVideoEncoder {
-                abi_version: crate::streamer::ABI_VERSION,
+                abi_version: crate::rtc::ABI_VERSION,
                 reserved: 0,
                 methods: &ENCODER_METHODS,
                 context: ptr::null_mut(),
@@ -627,7 +627,7 @@ impl IDecoderFactoryHandle {
     pub(crate) fn create(factory: Box<dyn IVideoDecoderFactory>) -> *mut ICodecVideoDecoderFactory {
         let mut handle = Box::new(Self {
             interface: ICodecVideoDecoderFactory {
-                abi_version: crate::streamer::ABI_VERSION,
+                abi_version: crate::rtc::ABI_VERSION,
                 reserved: 0,
                 methods: &DECODER_FACTORY_METHODS,
                 context: ptr::null_mut(),
@@ -706,7 +706,7 @@ impl IDecoderHandle {
     fn create(decoder: Box<dyn IVideoDecoder>) -> *mut ICodecVideoDecoder {
         let mut handle = Box::new(Self {
             interface: ICodecVideoDecoder {
-                abi_version: crate::streamer::ABI_VERSION,
+                abi_version: crate::rtc::ABI_VERSION,
                 reserved: 0,
                 methods: &DECODER_METHODS,
                 context: ptr::null_mut(),

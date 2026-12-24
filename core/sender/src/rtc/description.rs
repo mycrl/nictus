@@ -1,14 +1,14 @@
 //! Session descriptions and ICE candidates exchanged during signaling.
 //!
-//! [`RTCPeerConnection::create_offer`](crate::streamer::connection::RTCPeerConnection::create_offer)
-//! and [`RTCPeerConnection::create_answer`](crate::streamer::connection::RTCPeerConnection::create_answer)
+//! [`RTCPeerConnection::create_offer`](crate::rtc::connection::RTCPeerConnection::create_offer)
+//! and [`RTCPeerConnection::create_answer`](crate::rtc::connection::RTCPeerConnection::create_answer)
 //! produce an [`RTCSessionDescription`]. Apply it with
-//! [`set_local_description`](crate::streamer::connection::RTCPeerConnection::set_local_description)
-//! or [`set_remote_description`](crate::streamer::connection::RTCPeerConnection::set_remote_description).
+//! [`set_local_description`](crate::rtc::connection::RTCPeerConnection::set_local_description)
+//! or [`set_remote_description`](crate::rtc::connection::RTCPeerConnection::set_remote_description).
 //! Forward local candidates from
-//! [`RTCPeerConnectionObserver::on_ice_candidate`](crate::streamer::observer::RTCPeerConnectionObserver::on_ice_candidate)
+//! [`RTCPeerConnectionObserver::on_ice_candidate`](crate::rtc::observer::RTCPeerConnectionObserver::on_ice_candidate)
 //! and deliver remote candidates with
-//! [`RTCPeerConnection::add_ice_candidate`](crate::streamer::connection::RTCPeerConnection::add_ice_candidate).
+//! [`RTCPeerConnection::add_ice_candidate`](crate::rtc::connection::RTCPeerConnection::add_ice_candidate).
 
 use std::{
     error::Error,
@@ -20,7 +20,7 @@ use std::{
 use futures::channel::oneshot::{Sender, channel};
 use serde::{Deserialize, Serialize};
 
-use crate::streamer::connection::RTCPeerConnection;
+use crate::rtc::connection::RTCPeerConnection;
 
 /// Which part of an offer/answer exchange a session description represents.
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,15 +108,15 @@ impl fmt::Display for CreateDescriptionError {
 }
 
 /// Which session description
-/// [`RTCPeerConnection::create_description`](crate::streamer::connection::RTCPeerConnection::create_description)
+/// [`RTCPeerConnection::create_description`](crate::rtc::connection::RTCPeerConnection::create_description)
 /// asks librtc to create.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CreateDescriptionKind {
     /// An initial proposal. Prefer
-    /// [`RTCPeerConnection::create_offer`](crate::streamer::connection::RTCPeerConnection::create_offer).
+    /// [`RTCPeerConnection::create_offer`](crate::rtc::connection::RTCPeerConnection::create_offer).
     Offer,
     /// A final answer to a remote offer. Prefer
-    /// [`RTCPeerConnection::create_answer`](crate::streamer::connection::RTCPeerConnection::create_answer).
+    /// [`RTCPeerConnection::create_answer`](crate::rtc::connection::RTCPeerConnection::create_answer).
     Answer,
 }
 
@@ -316,15 +316,15 @@ impl fmt::Display for SetDescriptionError {
 }
 
 /// Which end of the connection
-/// [`RTCPeerConnection::set_description`](crate::streamer::connection::RTCPeerConnection::set_description)
+/// [`RTCPeerConnection::set_description`](crate::rtc::connection::RTCPeerConnection::set_description)
 /// updates.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SetDescriptionKind {
     /// The local description. Prefer
-    /// [`RTCPeerConnection::set_local_description`](crate::streamer::connection::RTCPeerConnection::set_local_description).
+    /// [`RTCPeerConnection::set_local_description`](crate::rtc::connection::RTCPeerConnection::set_local_description).
     Local,
     /// The remote description. Prefer
-    /// [`RTCPeerConnection::set_remote_description`](crate::streamer::connection::RTCPeerConnection::set_remote_description).
+    /// [`RTCPeerConnection::set_remote_description`](crate::rtc::connection::RTCPeerConnection::set_remote_description).
     Remote,
 }
 

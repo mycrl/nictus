@@ -1,10 +1,10 @@
 /**
  * Nictus Core native sender ABI.
  *
- * The library owns source-agnostic WebRTC media sessions. It does not capture
- * Unreal render targets, inject input, or depend on Nictus Gateway. The engine
- * adapter copies a game render target into shared D3D12 textures and submits
- * them through this API.
+ * The library owns raw WebRTC media sessions fed by application-provided
+ * frames. It does not capture desktop or window content, inject input, or
+ * depend on Nictus Gateway. The engine adapter copies a game render target into
+ * shared D3D12 textures and submits them through this API.
  *
  * Threading
  * ---------
@@ -27,7 +27,7 @@
  *
  * 1. Copy the game render target into a free shared ring slot.
  * 2. Signal the shared fence with wait_fence_value.
- * 3. Call nictus_core_session_submit_video.
+ * 3. Call nictus_core_raw_session_submit_video.
  * 4. Reuse the slot after TextureReleased, or wait for release_fence_value.
  *
  * Core opens the D3D12 shared texture and fence through its D3D11 device,
@@ -65,7 +65,7 @@ extern "C"
 #endif
 
 /** Binary ABI implemented by this header. */
-#define NICTUS_CORE_ABI_VERSION 3u
+#define NICTUS_CORE_ABI_VERSION 4u
 
 /** Select NictusCoreOptions.adapter_luid_low and adapter_luid_high. */
 #define NICTUS_CORE_OPTION_USE_ADAPTER_LUID 1u
@@ -204,12 +204,12 @@ extern "C"
         uint64_t ice_servers_size;
     } NictusCoreSessionInfo;
 
-    /** Complete session creation configuration. */
-    typedef struct NictusCoreSessionConfig
+    /** Complete raw-session creation configuration. */
+    typedef struct NictusCoreRawSessionConfig
     {
         NictusCoreSessionInfo session;
         uint8_t audio_enabled;
-    } NictusCoreSessionConfig;
+    } NictusCoreRawSessionConfig;
 
     /** One SDP offer or answer. */
     typedef struct NictusCoreSessionDescription
@@ -266,7 +266,7 @@ extern "C"
     } NictusCoreEvent;
 
     struct NictusCoreRuntime;
-    struct NictusCoreSession;
+    struct NictusCoreRawSession;
 
     /** Observer installed on one session. */
     typedef struct NictusCoreObserver
@@ -299,22 +299,22 @@ extern "C"
     NICTUS_CORE_API void NICTUS_CORE_CALL nictus_core_runtime_destroy(struct NictusCoreRuntime *runtime);
 
     /**
-     * Creates one asynchronous media session from typed configuration.
+     * Creates one asynchronous raw media session from typed configuration.
      *
      * Every string pointer and pointer array is read before this function
      * returns. The caller may release the configuration immediately afterward.
      * Readiness, signaling, state, input, and failures arrive through observer.
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
-    nictus_core_session_create(const struct NictusCoreRuntime *runtime,
-                               const NictusCoreSessionConfig *config,
-                               const NictusCoreOptions *options,
-                               const NictusCoreObserver *observer,
-                               struct NictusCoreSession **out_session);
+    nictus_core_raw_session_create(const struct NictusCoreRuntime *runtime,
+                                   const NictusCoreRawSessionConfig *config,
+                                   const NictusCoreOptions *options,
+                                   const NictusCoreObserver *observer,
+                                   struct NictusCoreRawSession **out_session);
 
     /** Queues local WebRTC offer generation. */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
-    nictus_core_session_start(const struct NictusCoreSession *session);
+    nictus_core_raw_session_start(const struct NictusCoreRawSession *session);
 
     /**
      * Queues one typed WebRTC signal.
@@ -323,7 +323,7 @@ extern "C"
      * signaling types must be mapped by the application before this call.
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
-    nictus_core_session_receive_signal(const struct NictusCoreSession *session, const NictusCoreSignal *signal);
+    nictus_core_raw_session_receive_signal(const struct NictusCoreRawSession *session, const NictusCoreSignal *signal);
 
     /**
      * Opens one shared BGRA8 or RGBA8 texture as a video slot.
@@ -331,13 +331,13 @@ extern "C"
      * The call waits for the session worker to validate and open the resource.
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
-    nictus_core_session_bind_texture(const struct NictusCoreSession *session,
-                                     uint64_t slot_id,
-                                     uint64_t shared_handle,
-                                     uint32_t format,
-                                     uint32_t width,
-                                     uint32_t height,
-                                     uint32_t array_index);
+    nictus_core_raw_session_bind_texture(const struct NictusCoreRawSession *session,
+                                         uint64_t slot_id,
+                                         uint64_t shared_handle,
+                                         uint32_t format,
+                                         uint32_t width,
+                                         uint32_t height,
+                                         uint32_t array_index);
 
     /**
      * Opens the shared fence used for frame waits and release signals.
@@ -345,7 +345,7 @@ extern "C"
      * The call waits for the session worker to validate and open the fence.
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
-    nictus_core_session_bind_fence(const struct NictusCoreSession *session, uint64_t shared_handle);
+    nictus_core_raw_session_bind_fence(const struct NictusCoreRawSession *session, uint64_t shared_handle);
 
     /**
      * Queues one engine-completed shared texture.
@@ -354,21 +354,21 @@ extern "C"
      * release_fence_value before reporting TextureReleased.
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
-    nictus_core_session_submit_video(const struct NictusCoreSession *session,
-                                     uint64_t slot_id,
-                                     uint64_t wait_fence_value,
-                                     uint64_t release_fence_value,
-                                     uint64_t timestamp_ns);
+    nictus_core_raw_session_submit_video(const struct NictusCoreRawSession *session,
+                                         uint64_t slot_id,
+                                         uint64_t wait_fence_value,
+                                         uint64_t release_fence_value,
+                                         uint64_t timestamp_ns);
 
     /**
      * Queues exactly 480 frames of interleaved stereo float32 audio at 48 kHz,
      * one 10 ms block.
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
-    nictus_core_session_submit_audio_f32(const struct NictusCoreSession *session,
-                                         const float *samples,
-                                         uint64_t sample_count,
-                                         int64_t timestamp_ms);
+    nictus_core_raw_session_submit_audio_f32(const struct NictusCoreRawSession *session,
+                                             const float *samples,
+                                             uint64_t sample_count,
+                                             int64_t timestamp_ms);
 
     /**
      * Publishes whether the engine currently renders a visible host cursor.
@@ -378,13 +378,13 @@ extern "C"
      * immediately and resynchronizes the latest value once per second.
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
-    nictus_core_session_set_host_cursor_visible(const struct NictusCoreSession *session, uint8_t visible);
+    nictus_core_raw_session_set_host_cursor_visible(const struct NictusCoreRawSession *session, uint8_t visible);
 
     /** Requests asynchronous session closure. */
-    NICTUS_CORE_API void NICTUS_CORE_CALL nictus_core_session_close(struct NictusCoreSession *session);
+    NICTUS_CORE_API void NICTUS_CORE_CALL nictus_core_raw_session_close(struct NictusCoreRawSession *session);
 
     /** Closes the worker and waits for all callbacks before freeing the handle. */
-    NICTUS_CORE_API void NICTUS_CORE_CALL nictus_core_session_destroy(struct NictusCoreSession *session);
+    NICTUS_CORE_API void NICTUS_CORE_CALL nictus_core_raw_session_destroy(struct NictusCoreRawSession *session);
 
 #ifdef __cplusplus
 }
