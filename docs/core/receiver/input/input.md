@@ -54,7 +54,7 @@ If the channel closes, capture stops and control is disabled.
 
 ### Host Cursor Chooses Pointer Mode
 
-The Agent publishes cursor visibility over the same `input` channel.
+The remote peer publishes cursor visibility over the same `input` channel.
 
 - Visible host cursor:
     - No Pointer Lock.

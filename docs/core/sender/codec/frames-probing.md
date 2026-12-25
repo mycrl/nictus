@@ -20,7 +20,7 @@ Read this page before changing media frame storage, timing fields, codec identif
 | Frame and codec types | `core/sender/src/codec/mod.rs`     |
 | Encoder facade        | `core/sender/src/codec/encoder.rs` |
 | Runtime probe cache   | `core/sender/src/codec/mod.rs`     |
-| Codec catalog         | `core/sender/src/adapter.rs`       |
+| Codec catalog         | `core/sender/src/session/encoder.rs` |
 
 ## Design
 
@@ -69,7 +69,7 @@ The encoder adapter derives FFmpeg PTS from `timestamp_us * 90 / 1000`.
 
 `RuntimeCodecProbe::probe` checks a cache keyed by:
 
-- Encoder/decoder direction.
+- Codec identity.
 - Graphics Arc identity.
 
 The cache stores only a weak Graphics reference and verifies Arc identity before reuse. This prevents stale results after an address is recycled.
@@ -106,7 +106,7 @@ The WebRTC adapter copies bytes into an `Arc` before returning them across the c
 ## Invariants and Failure Handling
 
 - Hardware codec probing is scoped to one concrete Graphics device.
-- Probes cache by direction and device identity, not by codec name alone.
+- Probes cache by codec and device identity, not by codec name alone.
 - Unknown texture formats are unsupported, not silently converted by codec code.
 - Encoded bytes are borrowed only for the `PacketRef` lifetime.
 - The frame and texture dimensions must match the initialized encoder.

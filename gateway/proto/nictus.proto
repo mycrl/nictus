@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package nictus.gateway;
 
+import "google/protobuf/empty.proto";
+
 enum VideoCodec {
     VIDEO_CODEC_H264 = 0;
     VIDEO_CODEC_AV1 = 1;
@@ -32,10 +34,37 @@ message IceServer {
     optional string credential = 3;
 }
 
+enum GameIntegration {
+    GAME_INTEGRATION_WGC = 0;
+    GAME_INTEGRATION_UNREAL_BRIDGE = 1;
+}
+
+// One launchable game advertised by an agent.
+//
+// Game identifiers are unique within an agent. A game either uses the
+// Unreal bridge or is launched and captured by the agent through WGC.
+message AgentGame {
+    string id = 1;
+    string name = 2;
+    GameIntegration integration = 3;
+    VideoCapabilities capabilities = 4;
+}
+
+message DesktopTarget {}
+
+message SessionTarget {
+    oneof target {
+        DesktopTarget desktop = 1;
+        string game = 2;
+    }
+}
+
 message Agent {
     string id = 1;
     string name = 2;
-    VideoCapabilities capabilities = 3;
+    repeated AgentGame games = 3;
+    SessionInfo active_session = 4;
+    optional VideoCapabilities desktop = 5;
 }
 
 message Session {
@@ -43,12 +72,14 @@ message Session {
     string agent = 2;
     VideoSettings settings = 3;
     repeated IceServer ice_servers = 4;
+    SessionTarget target = 5;
 }
 
 message SessionInfo {
     string id = 1;
     string agent = 2;
     VideoSettings settings = 3;
+    SessionTarget target = 4;
 }
 
 message SessionList {
@@ -58,13 +89,16 @@ message SessionList {
 message SessionParams {
     string agent = 1;
     VideoSettings settings = 2;
+    SessionTarget target = 3;
 }
-
-message Empty {}
 
 message RegisterRequest {
     string name = 1;
-    VideoCapabilities capabilities = 2;
+    // Complete selectable game inventory exposed by the agent.
+    repeated AgentGame games = 2;
+    // Desktop capture capabilities. Missing means desktop streaming is
+    // unavailable on this agent.
+    optional VideoCapabilities desktop = 3;
 }
 
 message RegisterResponse {
@@ -84,35 +118,12 @@ message AgentOffline {
     string reason = 2;
 }
 
-message SnapshotUpdated {
-    string agent = 1;
-    uint64 revision = 2;
-}
-
-message Snapshot {
-    bytes jpeg = 1;
-    uint64 revision = 2;
-}
-
-message SnapshotUpload {
-    bytes jpeg = 1;
-}
-
-message SnapshotAck {
-    uint64 revision = 1;
-}
-
-message SnapshotResponse {
-    Snapshot snapshot = 1;
-}
-
 message AgentEvent {
     oneof event {
         AgentList agent_list = 1;
         Agent agent_online = 2;
         Agent agent_updated = 3;
         AgentOffline agent_offline = 4;
-        SnapshotUpdated snapshot_updated = 5;
     }
 }
 
@@ -158,15 +169,13 @@ message SessionBrokerMessage {
 
 service AgentControl {
     rpc Register(RegisterRequest) returns (RegisterResponse);
-    rpc SendHeartbeat(AgentRequest) returns (Empty);
-    rpc UploadSnapshot(SnapshotUpload) returns (SnapshotAck);
+    rpc SendHeartbeat(AgentRequest) returns (google.protobuf.Empty);
 }
 
 service ConsoleControl {
-    rpc ListAgents(Empty) returns (AgentList);
-    rpc ListSessions(Empty) returns (SessionList);
-    rpc WatchEvents(Empty) returns (stream AgentEvent);
-    rpc GetSnapshot(AgentRequest) returns (SnapshotResponse);
+    rpc ListAgents(google.protobuf.Empty) returns (AgentList);
+    rpc ListSessions(google.protobuf.Empty) returns (SessionList);
+    rpc WatchEvents(google.protobuf.Empty) returns (stream AgentEvent);
     rpc OpenSession(stream ConsoleSessionMessage) returns (stream SessionBrokerMessage);
 }
 

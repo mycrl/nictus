@@ -1,15 +1,20 @@
 # Video Capture
 
-> Video capture uses Windows Graphics Capture on a dedicated WinRT thread, rate-limits frames before conversion, and renders each accepted frame into a reusable NV12 graphics texture slot.
+> Video capture uses Windows Graphics Capture on a dedicated WinRT thread for
+> either a monitor or a top-level window, rate-limits frames before conversion,
+> and renders each accepted frame into a reusable NV12 graphics texture slot.
 
 ## Read This When
 
-Read this page before changing monitor discovery, WGC thread setup, frame pacing, texture-slot behavior, capture timestamps, or capture shutdown.
+Read this page before changing monitor/window discovery, WGC thread setup, frame
+pacing, texture-slot behavior, capture timestamps, or capture shutdown.
 
 ## Responsibilities
 
 - Enumerate active monitors and expose stable `MonitorInfo`.
-- Create and control one WGC monitor capture session.
+- Discover game windows by process and expose stable `WindowId`/`WindowInfo`.
+- Represent monitor and window targets through one `CaptureInfo` enum.
+- Create and control one WGC monitor or window capture session.
 - Run the WGC message loop and WinRT apartment on a dedicated thread.
 - Drop excess source or in-flight frames without building latency.
 - Convert the current WGC texture directly into a graphics slot.
@@ -19,10 +24,10 @@ Read this page before changing monitor discovery, WGC thread setup, frame pacing
 
 | Item                             | Path                                   |
 | -------------------------------- | -------------------------------------- |
-| Public monitor and capture types | `core/sender/src/capture/video.rs`     |
+| Public capture target types      | `core/sender/src/capture/video.rs`     |
 | Texture-slot conversion          | `core/sender/src/graphics/texture_slots.rs` |
 | Hardware converter               | `core/sender/src/convert/video.rs`     |
-| Desktop frame sink               | `core/sender/src/desktop.rs`           |
+| Capture frame sink               | `core/sender/src/session/capture.rs`   |
 
 ## Design
 
@@ -47,7 +52,7 @@ The limiter:
 
 ## Implementation
 
-### Monitor Discovery
+### Capture Target Discovery
 
 `list_monitors()` enumerates monitors and obtains:
 
@@ -57,6 +62,15 @@ The limiter:
 - Width, height, virtual-desktop position, refresh rate, and primary flag.
 
 `MonitorId` wraps the native monitor handle and compares by raw handle.
+`CaptureInfo::Monitor(MonitorInfo)` combines that identity with display
+metadata.
+
+`find_window_for_processes()` enumerates visible, capturable top-level windows
+owned by the supplied process identifiers and returns the largest matching
+window. `WindowId` wraps its `HWND`; `WindowInfo` adds title, process ID, and
+current dimensions. `CaptureInfo::Window(WindowInfo)` combines that identity
+with window metadata. Agent WGC sessions use the launched game's Job Object
+process tree as the lookup set.
 
 ### Capture Startup
 
@@ -72,8 +86,9 @@ On the WGC thread, the worker:
 
 1. Initializes a multithreaded WinRT apartment.
 2. Creates a current-thread `DispatcherQueue`.
-3. Activates the `GraphicsCaptureItem` interop factory.
-4. Creates a capture item for the monitor.
+3. Matches the selected `CaptureInfo`: activates the monitor interop factory or
+   converts the window handle into its window capture item.
+4. Creates the selected monitor or window capture item.
 5. Creates `GraphicsCaptureApi` using the shared D3D11 device and immediate context.
 6. Chooses cursor and border settings.
 7. Starts capture and enters a Win32 message loop.
@@ -108,12 +123,13 @@ The sink call is wrapped in `catch_unwind`. A panic is reported as `VideoCapture
 | `capture::initialize_runtime` | Keeps process WinRT available                         |
 | `TextureSlots`                | Reserves and owns the output texture slot             |
 | `HardwareConverter`           | D3D11 Video Processor scaling and BGRA/RGBA-to-NV12 conversion |
-| `desktop::DesktopVideoSink`   | Assigns Unix/RTP timestamps and submits the frame     |
+| `session::capture::CaptureVideoSink` | Assigns Unix/RTP timestamps and submits the frame |
 | librtc / FFmpeg               | Retains texture ownership through encoding            |
 
 ## Invariants and Failure Handling
 
 - WGC frame textures never leave the callback as raw borrowed handles.
+- Monitor and window targets share the same conversion, pacing, and sink path.
 - Frame limiting occurs before GPU conversion.
 - No code waits for a slot.
 - A slot stays occupied until the final `Arc<Texture>` is dropped.
@@ -128,10 +144,11 @@ cargo build -p nictus-agent
 cargo clippy -p nictus-core -p nictus-agent --all-targets -- -D warnings
 ```
 
-WGC behavior, multi-monitor selection, cursor visibility, and frame pacing require user validation on Windows.
+WGC behavior, monitor/window selection, cursor visibility, and frame pacing
+require user validation on Windows.
 
 ## Related Documents
 
 - [Texture slots and ownership](../graphics/textures.md)
 - [Video conversion](../convert/video.md)
-- [Desktop media session](../sdk/desktop-session.md)
+- [Capture media session](../sdk/capture-session.md)

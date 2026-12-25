@@ -21,8 +21,8 @@ Read this page before changing SDK startup, adapter selection, GPU ownership, mu
 | ----------------------------------- | --------------------------------- |
 | Public lifecycle                    | `core/sender/src/lib.rs`          |
 | WinRT runtime setup                 | `core/sender/src/capture/mod.rs`  |
-| librtc initialization and ABI check | `core/sender/src/streamer/mod.rs` |
-| Encoder catalog                     | `core/sender/src/adapter.rs`      |
+| librtc initialization and ABI check | `core/sender/src/rtc/mod.rs` |
+| Encoder catalog                     | `core/sender/src/session/encoder.rs` |
 | Shared graphics                     | `core/sender/src/graphics/mod.rs` |
 
 ## Design
@@ -77,17 +77,18 @@ let nictus = Nictus::new_with_adapter_selection(AdapterSelection::Auto)?;
 
 `Nictus::create_media_session` validates the request, chooses an encoder implementation, creates video and optional audio tracks, creates a peer connection, and installs the observer and input data-channel path.
 
-`Nictus::create_desktop_media_session` performs the same core construction and additionally:
+`Nictus::create_capture_media_session` performs the same core construction and additionally:
 
-1. Sets `audio_enabled` according to the desktop audio configuration.
-2. Attaches WGC, system audio, and optional input after the core session exists.
+1. Selects a monitor or window through `CaptureInfo`.
+2. Sets `audio_enabled` according to the capture audio configuration.
+3. Attaches WGC, system audio, and optional input after the core session exists.
 
-Desktop sessions share the core encoder-selection policy. An explicitly requested `VideoCodec::Fallback` is accepted only for H.264; automatic selection prefers hardware and falls back to x264 only when an H.264 session has no usable hardware encoder. AV1 and HEVC never select a software fallback.
+Capture sessions share the core encoder-selection policy. An explicitly requested `VideoCodec::Fallback` is accepted only for H.264; automatic selection prefers hardware and falls back to x264 only when an H.264 session has no usable hardware encoder. AV1 and HEVC never select a software fallback.
 
 ### Shutdown Sequence
 
 ```text
-drop DesktopMediaSession / MediaSession values
+drop CaptureMediaSession / MediaSession values
   -> drop all Nictus instances
   -> nictus_core::shutdown()
 ```
@@ -99,7 +100,7 @@ drop DesktopMediaSession / MediaSession values
 - `Graphics` owns the D3D11 device and immediate context.
 - `VideoCodecCatalog` probes available encoder implementations on that Graphics device.
 - `MediaSession` retains the shared Graphics Arc for the lifetime of its encoder factory.
-- `DesktopMediaSession` shares the Graphics device with capture texture slots and conversion.
+- `CaptureMediaSession` shares the Graphics device with capture texture slots and conversion.
 
 ## Invariants and Failure Handling
 
@@ -120,6 +121,6 @@ drop DesktopMediaSession / MediaSession values
 ## Related Documents
 
 - [MediaSession](media-session.md)
-- [Desktop media session](desktop-session.md)
+- [Capture media session](capture-session.md)
 - [Graphics](../graphics/graphics.md)
 - [Lifecycle and threading](../../../architecture/lifecycle.md)

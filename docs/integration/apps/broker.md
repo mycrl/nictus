@@ -4,14 +4,15 @@
 
 ## Read This When
 
-Read this page before changing Broker startup arguments, HTTP/WebSocket routes, TLS, ICE servers, Agent timeouts, session validation, or preview storage.
+Read this page before changing Broker startup arguments, HTTP/WebSocket routes,
+TLS, ICE servers, Agent timeouts, desktop/game occupancy, or session validation.
 
 ## Responsibilities
 
 - Serve Console static files and application routes.
 - Expose Console and Agent WebSocket endpoints.
-- Maintain in-memory Agent, session, preview, and Console event state.
-- Validate Agent capabilities and session requests.
+- Maintain in-memory Agent, target occupancy, session, and Console event state.
+- Validate desktop/game capabilities and session requests.
 - Bridge Gateway signaling between Console and Agent.
 - Remove disconnected or timed-out Agents.
 - Optionally terminate HTTPS/WSS.
@@ -163,10 +164,9 @@ shutdown.
 - Agents by assigned UUID.
 - Consoles by numeric connection ID.
 - Sessions by assigned UUID.
-- Cached JPEG previews and revisions.
 
-Agent liveness is updated by heartbeats and snapshot uploads. A five-second
-maintenance loop removes Agents whose `last_seen` exceeds `--agent-timeout`.
+Agent liveness is updated by heartbeats. A five-second maintenance loop removes
+Agents whose `last_seen` exceeds `--agent-timeout`.
 
 ### Session Validation
 
@@ -174,22 +174,30 @@ The Broker rejects a session when:
 
 - FPS, bitrate, width, or height is zero.
 - The Agent is unknown or has no attached transport.
+- Desktop is not advertised by the Agent, or the selected game is not in its
+  inventory.
 - The Agent already has an active session.
-- Codec, resolution, or FPS is outside advertised capabilities.
+- Codec, resolution, or FPS is outside the selected target's capabilities.
 
 Valid sessions receive the Broker ICE list and are bridged to the Agent Gateway
 stream.
 
+An Agent may advertise desktop and multiple games, but the Broker permits only
+one active session per Agent. Desktop and games share that slot; another target
+cannot start until the active session closes. When a session is reserved or
+released, the Broker adds or clears `Agent.activeSession`, including its
+selected `SessionTarget`, and broadcasts `agentUpdated`.
+
 ### Media Boundary
 
-Video and audio do not pass through the Broker. Only discovery, previews, SDP,
-ICE, and control-plane events use HTTP/WebSocket.
+Video and audio do not pass through the Broker. Only discovery, SDP, ICE, and
+control-plane events use HTTP/WebSocket.
 
 ## Collaborators
 
 | Collaborator | Interaction                                                |
 | ------------ | ---------------------------------------------------------- |
-| Agent        | Registration, heartbeat, preview upload, session signaling |
+| Agent        | Registration, heartbeat, session signaling                  |
 | Console      | Asset delivery, discovery events, session signaling        |
 | Gateway      | Protorpc services, yamux streams, public protocol types    |
 
@@ -197,9 +205,10 @@ ICE, and control-plane events use HTTP/WebSocket.
 
 - TLS certificate and key must be supplied together.
 - The reference Broker allows one active session per Agent.
+- Switching between desktop and games requires closing the current session
+  first.
 - Session requests cannot bypass advertised capabilities.
 - Agent disconnect or timeout removes associated sessions.
-- Preview snapshots are cached in memory and revisioned.
 - Media remains peer-to-peer.
 
 ## Change Checklist

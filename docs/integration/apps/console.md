@@ -8,8 +8,9 @@ Read this page before changing Console routes, stream URL parameters, Gateway re
 
 ## Responsibilities
 
-- Display live Agents from Gateway.
-- Respect Agent codec, resolution, and frame-rate capabilities.
+- Display live Agent nodes with optional desktop and game cards.
+- Respect the selected desktop or game target's codec, resolution, and
+  frame-rate capabilities.
 - Navigate to a stream session with explicit settings.
 - Create Gateway and `@nictus/core` runtime objects.
 - Supply the canvas required by the SDK.
@@ -35,7 +36,7 @@ The Console has no persistent server-side configuration file. Configuration is
 split between:
 
 - The Broker origin that served the application.
-- Agent capabilities returned by Gateway.
+- Agent and per-game capabilities returned by Gateway.
 - Stream URL query parameters.
 - In-page controls.
 
@@ -55,6 +56,8 @@ No separate Console signaling endpoint is required.
 | Parameter | Values or meaning                |
 | --------- | -------------------------------- |
 | `agent`   | Selected Agent ID                |
+| `target`  | `desktop` or `game`              |
+| `game`    | Required when `target=game`      |
 | `codec`   | `h264`, `hevc`, or `av1`         |
 | `width`   | Positive output width            |
 | `height`  | Positive output height           |
@@ -64,11 +67,12 @@ No separate Console signaling endpoint is required.
 Example:
 
 ```text
-/stream?agent=<id>&codec=h264&width=1920&height=1080&fps=60&bitrate=3000
+/stream?agent=<id>&target=desktop&codec=h264&width=1920&height=1080&fps=60&bitrate=3000
+/stream?agent=<id>&target=game&game=<id>&codec=av1&width=1920&height=1080&fps=60&bitrate=8000
 ```
 
-The Agent page generates this URL only from capabilities advertised by the
-selected Agent.
+The Agent page generates this URL only from the selected desktop or game
+target's advertised capabilities. A desktop URL must not include `game`.
 
 ### Runtime Settings
 
@@ -115,12 +119,15 @@ Local outbound WebSocket bytes are queued until the socket opens.
 
 ### Agent Discovery
 
-The Agents page consumes `AgentList`, `AgentOnline`, `AgentUpdated`,
-`AgentOffline`, and `SnapshotUpdated` events. It also queries active sessions to
-prevent connecting to an already occupied Agent.
+The Agents page consumes `AgentList`, `AgentOnline`, `AgentUpdated`, and
+`AgentOffline` events. Each Agent node renders an optional desktop card followed
+by its game cards. Game cards show an integration badge; desktop is marked as
+the desktop target. Both expose output settings and a stream action.
 
-Snapshot bytes are displayed through object URLs, and previous URLs are revoked
-when Agents disappear or snapshots are replaced.
+`Agent.activeSession` drives occupancy. When desktop or one game is active, that
+card is marked running and every other card on the same Agent is disabled until
+the session closes. The Broker broadcasts `AgentUpdated` whenever occupancy
+changes, so multiple open Consoles converge on the same state.
 
 ### Stream Creation
 
@@ -159,10 +166,16 @@ Lock state through media events.
 ## Invariants and Failure Handling
 
 - Discovery and stream choices use real Agent capabilities.
+- Settings come from the selected desktop capabilities or
+  `AgentGame.capabilities`.
 - The Console does not invent codecs, resolutions, frame rates, or statistics.
+- An Agent node permits one running desktop or game card; the Broker enforces
+  the same invariant independently of the UI.
 - The application owns output DOM lifecycle; the SDK owns media binding.
 - Input remains disabled until explicitly enabled by the user.
 - Session creation failure removes generated output elements.
+- Gateway RPC error wrappers are reduced to their human-readable message
+  before the error page renders them.
 - Reconnect stops when there are no discovery listeners or the runtime closes.
 - HTTPS automatically selects WSS for the Console signaling socket.
 

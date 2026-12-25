@@ -7,7 +7,7 @@
  * Unreal-facing owner for the process-level Nictus sender runtime.
  *
  * Create one runtime on the graphics adapter used by the Unreal RHI, then
- * create one session per media connection. The runtime is independent from
+ * create one raw session per media connection. The runtime is independent from
  * Nictus Gateway and does not act as an Agent.
  */
 class NICTUSCORE_API FNictusCoreRuntime final

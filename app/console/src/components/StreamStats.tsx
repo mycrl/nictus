@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
-import type { MediaSessionState, StreamStats, VideoSettings } from "@nictus/core";
+import type { VideoSettings } from "@nictus/gateway";
+import type { MediaSessionState, StreamStats } from "@nictus/core";
 
 export type StatsMode = "off" | "compact" | "full";
 

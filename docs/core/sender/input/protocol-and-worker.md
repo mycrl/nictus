@@ -21,8 +21,8 @@ Read this page before changing input messages, keyboard/mouse fields, queue size
 | Protocol and worker   | `core/sender/src/input/mod.rs`     |
 | Cursor monitor        | `core/sender/src/input/cursor.rs`  |
 | USB/IP HID            | `core/sender/src/input/service.rs` |
-| Session input channel | `core/sender/src/session.rs`       |
-| Desktop attachment    | `core/sender/src/desktop.rs`       |
+| Session input channel | `core/sender/src/session/mod.rs`    |
+| Capture attachment    | `core/sender/src/session/capture.rs` |
 
 ## Design
 
@@ -82,7 +82,7 @@ The browser uses this state to choose absolute positioning or Pointer Lock plus 
 5. Receives messages with a 100 ms timeout so shutdown is observable.
 6. Calls `Input::send` for each message.
 
-The worker owns the `Input` service. `DesktopMediaSession` retains the worker and stops it first during teardown.
+The worker owns the `Input` service. `CaptureMediaSession` retains the worker and stops it first during teardown.
 
 ### Standalone Input API
 
@@ -137,4 +137,4 @@ Update the receiver protocol page whenever a field name or variant changes.
 
 - [USB/IP HID](usbip-hid.md)
 - [Receiver input protocol](../../receiver/input/input.md)
-- [Desktop media session](../sdk/desktop-session.md)
+- [Capture media session](../sdk/capture-session.md)

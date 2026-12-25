@@ -10,11 +10,15 @@ Read this page before changing the public browser API, configuration fields, out
 
 ### `Nictus`
 
-- Accept one `MediaSessionProvider`.
+- Track sessions created with an application-supplied `MediaSessionProvider`.
 - Create sessions without starting negotiation.
 - Track active sessions by session ID.
 - Close one or all sessions.
 - Leave provider ownership with the application.
+
+The application binds discovery, routing, and target selection inside each
+provider. The receiver passes only the signaling input stream to
+`provider.createSession`.
 
 ### `MediaSession`
 
@@ -69,7 +73,7 @@ It republishes `controlchange`, `hostcursorchange`, `pointercapturechange`,
 `Nictus.createMediaSession`:
 
 1. Rejects use after `Nictus.close()`.
-2. Calls `MediaSession.open`.
+2. Calls `MediaSession.open` with the caller-supplied provider.
 3. Closes the new session if the registry closed during creation.
 4. Stores the session by ID.
 5. Removes it when the session emits `close`.
@@ -78,7 +82,8 @@ It republishes `controlchange`, `hostcursorchange`, `pointercapturechange`,
 
 1. Creates `MediaOutputController` from the provider, optional synchronous frame
    processor, or an ordered asynchronous processor list.
-2. Opens `MediaSessionBackend`.
+2. Opens `MediaSessionBackend` and lets the application provider create the
+   signaling session.
 3. Closes output controller if backend creation fails.
 4. Constructs the media facade and event forwarding.
 

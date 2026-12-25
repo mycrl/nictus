@@ -67,14 +67,38 @@ export type Signal =
     | { kind: "answer"; value: SdpDescription }
     | { kind: "iceCandidate"; value: IceCandidate };
 
+/** How an agent obtains and streams one game. */
+export type GameIntegration = "wgc" | "unrealBridge";
+
+/** One launchable game exposed by an agent. */
+export interface AgentGame {
+    /** Stable game identifier unique within the owning agent. */
+    id: string;
+    /** Human-readable game name. */
+    name: string;
+    /** Integration used to run and stream this game. */
+    integration: GameIntegration;
+    /** Video choices accepted for this game. */
+    capabilities: VideoCapabilities;
+}
+
+/** Selectable desktop or game source for one session. */
+export type SessionTarget =
+    | { kind: "desktop" }
+    | { kind: "game"; game: string };
+
 /** Public information about one connected agent. */
 export interface Agent {
     /** Stable broker-assigned identifier. */
     id: string;
     /** Human-readable agent name. */
     name: string;
-    /** Encoder capabilities advertised by the agent. */
-    capabilities: VideoCapabilities;
+    /** Desktop capture choices, when desktop streaming is enabled. */
+    desktop?: VideoCapabilities;
+    /** Launchable games exposed by the agent. */
+    games: AgentGame[];
+    /** Session currently owning the agent, if any. */
+    activeSession?: SessionInfo;
 }
 
 /** Immutable broker-created session metadata. */
@@ -83,6 +107,8 @@ export interface Session {
     id: string;
     /** Identifier of the agent bound to this session. */
     agent: string;
+    /** Selected desktop or game source. */
+    target: SessionTarget;
     /** Settings selected when the session was created. */
     settings: VideoSettings;
     /** ICE servers shared by the console and agent peers. */
@@ -95,6 +121,8 @@ export interface SessionInfo {
     id: string;
     /** Identifier of the agent bound to this session. */
     agent: string;
+    /** Selected desktop or game source. */
+    target: SessionTarget;
     /** Settings selected when the session was created. */
     settings: VideoSettings;
 }
@@ -103,6 +131,8 @@ export interface SessionInfo {
 export interface SessionParams {
     /** Agent that should own the session. */
     agent: string;
+    /** Selected desktop or game source. */
+    target: SessionTarget;
     /** Requested video settings. */
     settings: VideoSettings;
 }
@@ -116,9 +146,7 @@ export type AgentEvent =
     /** An existing agent changed its public capability set. */
     | { kind: "agentUpdated"; value: { agent: Agent } }
     /** An agent disconnected or stopped sending heartbeats. */
-    | { kind: "agentOffline"; value: { agent: string; reason: string } }
-    /** An agent uploaded a newer preview image revision. */
-    | { kind: "snapshotUpdated"; value: { agent: string; revision: number } };
+    | { kind: "agentOffline"; value: { agent: string; reason: string } };
 
 /** One active bidirectional session channel. */
 export interface SessionConnection {
@@ -333,15 +361,6 @@ export class Gateway {
 
         this.disposed = true;
         this.gateway.free();
-    }
-
-    /**
-     * Returns the latest preview image cached by the broker.
-     *
-     * `undefined` means the agent is valid but has not uploaded a preview yet.
-     */
-    public async getSnapshot(agentId: string): Promise<Uint8Array | undefined> {
-        return this.gateway.get_snapshot(agentId);
     }
 
     /** Returns a point-in-time list of currently connected agents. */

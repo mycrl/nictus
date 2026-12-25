@@ -21,7 +21,7 @@ Read this page before changing audio devices, sample formats, channel layouts, c
 | ---------------------- | ---------------------------------- |
 | Audio capture          | `core/sender/src/capture/audio.rs` |
 | FFmpeg audio converter | `core/sender/src/convert/audio.rs` |
-| Desktop audio sink     | `core/sender/src/desktop.rs`       |
+| Capture audio sink     | `core/sender/src/session/capture.rs` |
 
 ## Design
 
@@ -119,5 +119,5 @@ Device selection, loopback, sample-format coverage, and audible output require u
 ## Related Documents
 
 - [Audio conversion](../convert/audio.md)
-- [Desktop media session](../sdk/desktop-session.md)
-- [Track and media ownership](../streamer/tracks-media.md)
+- [Capture media session](../sdk/capture-session.md)
+- [Track and media ownership](../rtc/tracks-media.md)

@@ -4,13 +4,13 @@ import {
     type Agent,
     type AgentEvent,
     type SessionInfo,
+    type SessionParams,
 } from "@nictus/gateway";
 
 import {
     type AsyncFrameTextureProcessor,
     type CanvasOutputProvider,
     type MediaSession,
-    type SessionParams,
     MediaSessionConfig,
     Nictus,
 } from "@nictus/core";
@@ -148,7 +148,6 @@ interface GatewayClientApi {
     onAgentsEvent(handler: (event: AgentEvent) => void): () => void;
     getAgents(): Promise<Agent[]>;
     getSessions(): Promise<SessionInfo[]>;
-    getSnapshot(agentId: string): Promise<Uint8Array | undefined>;
     openSession(
         params: SessionParams,
         output: CanvasOutputProvider,
@@ -195,16 +194,12 @@ class GatewayRuntime implements GatewayClientApi {
         return (await this.ensureGateway()).getSessions();
     }
 
-    public async getSnapshot(agentId: string): Promise<Uint8Array | undefined> {
-        return (await this.ensureGateway()).getSnapshot(agentId);
-    }
-
     public async openSession(
         params: SessionParams,
         output: CanvasOutputProvider,
         options: SessionOpenOptions = {},
     ): Promise<MediaSession> {
-        await this.ensureGateway();
+        const gateway = await this.ensureGateway();
 
         const session = await this.service!.createMediaSession(
             new MediaSessionConfig({
@@ -213,7 +208,9 @@ class GatewayRuntime implements GatewayClientApi {
                 inputElement: options.inputElement,
                 asyncFrameProcessors: options.asyncFrameProcessors,
             }),
-            params,
+            {
+                createSession: (input) => gateway.createSession(params, input),
+            },
             {},
         );
 
@@ -282,7 +279,7 @@ class GatewayRuntime implements GatewayClientApi {
                 }
 
                 this.gateway = gateway;
-                this.service = new Nictus(gateway);
+                this.service = new Nictus();
                 this.reconnectAttempt = 0;
 
                 return gateway;

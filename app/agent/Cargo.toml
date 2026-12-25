@@ -14,8 +14,11 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 futures-channel = "0.3"
 futures-util = { workspace = true }
+garde = { version = "0.23", features = ["derive"] }
+getrandom = "0.4"
 nictus-gateway = { workspace = true }
 nictus-core = { workspace = true }
+parking_lot = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = [
     "ring",
     "std",
@@ -23,6 +26,8 @@ rustls = { version = "0.23", default-features = false, features = [
 ] }
 rustls-pemfile = "2.2"
 serde = { workspace = true }
+serde_json = { workspace = true }
+toml = "0.9"
 tokio = { workspace = true }
 tokio-tungstenite = { version = "0.29", features = [
     "connect",
@@ -30,7 +35,14 @@ tokio-tungstenite = { version = "0.29", features = [
 ] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
 url = { version = "2.5", features = ["serde"] }
 webpki-roots = "1.0"
 tracing-layer-win-eventlog = "1.0.1"
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }

@@ -203,7 +203,7 @@ yarn build:console
 
 Shader compilation and visual output require browser validation by the user
 on the target GPU/browser. Compare the RCAS result against the previous
-unsharp implementation on text, game edges, low-bitrate blocking, and UI
+unsharp implementation on text, detailed edges, low-bitrate blocking, and UI
 details before changing its defaults.
 
 ## Related Documents

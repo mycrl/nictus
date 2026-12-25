@@ -3,10 +3,14 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "setup": "node build.js setup",
-        "build": "node build.js build",
-        "build:gateway": "node build.js gateway",
-        "build:console": "yarn workspace @nictus/console build"
+        "setup": "node build.ts setup",
+        "build": "node build.ts build",
+        "build:gateway": "node build.ts gateway",
+        "build:console": "yarn workspace @nictus/console build",
+        "check:build": "tsc -p tsconfig.json"
+    },
+    "engines": {
+        "node": ">=22.18.0"
     },
     "workspaces": [
         "./app/console",
@@ -14,6 +18,8 @@
         "./core/receiver"
     ],
     "devDependencies": {
-        "commander": "15.1.0"
+        "@types/node": "22.20.8",
+        "commander": "15.1.0",
+        "typescript": "6.0.3"
     }
 }

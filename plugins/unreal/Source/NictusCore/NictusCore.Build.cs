@@ -38,7 +38,7 @@ public class NictusCore : ModuleRules
         foreach (string RuntimeFile in Directory.GetFiles(RuntimeDirectory, "*.dll"))
         {
             RuntimeDependencies.Add(
-                "$(PluginDir)/ThirdParty/Nictus/Bin/Win64/" + Path.GetFileName(RuntimeFile),
+                "$(BinaryOutputDir)/" + Path.GetFileName(RuntimeFile),
                 RuntimeFile);
         }
     }

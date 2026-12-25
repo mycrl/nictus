@@ -94,6 +94,12 @@ class D3D12SharedRing final
         return FenceHandle;
     }
 
+    /** Returns whether the ring GPU queue has completed the fence value. */
+    bool is_fence_complete(std::uint64_t value) const
+    {
+        return Fence != nullptr && Fence->GetCompletedValue() >= value;
+    }
+
     /** Returns the configured width. */
     std::uint32_t width() const noexcept
     {

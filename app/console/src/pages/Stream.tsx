@@ -9,9 +9,8 @@ import {
     type MediaSessionState,
     type StreamStats,
     type VideoEnhancementState,
-    type VideoCodec,
-    type VideoSettings,
 } from "@nictus/core";
+import type { SessionTarget, VideoCodec, VideoSettings } from "@nictus/gateway";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { StreamControls } from "../components/StreamControls";
 import { StreamStatsOverlay, type StatsMode } from "../components/StreamStats";
@@ -19,6 +18,7 @@ import { gatewayClient } from "../services/gateway";
 
 interface StreamRequest {
     agent: string;
+    target: SessionTarget;
     settings: VideoSettings;
 }
 
@@ -80,6 +80,7 @@ export default function StreamPage() {
             .openSession(
                 {
                     agent: request.agent,
+                    target: request.target,
                     settings: request.settings,
                 },
                 provideOutput,
@@ -97,7 +98,7 @@ export default function StreamPage() {
 
                 stream = opened;
                 connection.current = opened;
-                setSettings(opened.session.settings);
+                setSettings(request.settings);
                 setConnectionState(opened.state);
                 setAudioEnabled(opened.media.audioEnabled);
                 setVideoEnhancementState(opened.media.videoEnhancementState);
@@ -145,8 +146,7 @@ export default function StreamPage() {
 
                 handleError = (event: Event) => {
                     if (active) {
-                        const reason = (event as CustomEvent<Error>).detail;
-                        setError(reason.message);
+                        setError(errorMessage((event as CustomEvent<unknown>).detail));
                     }
                 };
 
@@ -182,7 +182,7 @@ export default function StreamPage() {
             .catch((reason: unknown) => {
                 if (active) {
                     output.replaceChildren();
-                    setError(reason instanceof Error ? reason.message : String(reason));
+                    setError(errorMessage(reason));
                 }
             });
 
@@ -345,11 +345,7 @@ export default function StreamPage() {
                     <LanguageSwitcher compact />
                 </div>
                 <div className='w-full max-w-xl border border-zinc-800 bg-zinc-950 p-6'>
-                    <div className='text-[10px] font-bold tracking-[0.2em] text-rose-400 uppercase'>
-                        {t("stream.sessionFailure")}
-                    </div>
-                    <h1 className='mt-3 text-2xl font-semibold'>{t("stream.unable")}</h1>
-                    <p className='mt-3 text-sm text-zinc-500'>{error}</p>
+                    <p className='break-words text-sm text-zinc-300'>{error}</p>
                     <Link
                         className='mt-6 inline-flex h-9 items-center bg-zinc-100 px-4 text-xs font-semibold text-black'
                         to='/'
@@ -409,14 +405,24 @@ export default function StreamPage() {
 
 function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined {
     const agent = params.get("agent")?.trim();
+    const targetKind = params.get("target")?.trim();
+    const game = params.get("game")?.trim();
     const codec = parseCodec(params.get("codec"));
     const width = parsePositiveInteger(params.get("width"));
     const height = parsePositiveInteger(params.get("height"));
     const fps = parsePositiveInteger(params.get("fps"));
     const bitrateKbps = parsePositiveInteger(params.get("bitrate"));
 
+    let target: SessionTarget | undefined;
+    if (targetKind === "desktop" && !game) {
+        target = { kind: "desktop" };
+    } else if (targetKind === "game" && game) {
+        target = { kind: "game", game };
+    }
+
     if (
         !agent ||
+        !target ||
         !codec ||
         width === undefined ||
         height === undefined ||
@@ -428,6 +434,7 @@ function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined 
 
     return {
         agent,
+        target,
         settings: {
             codec,
             resolution: {
@@ -452,4 +459,89 @@ function parsePositiveInteger(value: string | null): number | undefined {
     const parsed = Number(value);
 
     return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function errorMessage(error: unknown): string {
+    let value = error;
+
+    for (let depth = 0; depth < 8; depth += 1) {
+        if (value instanceof Error) {
+            value = value.message;
+        } else if (
+            typeof value === "object" &&
+            value !== null &&
+            "message" in value &&
+            typeof value.message === "string"
+        ) {
+            value = value.message;
+        }
+
+        if (typeof value !== "string") {
+            return String(value);
+        }
+
+        const text = value.trim();
+        const unwrapped = unwrapDebugError(text);
+        if (unwrapped !== undefined) {
+            value = unwrapped;
+            continue;
+        }
+
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(text);
+        } catch {
+            return text;
+        }
+
+        const message = unwrapRpcError(parsed);
+        if (message === undefined) {
+            return text;
+        }
+
+        value = message;
+    }
+
+    return typeof value === "string" ? value : String(value);
+}
+
+function unwrapDebugError(text: string): string | undefined {
+    const match =
+        /^(?:RawMessage|Custom)\(("(?:[^"\\]|\\.)*")\)$/s.exec(text) ??
+        /^Io\(RpcIoError \{ kind: "[^"]*", message: ("(?:[^"\\]|\\.)*") \}\)$/s.exec(
+            text,
+        );
+    if (!match) {
+        return undefined;
+    }
+
+    try {
+        return JSON.parse(match[1]) as string;
+    } catch {
+        return undefined;
+    }
+}
+
+function unwrapRpcError(value: unknown): string | undefined {
+    if (typeof value !== "object" || value === null) {
+        return undefined;
+    }
+
+    const error = value as Record<string, unknown>;
+    if (typeof error.RawMessage === "string") {
+        return error.RawMessage;
+    }
+
+    if (typeof error.Custom === "string") {
+        return error.Custom;
+    }
+
+    if (typeof error.Io === "object" && error.Io !== null) {
+        const message = (error.Io as Record<string, unknown>).message;
+        if (typeof message === "string") {
+            return message;
+        }
+    }
+
+    return undefined;
 }

@@ -106,7 +106,7 @@ Injected reports enter a native HID queue limited to 64 reports. If full, the ol
 | Input worker          | Serially calls the HID service on one thread |
 | Browser receiver      | Produces matching keyboard/mouse messages    |
 | Windows Raw Input     | Sees a real synthetic USB keyboard and mouse |
-| `DesktopMediaSession` | Owns the input worker and triggers teardown  |
+| `CaptureMediaSession` | Owns the input worker and triggers teardown  |
 
 ## Invariants and Failure Handling
 

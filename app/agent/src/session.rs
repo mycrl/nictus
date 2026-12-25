@@ -1,29 +1,41 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use futures_channel::mpsc::Sender;
 use futures_util::StreamExt;
 use nictus_core::{
     Nictus,
-    adapter::VideoCodecCatalog,
     capture::audio::{AudioCaptureOptions, list_audio_devices},
+    capture::video::{CaptureInfo, WindowId, find_window_for_processes, list_monitors},
     codec::{VideoCodec as VideoCodecImplementation, VideoCodecId},
-    desktop::{DesktopMediaSession, DesktopMediaSessionConfig},
     graphics::Graphics,
+    rtc::VideoResolution,
     session::{
         self, IceCandidate, IceServer, SessionDescription, SessionDescriptionType, SessionInfo,
         VideoSettings,
+        capture::{CaptureMediaSession, CaptureMediaSessionConfig},
+        encoder::VideoCodecCatalog,
     },
-    streamer::VideoResolution,
 };
 
 use nictus_gateway::{
     self as gateway, RTCIceCandidate, RTCSessionDescription, RTCSessionDescriptionType,
+    SignalInput, SignalOutput,
 };
 
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use parking_lot::Mutex;
+use tokio::sync::{
+    OwnedSemaphorePermit,
+    mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+};
+use windows::Win32::Foundation::HWND;
 
-use crate::{Args, monitor::Monitor};
+use crate::{
+    config::Config,
+    game::{GameDefinition, GameProcess, activate_window, is_window_open},
+};
+
+const ICE_CANDIDATE_POOL_SIZE: u8 = 4;
 
 pub trait Convert<T>: Sized {
     /// Converts this type into the (usually inferred) input type.
@@ -168,14 +180,14 @@ impl Convert<SessionInfo> for gateway::Session {
     }
 }
 
-impl Args {
+impl Config {
     fn encoder_implementation(
         &self,
         codec_id: VideoCodecId,
         graphics: &Arc<Graphics>,
     ) -> Result<Option<VideoCodecImplementation>> {
-        let Some(selected) = self.stream_codecs.iter().find(|it| it.id == codec_id) else {
-            return Err(anyhow!("codec {codec_id:?} is disabled in stream_codecs"));
+        let Some(selected) = self.codecs.iter().find(|it| it.id == codec_id) else {
+            return Err(anyhow!("codec {codec_id:?} is disabled in codecs"));
         };
 
         let Some(ref name) = selected.encoder else {
@@ -192,6 +204,94 @@ impl Args {
     }
 }
 
+/// Lazily initialized WGC capture runtime shared by desktop and game sessions.
+#[derive(Clone)]
+pub struct WgcRuntime {
+    config: Config,
+    nictus: Arc<Mutex<Option<Arc<Nictus>>>>,
+}
+
+impl WgcRuntime {
+    pub fn new(config: Config) -> Self {
+        Self {
+            config,
+            nictus: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// Opens the primary display as one desktop media session.
+    pub fn open_desktop_session(
+        &self,
+        input: SignalInput,
+        session: gateway::Session,
+        permit: OwnedSemaphorePermit,
+    ) -> Result<SignalOutput> {
+        if !self.config.capture.monitor.enabled {
+            bail!("desktop streaming is disabled on this agent");
+        }
+
+        let nictus = self.nictus()?;
+        tracing::info!(session_id = %session.id, "opening desktop media session");
+
+        let (output, receiver) = futures_channel::mpsc::channel(32);
+        AgentMediaSession::spawn(output, input, session, &self.config, nictus, None, permit)?;
+
+        Ok(Box::pin(receiver.map(Ok)) as SignalOutput)
+    }
+
+    /// Launches one WGC game and opens its media session while retaining the
+    /// single-session permit.
+    pub fn open_game_session(
+        &self,
+        definition: GameDefinition,
+        input: SignalInput,
+        session: gateway::Session,
+        permit: OwnedSemaphorePermit,
+    ) -> Result<SignalOutput> {
+        let nictus = self.nictus()?;
+
+        tracing::info!(
+            game_id = %definition.id,
+            game = %definition.executable.display(),
+            session_id = %session.id,
+            "launching WGC game for session"
+        );
+
+        let process =
+            GameProcess::launch_without_bridge(&definition.executable, &definition.arguments)?;
+        let (output, receiver) = futures_channel::mpsc::channel(32);
+        AgentMediaSession::spawn(
+            output,
+            input,
+            session,
+            &self.config,
+            nictus,
+            Some(process),
+            permit,
+        )?;
+
+        Ok(Box::pin(receiver.map(Ok)) as SignalOutput)
+    }
+
+    fn nictus(&self) -> Result<Arc<Nictus>> {
+        let mut cached = self.nictus.lock();
+        if let Some(nictus) = cached.as_ref() {
+            return Ok(nictus.clone());
+        }
+
+        if !nictus_core::initialize() {
+            bail!("failed to initialize the Nictus SDK for WGC capture");
+        }
+
+        let nictus = Arc::new(Nictus::new_with_adapter_selection(
+            self.config.graphics.adapter.clone(),
+        )?);
+        *cached = Some(nictus.clone());
+
+        Ok(nictus)
+    }
+}
+
 /// One agent-side SDK media session running on a dedicated runtime thread.
 pub struct AgentMediaSession;
 
@@ -201,18 +301,21 @@ impl AgentMediaSession {
         output: Sender<gateway::Signal>,
         input: gateway::SignalInput,
         session: gateway::Session,
-        args: &Args,
+        config: &Config,
         nictus: Arc<Nictus>,
+        process: Option<GameProcess>,
+        permit: OwnedSemaphorePermit,
     ) -> Result<()> {
         let session_id = session.id.clone();
 
         std::thread::Builder::new()
             .name(format!("nictus-session-{session_id}"))
             .spawn({
-                let args = args.clone();
+                let config = config.clone();
                 let thread_session_id = session_id.clone();
 
                 move || {
+                    let _permit = permit;
                     let runtime = match tokio::runtime::Builder::new_current_thread()
                         .enable_all()
                         .build()
@@ -231,7 +334,7 @@ impl AgentMediaSession {
 
                     runtime.block_on(async move {
                         let result = async {
-                            AgentMediaSessionRuntime::new(output, session, &args, nictus)
+                            AgentMediaSessionRuntime::new(output, session, &config, nictus, process)
                                 .await?
                                 .run(input)
                                 .await
@@ -254,13 +357,16 @@ impl AgentMediaSession {
     }
 
     fn media_config(
-        args: &Args,
+        config: &Config,
         codec: gateway::VideoCodec,
         graphics: &Arc<Graphics>,
-    ) -> Result<(session::MediaSessionConfig, DesktopMediaSessionConfig)> {
-        let monitor = Monitor::find(args.capture_monitor.as_deref())?;
-        let audio = if args.audio {
-            let device = match (args.audio_device.as_deref(), list_audio_devices()) {
+        target: CaptureInfo,
+    ) -> Result<(session::MediaSessionConfig, CaptureMediaSessionConfig)> {
+        let audio = if config.capture.monitor.audio {
+            let device = match (
+                config.capture.monitor.audio_device.as_deref(),
+                list_audio_devices(),
+            ) {
                 (Some(requested), Ok(devices))
                     if devices.iter().any(|device| device.name == requested) =>
                 {
@@ -296,21 +402,23 @@ impl AgentMediaSession {
         };
 
         let mut media = session::MediaSessionConfig::new();
-        media.ice_candidate_pool_size = args.stream_ice_candidate_pool_size;
-        media.encoder_implementation = args.encoder_implementation(codec.convert(), graphics)?;
+        media.ice_candidate_pool_size = ICE_CANDIDATE_POOL_SIZE;
+        media.encoder_implementation = config.encoder_implementation(codec.convert(), graphics)?;
 
-        let mut desktop = DesktopMediaSessionConfig::new(monitor);
-        desktop.audio = audio;
-        desktop.input_enabled = args.input;
-        desktop.cursor = args.capture_cursor;
-        desktop.draw_border = args.capture_draw_border;
+        let mut capture = CaptureMediaSessionConfig::new(target);
+        capture.audio = audio;
+        capture.input_enabled = config.capture.monitor.input;
+        capture.cursor = config.capture.monitor.cursor;
+        capture.draw_border = config.capture.monitor.draw_border;
 
-        Ok((media, desktop))
+        Ok((media, capture))
     }
 }
 
 struct AgentMediaSessionRuntime {
-    media: DesktopMediaSession,
+    media: CaptureMediaSession,
+    process: Option<GameProcess>,
+    window: Option<WindowId>,
     failures: UnboundedReceiver<String>,
 }
 
@@ -318,19 +426,57 @@ impl AgentMediaSessionRuntime {
     async fn new(
         output: Sender<gateway::Signal>,
         session: gateway::Session,
-        args: &Args,
+        config: &Config,
         nictus: Arc<Nictus>,
+        process: Option<GameProcess>,
     ) -> Result<Self> {
         let session_id = session.id.clone();
+        let (target, process, window) = if let Some(process) = process {
+            let window = wait_for_game_window(&process).await?;
+            let window_id = window.id;
+
+            activate_window(HWND(window_id.raw_hwnd()));
+            tracing::info!(
+                session_id = %session_id,
+                target = ?session.target,
+                title = %window.title,
+                process_id = window.process_id,
+                width = window.width,
+                height = window.height,
+                "attached WGC capture to game window"
+            );
+
+            (CaptureInfo::Window(window), Some(process), Some(window_id))
+        } else {
+            let monitor = list_monitors()
+                .context("failed to enumerate displays")?
+                .into_iter()
+                .find(|monitor| monitor.primary)
+                .context("no active display is available")?;
+
+            tracing::info!(
+                session_id = %session_id,
+                monitor = %monitor.name,
+                width = monitor.width,
+                height = monitor.height,
+                "attached WGC capture to desktop"
+            );
+
+            (CaptureInfo::Monitor(monitor), None, None)
+        };
 
         let (failure_tx, failures) = unbounded_channel();
-        let (media_config, desktop_config) =
-            AgentMediaSession::media_config(args, session.settings.codec, nictus.graphics())?;
+        let (media_config, capture_config) = AgentMediaSession::media_config(
+            config,
+            session.settings.codec,
+            nictus.graphics(),
+            target,
+        )?;
 
         let media = nictus
-            .create_desktop_media_session(
+            .create_capture_media_session(
                 media_config,
-                desktop_config,
+                capture_config,
                 session.convert(),
                 SessionSignaling {
                     outbound: output,
@@ -340,10 +486,18 @@ impl AgentMediaSessionRuntime {
             )
             .await?;
 
-        Ok(Self { media, failures })
+        Ok(Self {
+            media,
+            process,
+            window,
+            failures,
+        })
     }
 
     async fn run(mut self, mut input: gateway::SignalInput) -> Result<()> {
+        let mut check = tokio::time::interval(Duration::from_millis(250));
+        check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
         loop {
             tokio::select! {
                 signal = input.next() => {
@@ -356,8 +510,45 @@ impl AgentMediaSessionRuntime {
                 failure = self.failures.recv() => {
                     return failure.map_or(Ok(()), |message| Err(anyhow::anyhow!(message)));
                 }
+                _ = check.tick() => {
+                    if let (Some(process), Some(window)) = (&self.process, self.window) {
+                        if process.has_exited() {
+                            bail!("game process exited: {}", process.exit_reason());
+                        }
+
+                        if !is_window_open(HWND(window.raw_hwnd())) {
+                            bail!("the captured game window closed");
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+async fn wait_for_game_window(
+    process: &GameProcess,
+) -> Result<nictus_core::capture::video::WindowInfo> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+
+    loop {
+        if process.has_exited() {
+            bail!(
+                "game exited before opening a capture window: {}",
+                process.exit_reason()
+            );
+        }
+
+        let process_ids = process.process_ids()?;
+        if let Some(window) = find_window_for_processes(&process_ids)? {
+            return Ok(window);
+        }
+
+        if tokio::time::Instant::now() >= deadline {
+            bail!("timed out waiting for the game window");
+        }
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 

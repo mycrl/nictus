@@ -1,9 +1,10 @@
 /**
  * Owning C++ wrapper over the Nictus Core native sender ABI.
  *
- * Runtime owns one shared graphics device. Session owns one source-agnostic
- * WebRTC media session. Observer callbacks may run on native worker threads
- * and event payloads are borrowed only for the duration of the callback.
+ * Runtime owns one shared graphics device. RawSession owns one source-agnostic
+ * WebRTC media session fed by application-provided frames. Observer callbacks
+ * may run on native worker threads and event payloads are borrowed only for
+ * the duration of the callback.
  */
 
 #ifndef NICTUS_CORE_HPP
@@ -97,7 +98,7 @@ class Event final
     }
 
   private:
-    friend class Session;
+    friend class RawSession;
 
     explicit Event(const NictusCoreEvent &event) : EventValue(event)
     {
@@ -180,15 +181,15 @@ class Runtime final
     NictusCoreRuntime *Handle = nullptr;
 };
 
-/** Owning RAII handle for one asynchronous sender media session. */
-class Session final
+/** Owning RAII handle for one asynchronous raw sender session. */
+class RawSession final
 {
   public:
-    /** Creates one asynchronous media session. */
-    Session(const Runtime &runtime,
-            const NictusCoreSessionConfig &config,
-            Observer &observer,
-            const NictusCoreOptions *options = nullptr)
+    /** Creates one asynchronous raw media session. */
+    RawSession(const Runtime &runtime,
+               const NictusCoreRawSessionConfig &config,
+               Observer &observer,
+               const NictusCoreOptions *options = nullptr)
         : CallbackContext(std::make_unique<CallbackContextValue>(observer))
     {
         NictusCoreObserver Native = {
@@ -196,7 +197,7 @@ class Session final
             CallbackContext.get(),
             on_event,
         };
-        const auto status = nictus_core_session_create(runtime.native_handle(), &config, options, &Native, &Handle);
+        const auto status = nictus_core_raw_session_create(runtime.native_handle(), &config, options, &Native, &Handle);
         if (status != NictusCoreStatusOk)
         {
             throw Exception(status);
@@ -204,25 +205,25 @@ class Session final
     }
 
     /** Closes the worker and releases the native session. */
-    ~Session()
+    ~RawSession()
     {
         if (Handle != nullptr)
         {
-            nictus_core_session_destroy(Handle);
+            nictus_core_raw_session_destroy(Handle);
         }
     }
 
-    Session(const Session &) = delete;
-    Session &operator=(const Session &) = delete;
+    RawSession(const RawSession &) = delete;
+    RawSession &operator=(const RawSession &) = delete;
 
     /** Moves session ownership while preserving the callback context address. */
-    Session(Session &&other) noexcept
+    RawSession(RawSession &&other) noexcept
         : Handle(std::exchange(other.Handle, nullptr)), CallbackContext(std::move(other.CallbackContext))
     {
     }
 
     /** Replaces session ownership. */
-    Session &operator=(Session &&other) noexcept
+    RawSession &operator=(RawSession &&other) noexcept
     {
         if (this == &other)
         {
@@ -231,7 +232,7 @@ class Session final
 
         if (Handle != nullptr)
         {
-            nictus_core_session_destroy(Handle);
+            nictus_core_raw_session_destroy(Handle);
         }
 
         Handle = std::exchange(other.Handle, nullptr);
@@ -243,13 +244,13 @@ class Session final
     /** Queues local WebRTC offer generation. */
     Status start()
     {
-        return nictus_core_session_start(Handle);
+        return nictus_core_raw_session_start(Handle);
     }
 
     /** Supplies one typed core signal. */
     Status receive_signal(const NictusCoreSignal &signal)
     {
-        return nictus_core_session_receive_signal(Handle, &signal);
+        return nictus_core_raw_session_receive_signal(Handle, &signal);
     }
 
     /** Opens one shared texture slot. */
@@ -260,13 +261,13 @@ class Session final
                         std::uint32_t height,
                         std::uint32_t array_index = 0)
     {
-        return nictus_core_session_bind_texture(Handle, slot_id, shared_handle, format, width, height, array_index);
+        return nictus_core_raw_session_bind_texture(Handle, slot_id, shared_handle, format, width, height, array_index);
     }
 
     /** Opens the shared fence used by every texture slot. */
     Status bind_fence(std::uint64_t shared_handle)
     {
-        return nictus_core_session_bind_fence(Handle, shared_handle);
+        return nictus_core_raw_session_bind_fence(Handle, shared_handle);
     }
 
     /** Submits one engine-completed shared texture. */
@@ -275,20 +276,21 @@ class Session final
                         std::uint64_t release_fence_value,
                         std::uint64_t timestamp_ns)
     {
-        return nictus_core_session_submit_video(Handle, slot_id, wait_fence_value, release_fence_value, timestamp_ns);
+        return nictus_core_raw_session_submit_video(
+            Handle, slot_id, wait_fence_value, release_fence_value, timestamp_ns);
     }
 
     /** Submits exactly 480 frames of interleaved stereo float32 audio. */
     Status submit_audio(std::span<const float> samples, std::int64_t timestamp_ms)
     {
-        return nictus_core_session_submit_audio_f32(
+        return nictus_core_raw_session_submit_audio_f32(
             Handle, samples.data(), static_cast<std::uint64_t>(samples.size()), timestamp_ms);
     }
 
     /** Publishes whether the engine currently renders a host cursor. */
     Status set_host_cursor_visible(bool visible)
     {
-        return nictus_core_session_set_host_cursor_visible(Handle, static_cast<std::uint8_t>(visible));
+        return nictus_core_raw_session_set_host_cursor_visible(Handle, static_cast<std::uint8_t>(visible));
     }
 
     /** Requests asynchronous closure. */
@@ -296,12 +298,12 @@ class Session final
     {
         if (Handle != nullptr)
         {
-            nictus_core_session_close(Handle);
+            nictus_core_raw_session_close(Handle);
         }
     }
 
     /** Returns the native session handle without transferring ownership. */
-    NictusCoreSession *native_handle() const noexcept
+    NictusCoreRawSession *native_handle() const noexcept
     {
         return Handle;
     }
@@ -329,7 +331,7 @@ class Session final
         }
     }
 
-    NictusCoreSession *Handle = nullptr;
+    NictusCoreRawSession *Handle = nullptr;
     std::unique_ptr<CallbackContextValue> CallbackContext;
 };
 

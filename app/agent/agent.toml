@@ -1,0 +1,56 @@
+# Name shown for this Agent node in the Console.
+name = "Nictus Game Agent"
+
+# Video codecs and optional exact encoder names.
+codecs = [
+    { codec = "avc", encoder = "h264_nvenc" },
+    { codec = "hevc", encoder = "hevc_nvenc" },
+    { codec = "av1", encoder = "av1_nvenc" },
+]
+
+[log]
+# Supported outputs: "stdio" and "eventlog".
+enabled = true
+output = "stdio"
+# Supported filters: "off", "error", "warn", "info", "debug", "trace".
+filter = "info"
+
+[broker]
+url = "http://localhost:8080"
+# Optional PEM certificate for a Broker using a private CA.
+# Relative paths are resolved from this configuration file's directory.
+# ca-certificate = "./certs/broker-ca.pem"
+heartbeat-interval = 10
+reconnect-interval = 5
+
+[graphics]
+# "auto", "default", or a case-insensitive DXGI adapter name substring.
+adapter = "auto"
+
+[capture.monitor]
+enabled = true
+cursor = false
+draw-border = false
+resolutions = [
+    { width = 1920, height = 1080 },
+    { width = 1280, height = 720 },
+]
+frame-rates = [30, 60]
+audio = true
+# audio-device = "Speakers (Realtek(R) Audio)"
+input = true
+
+[[capture.games]]
+id = "game-a"
+name = "Game A"
+# Relative executable paths are resolved from this file's directory.
+executable = 'C:\Games\GameA.exe'
+arguments = ["-fullscreen"]
+# Use "wgc" for ordinary games or "unrealBridge" for the Unreal plugin.
+integration = "wgc"
+
+[[capture.games]]
+id = "game-b"
+name = "Game B"
+executable = 'C:\Games\GameB.exe'
+integration = "unrealBridge"

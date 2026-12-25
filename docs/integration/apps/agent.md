@@ -1,159 +1,254 @@
 # Agent
 
-> The Agent is one headless Windows executable configured entirely through command-line options.
+> The Agent is one headless Windows executable that exposes desktop capture
+> and a catalog of launchable games, and runs at most one session at a time.
 
 ## Read This When
 
-Read this page before changing Agent arguments, startup, Broker registration, preview uploads, media-session ownership, or distribution staging.
+Read this page before changing Agent configuration, game registration, WGC
+window capture, Unreal bridge routing, process supervision, or distribution
+staging.
 
 ## Responsibilities
 
 `nictus-agent`:
 
-- Parses all runtime settings directly from its command line.
-- Initializes `nictus-core` and creates one shared `Nictus` instance.
-- Registers its codec, resolution, and frame-rate capabilities with the Broker.
+- Loads all runtime settings from one TOML file.
+- Optionally exposes primary-display capture as a desktop target.
+- Registers one Agent with its desktop/game target capabilities.
+- Launches a game only when a Console opens a session for that game.
+- Uses Agent-owned WGC window capture for ordinary games.
+- Uses the Unreal bridge for games explicitly marked as bridge-integrated.
 - Maintains a heartbeat and reconnects after Broker connection failures.
-- Uploads periodic preview snapshots.
-- Runs each requested media Session on its own thread and current-thread Tokio runtime.
+- Runs each requested media Session on a dedicated thread and current-thread
+  Tokio runtime.
+- Kills the launched game when its Session closes or fails.
 
-The Agent is a normal user-mode process. It does not read a configuration file,
-install or run as a Windows service, enumerate Windows Sessions, or supervise
-child processes.
+Desktop capture is optional and controlled by `capture.monitor.enabled`. The
+Agent does not upload preview snapshots.
 
 ## Source Map
 
-| Item                              | Path                       |
-| --------------------------------- | -------------------------- |
-| Executable entry and arguments    | `app/agent/src/main.rs`    |
-| Broker registration and reconnect | `app/agent/src/broker.rs`  |
-| Media-session adapter             | `app/agent/src/session.rs` |
-| Display selection and previews    | `app/agent/src/monitor.rs` |
+| Item                              | Path                        |
+| --------------------------------- | --------------------------- |
+| Executable entry                  | `app/agent/src/main.rs`     |
+| TOML configuration and defaults   | `app/agent/src/config.rs`   |
+| Example configuration             | `app/agent/agent.toml`      |
+| Broker registration and routing   | `app/agent/src/broker.rs`   |
+| WGC desktop/game session adapter  | `app/agent/src/session.rs`  |
+| Game catalog and integration mode | `app/agent/src/game/mod.rs` |
+| Bridge-backed game launch         | `app/agent/src/game/instance.rs` |
+| WGC bridge client                 | `app/agent/src/game/bridge.rs` |
+| Process, Job Object, and window activation | `app/agent/src/game/process.rs` |
+| Bridge Gateway session mapping    | `app/agent/src/game/session.rs` |
 
 ## Design
 
-### Command Line
+### Configuration File
+
+The Agent reads `agent.toml` beside `agent.exe` by default; use `--config` or
+`-c` for another TOML file:
 
 ```powershell
-agent.exe `
-  --name "Nictus Agent" `
-  --broker-url http://127.0.0.1:8080 `
-  --graphics-adapter auto `
-  --capture-resolutions 1920x1080,1280x720 `
-  --capture-frame-rates 30,60 `
-  --stream-codecs avc=h264_nvenc,hevc=hevc_nvenc,av1=av1_nvenc `
-  --audio true `
-  --input true
+agent.exe
+agent.exe --config D:\Nictus\agent.toml
 ```
 
-| Option                             | Purpose                                                                 |
-| ---------------------------------- | ----------------------------------------------------------------------- |
-| `--name`                           | Name shown to Consoles.                                                 |
-| `--log`                            | Enable tracing output.                                                  |
-| `--log-output`                     | Select `stdio` or `eventlog`.                                           |
-| `--log-filter`                     | Maximum tracing level such as `warn`, `info`, or `debug`.               |
-| `--broker-url`                     | Broker base URL; the WebSocket endpoint uses the derived `ws` or `wss`. |
-| `--broker-ca-certificate`          | Optional private CA certificate for an HTTPS Broker.                    |
-| `--broker-heartbeat-interval`      | Heartbeat period in seconds.                                            |
-| `--broker-reconnect-interval`      | Delay before retrying a lost Broker connection.                         |
-| `--graphics-adapter`               | `auto`, `default`, or a case-insensitive adapter-name substring.        |
-| `--capture-monitor`                | Display device or friendly name; omitted selects the primary display.   |
-| `--capture-cursor`                 | Include the cursor in WGC frames.                                       |
-| `--capture-draw-border`            | Draw the WGC capture border.                                            |
-| `--capture-resolutions`            | Comma-separated resolutions advertised to Consoles.                     |
-| `--capture-frame-rates`            | Comma-separated frame rates advertised to Consoles.                     |
-| `--audio`                          | Enable WASAPI output-loopback capture.                                  |
-| `--audio-device`                   | Output device name; omitted uses the Windows default endpoint.          |
-| `--input`                          | Allow Console mouse and keyboard injection through USB/IP.              |
-| `--stream-ice-candidate-pool-size` | Candidates gathered before the offer is sent.                           |
-| `--stream-codecs`                  | Comma-separated codec IDs with optional exact encoder names.            |
+The repository includes a complete sample at `app/agent/agent.toml`:
 
-Run `agent.exe --help` to inspect the complete generated option list and
-defaults.
+```toml
+name = "Nictus Game Agent"
 
-### Broker Lifecycle
+codecs = [
+    { codec = "avc", encoder = "h264_nvenc" },
+    { codec = "hevc", encoder = "hevc_nvenc" },
+    { codec = "av1", encoder = "av1_nvenc" },
+]
 
-The Agent derives `/api/agent/stream` from `--broker-url`, connects with a
-WebSocket, and registers the configured codecs together with deduplicated
-resolutions and frame rates. It maintains a heartbeat task and enters a
-reconnect loop after a failed connection.
+[log]
+enabled = true
+output = "stdio"
+filter = "info"
 
-A background task captures the selected monitor, scales the preview to at most
-480 by 300, encodes JPEG, and uploads it through the registered Agent client.
-Preview upload failures are logged without stopping registration or media
-Sessions.
+[broker]
+url = "http://localhost:8080"
+# ca-certificate = "./certs/broker-ca.pem"
+heartbeat-interval = 10
+reconnect-interval = 5
 
-### Distribution Output
+[graphics]
+adapter = "auto"
 
-`node build.js build` stages the Agent and its runtime dependencies into
-`dist/agent`:
+[capture.monitor]
+enabled = true
+cursor = false
+draw-border = false
+resolutions = [
+    { width = 1920, height = 1080 },
+    { width = 1280, height = 720 },
+]
+frame-rates = [30, 60]
+audio = true
+# audio-device = "Speakers (Realtek(R) Audio)"
+input = true
 
-```text
-dist/agent/
-    agent.exe
-    <runtime DLLs>
+[[capture.games]]
+id = "game-a"
+name = "Game A"
+executable = 'C:\Games\GameA.exe'
+arguments = ["-fullscreen"]
+integration = "wgc"
+
+[[capture.games]]
+id = "game-b"
+name = "Game B"
+executable = 'C:\Games\GameB.exe'
+integration = "unrealBridge"
 ```
 
-There is no configuration file, installer, Windows service, or child worker
-executable in the distribution.
+| Section                | Purpose                                                              |
+| ---------------------- | -------------------------------------------------------------------- |
+| `name`                 | Name shown for the Agent node.                                       |
+| `codecs`               | Advertised codecs and optional exact encoder names.                  |
+| `log`                  | `enabled`, `output` (`stdio`/`eventlog`), and `filter`.              |
+| `broker`               | Base URL, optional private CA, heartbeat, and reconnect interval.    |
+| `graphics`             | DXGI adapter selection for WGC media.                                |
+| `capture.monitor`      | Optional desktop target, cursor, border, resolutions/FPS, audio, and input. |
+| `capture.games`        | Launchable games, arguments, paths, and per-game integration mode.   |
+
+`broker.url` uses `http`/`https`; the WebSocket endpoint derives `ws`/`wss`.
+`broker.ca-certificate` and every `capture.games[].executable` accept absolute
+paths or paths relative to the configuration file. Unknown fields and invalid
+values fail startup instead of being ignored.
+
+The executable embeds a `requireAdministrator` manifest. Launching `agent.exe`
+from a normal shell prompts for UAC and starts it with administrator privileges;
+launching it from an already elevated shell does not prompt again.
+
+`capture.monitor.enabled` defaults to `true`. Disable it for a game-only Agent.
+At least one desktop or game target must remain available, and both target
+types use the configured codecs, resolutions, and frame rates.
+
+### Game Integration Modes
+
+Each game is advertised with one of two integration modes:
+
+- `wgc`: default. The Agent launches the executable without bridge variables,
+  waits for a visible top-level window owned by its Job Object process tree,
+  focuses that window, and streams it through Agent-owned Core WGC capture.
+- `unrealBridge`: selected with `integration = "unrealBridge"` on one game
+  entry. The Agent creates a private Named Pipe, passes `NICTUS_BRIDGE_PIPE` and
+  `NICTUS_BRIDGE_TOKEN`, validates the plugin handshake, and forwards only
+  session control and WebRTC signaling. The Unreal plugin owns capture, D3D12
+  texture delivery, audio, input, and WebRTC.
+
+Game IDs are stable and unique within the Agent. The Agent advertises a complete
+`AgentGame` entry, including integration mode and video capabilities, through
+one Broker registration. No game process is started during registration.
+
+### Session Lifecycle
+
+- The Broker permits one active session per Agent; the Agent also keeps a local
+  one-permit semaphore.
+- A desktop Session captures the primary display directly and does not launch
+  a process. Games remain unavailable until that Session closes.
+- Opening a Session launches only the selected game and assigns it to a Win32
+  Job Object with `KILL_ON_JOB_CLOSE`.
+- WGC sessions capture only the selected top-level game window, not the whole
+  display. The Agent detects process exit and window closure while the session
+  runs.
+- Closing or failing a Session, losing the Broker connection, or terminating
+  the Agent releases capture and kills the launched game.
+- Another desktop or game target can be selected only after the previous
+  Session and game process have fully ended.
 
 ## Implementation
 
-### Startup
+### Registration
 
-```text
-agent.exe [command-line options]
-  -> initialize tracing
-  -> initialize nictus-core
-  -> create one Nictus instance with the selected adapter policy
-  -> register with the Broker and enter the reconnect loop
-```
+The Agent creates `VideoCapabilities` from configured codecs, resolutions, and
+frame rates. Registration includes those capabilities for desktop when
+`capture.monitor.enabled` is true and for every configured game. It reconnects
+after transport errors using the configured interval.
 
-### Media Sessions
+### WGC Desktop Sessions
 
-`AgentMediaSession::spawn` creates one named thread and one current-thread Tokio
-runtime for each Broker-requested media Session. The shared `Nictus` instance
-remains outside those session runtimes.
+A desktop Session selects the primary active display and creates the same
+Core capture-backed media Session used for games, with the monitor as the WGC
+target. It does not start a game process. Process and window liveness polling
+is skipped because no owned process or window exists.
 
-The session adapter maps Gateway signals to core signals, configures capture,
-audio, input, and encoder selection from parsed arguments, and forwards local
-WebRTC signals into the Agent connection. Core owns WGC capture, D3D11
-conversion, hardware encoding, audio capture, USB/IP input, and WebRTC media.
+### WGC Game Sessions
+
+The WGC runtime lazily creates one shared `Nictus` instance. A dedicated
+session thread:
+
+1. Waits up to 30 seconds for a visible top-level window in the game process
+   tree.
+2. Fails and kills the process if the game exits or no window appears.
+3. Activates the window and creates a Core capture-backed media session using
+   that window as the WGC target.
+4. Maps Broker signals to Core signals and Core signals back to the Broker.
+5. Polls process and window liveness while the session is active.
+
+WGC video is captured in BGRA, converted through D3D11 Video Processor, encoded
+by Core, and sent peer-to-peer over WebRTC. Existing Core input and system audio
+paths are used. Audio is output-loopback rather than isolated to the game
+process.
+
+### Unreal Bridge Sessions
+
+The bridge path creates an owner-only Named Pipe server and launches the game
+with its one-time token. It validates `bridge.hello` and `bridge.describe`,
+checks the selected codec against both Agent configuration and plugin
+capabilities, then opens `session.open`. Console offers, answers, and ICE
+candidates cross the pipe as JSON-RPC; media never crosses the pipe.
 
 ## Collaborators
 
-| Collaborator  | Interaction                                                     |
-| ------------- | --------------------------------------------------------------- |
-| Broker        | Registration, heartbeat, preview upload, and session signaling. |
-| `nictus-core` | Capture, conversion, encoding, audio, input, and WebRTC media.  |
-| Gateway       | Capability types, signal types, and session stream adaptation.  |
-| Console       | Selects advertised capabilities and opens a media Session.      |
+| Collaborator   | Interaction                                                        |
+| -------------- | ------------------------------------------------------------------ |
+| Broker         | Registration, heartbeat, session signaling, occupancy updates      |
+| `nictus-core`  | WGC desktop/window capture, conversion, encoding, audio, input, WebRTC |
+| Unreal plugin  | Bridge handshake and game-owned Core media session                 |
+| Game executable | Launched once per selected session and terminated with that session |
+| Console        | Selects desktop or one game and its video settings                 |
 
 ## Invariants and Failure Handling
 
-- All Agent runtime settings come directly from command-line arguments.
-- One `Nictus` instance shares one graphics device across all media Sessions.
-- A Broker disconnect closes active session streams and enters the reconnect
-  loop.
-- Snapshot failures do not stop Broker registration or media Sessions.
-- Process lifecycle, restart policy, and session selection belong to the
-  process launcher or operator.
-- Secure desktop and UAC capture are outside the Agent's current scope.
+- All Agent runtime settings come from one TOML configuration file.
+- At least desktop or one unique game must be configured.
+- Desktop capture is exposed only when `capture.monitor.enabled` is true.
+- Only one desktop or game target may own a Session at a time.
+- Desktop Sessions capture the primary monitor; WGC game Sessions capture only
+  the selected game window.
+- A bridge game must complete the authenticated handshake before signaling.
+- A launched game is always owned by a kill-on-close Job Object.
+- The ICE candidate pool size is fixed at 4 in the Agent.
+- A failed launch, missing window, closed window, process exit, Broker
+  disconnect, or Session close releases all capture and process resources.
+- The Agent requests administrator privileges during process startup so games
+  with elevated manifests can inherit them without per-game `runas`; per-game
+  elevation would break Job Object ownership and the bridge environment
+  contract.
+- Session interruption can leave the game terminated; it is not resumed
+  automatically.
 
 ## Change Checklist
 
 ```powershell
 cargo check -p nictus-agent
 cargo clippy -p nictus-agent --all-targets --no-deps -- -D warnings
-node build.js build --debug --skip-console
+node build.ts build --debug --skip-console
 ```
 
-Broker connectivity, GPU capture, audio, and input require validation on a
-Windows machine with an interactive desktop.
+Window capture, input, audio, and plugin interoperability require validation on
+a Windows machine with an interactive desktop.
 
 ## Related Documents
 
 - [Broker](broker.md)
+- [Console](console.md)
 - [Gateway](../gateway.md)
+- [Unreal Agent Bridge](../../core/sender/unreal-agent-bridge.md)
 - [Architecture flows](../../architecture/flows.md)
-- [Build guide](../../build.md)

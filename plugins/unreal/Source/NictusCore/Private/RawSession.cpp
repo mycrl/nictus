@@ -1,4 +1,4 @@
-#include "NictusCore/Session.h"
+#include "NictusCore/RawSession.h"
 
 #include <exception>
 #include <string>
@@ -11,10 +11,10 @@ namespace
 /**
  * Converts Unreal configuration into borrowed UTF-8 storage for one native call.
  */
-class FNativeSessionConfig final
+class FNativeRawSessionConfig final
 {
   public:
-    explicit FNativeSessionConfig(const FNictusCoreSessionConfig &Config)
+    explicit FNativeRawSessionConfig(const FNictusCoreRawSessionConfig &Config)
     {
         Id = ToUtf8(Config.Session.Id);
         IceServers.reserve(Config.Session.IceServers.Num());
@@ -72,7 +72,7 @@ class FNativeSessionConfig final
         NativeConfig.audio_enabled = static_cast<uint8>(Config.bAudioEnabled);
     }
 
-    const NictusCoreSessionConfig *Get() const noexcept
+    const NictusCoreRawSessionConfig *Get() const noexcept
     {
         return &NativeConfig;
     }
@@ -98,25 +98,25 @@ class FNativeSessionConfig final
     std::string Id;
     std::vector<FIceServerStorage> IceServers;
     std::vector<NictusCoreIceServer> NativeIceServers;
-    NictusCoreSessionConfig NativeConfig = {};
+    NictusCoreRawSessionConfig NativeConfig = {};
 };
 
 } // namespace
 
-FNictusCoreSession::FNictusCoreSession() = default;
+FNictusCoreRawSession::FNictusCoreRawSession() = default;
 
-FNictusCoreSession::~FNictusCoreSession()
+FNictusCoreRawSession::~FNictusCoreRawSession()
 {
     Shutdown();
 }
 
-bool FNictusCoreSession::Initialize(FNictusCoreRuntime &Runtime,
-                                    const FNictusCoreSessionConfig &Config,
-                                    FString &OutError)
+bool FNictusCoreRawSession::Initialize(FNictusCoreRuntime &Runtime,
+                                       const FNictusCoreRawSessionConfig &Config,
+                                       FString &OutError)
 {
     if (RawSession)
     {
-        OutError = TEXT("Nictus Core session is already initialized.");
+        OutError = TEXT("Nictus Core raw session is already initialized.");
 
         return false;
     }
@@ -128,20 +128,20 @@ bool FNictusCoreSession::Initialize(FNictusCoreRuntime &Runtime,
         return false;
     }
 
-    FNativeSessionConfig NativeConfig(Config);
+    FNativeRawSessionConfig NativeConfig(Config);
 
     try
     {
-        RawSession = MakeUnique<nictus::core::Session>(*Runtime.GetRawRuntime(), *NativeConfig.Get(), *this);
+        RawSession = MakeUnique<nictus::core::RawSession>(*Runtime.GetRawRuntime(), *NativeConfig.Get(), *this);
     }
     catch (const std::exception &Exception)
     {
-        OutError = TEXT("Failed to create Nictus Core session: ") + FString(UTF8_TO_TCHAR(Exception.what()));
+        OutError = TEXT("Failed to create Nictus Core raw session: ") + FString(UTF8_TO_TCHAR(Exception.what()));
 
         return false;
     }
 
-    TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FNictusCoreSession::Tick));
+    TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FNictusCoreRawSession::Tick));
     if (!TickerHandle.IsValid())
     {
         Shutdown();
@@ -153,12 +153,12 @@ bool FNictusCoreSession::Initialize(FNictusCoreRuntime &Runtime,
     return true;
 }
 
-nictus::core::Status FNictusCoreSession::Start()
+nictus::core::Status FNictusCoreRawSession::Start()
 {
     return RawSession ? RawSession->start() : NictusCoreStatusInvalidState;
 }
 
-nictus::core::Status FNictusCoreSession::ReceiveSignal(const FNictusCoreSignal &Signal)
+nictus::core::Status FNictusCoreRawSession::ReceiveSignal(const FNictusCoreSignal &Signal)
 {
     if (!RawSession)
     {
@@ -179,11 +179,11 @@ nictus::core::Status FNictusCoreSession::ReceiveSignal(const FNictusCoreSignal &
     return RawSession->receive_signal(NativeSignal);
 }
 
-bool FNictusCoreSession::InitializeSharedVideo(ID3D12Device *Device, uint32 Width, uint32 Height, FString &OutError)
+bool FNictusCoreRawSession::InitializeSharedVideo(ID3D12Device *Device, uint32 Width, uint32 Height, FString &OutError)
 {
     if (!RawSession)
     {
-        OutError = TEXT("Nictus Core session is not initialized.");
+        OutError = TEXT("Nictus Core raw session is not initialized.");
 
         return false;
     }
@@ -237,11 +237,12 @@ bool FNictusCoreSession::InitializeSharedVideo(ID3D12Device *Device, uint32 Widt
     return true;
 }
 
-nictus::core::Status FNictusCoreSession::SubmitTexture(ID3D12Resource *Source,
-                                                       D3D12_RESOURCE_STATES SourceState,
-                                                       ID3D12Fence *SourceFence,
-                                                       uint64 SourceFenceValue,
-                                                       uint64 TimestampNs)
+nictus::core::Status FNictusCoreRawSession::SubmitTexture(ID3D12Resource *Source,
+                                                          D3D12_RESOURCE_STATES SourceState,
+                                                          ID3D12Fence *SourceFence,
+                                                          uint64 SourceFenceValue,
+                                                          uint64 TimestampNs,
+                                                          uint64 *OutCompletionFenceValue)
 {
     if (!RawSession || !SharedRing)
     {
@@ -254,6 +255,11 @@ nictus::core::Status FNictusCoreSession::SubmitTexture(ID3D12Resource *Source,
         return NictusCoreStatusWouldBlock;
     }
 
+    if (OutCompletionFenceValue != nullptr)
+    {
+        *OutCompletionFenceValue = Submission->wait_fence_value;
+    }
+
     const auto Status = RawSession->submit_video(
         Submission->slot_id, Submission->wait_fence_value, Submission->release_fence_value, TimestampNs);
     if (Status != NictusCoreStatusOk)
@@ -264,7 +270,12 @@ nictus::core::Status FNictusCoreSession::SubmitTexture(ID3D12Resource *Source,
     return Status;
 }
 
-nictus::core::Status FNictusCoreSession::SubmitAudio(TArrayView<const float> Samples, int64 TimestampMs)
+bool FNictusCoreRawSession::IsTextureFenceComplete(uint64 FenceValue) const
+{
+    return SharedRing && SharedRing->is_fence_complete(FenceValue);
+}
+
+nictus::core::Status FNictusCoreRawSession::SubmitAudio(TArrayView<const float> Samples, int64 TimestampMs)
 {
     if (!RawSession)
     {
@@ -275,7 +286,7 @@ nictus::core::Status FNictusCoreSession::SubmitAudio(TArrayView<const float> Sam
                                     TimestampMs);
 }
 
-nictus::core::Status FNictusCoreSession::PublishHostCursorVisibility(bool Visible)
+nictus::core::Status FNictusCoreRawSession::PublishHostCursorVisibility(bool Visible)
 {
     if (!RawSession)
     {
@@ -285,12 +296,12 @@ nictus::core::Status FNictusCoreSession::PublishHostCursorVisibility(bool Visibl
     return RawSession->set_host_cursor_visible(Visible);
 }
 
-void FNictusCoreSession::Close()
+void FNictusCoreRawSession::Close()
 {
     Shutdown();
 }
 
-void FNictusCoreSession::on_event(const nictus::core::Event &Event)
+void FNictusCoreRawSession::on_event(const nictus::core::Event &Event)
 {
     auto Copy = MakeShared<FNictusCoreEvent>();
     Copy->Kind = Event.kind();
@@ -321,7 +332,7 @@ void FNictusCoreSession::on_event(const nictus::core::Event &Event)
     EventQueue.Enqueue(Copy);
 }
 
-bool FNictusCoreSession::Tick(float DeltaTime)
+bool FNictusCoreRawSession::Tick(float DeltaTime)
 {
     (void)DeltaTime;
     DispatchEvents();
@@ -329,7 +340,7 @@ bool FNictusCoreSession::Tick(float DeltaTime)
     return true;
 }
 
-void FNictusCoreSession::DispatchEvents()
+void FNictusCoreRawSession::DispatchEvents()
 {
     TSharedPtr<FNictusCoreEvent> Event;
     while (EventQueue.Dequeue(Event))
@@ -343,7 +354,7 @@ void FNictusCoreSession::DispatchEvents()
     }
 }
 
-void FNictusCoreSession::Shutdown()
+void FNictusCoreRawSession::Shutdown()
 {
     if (TickerHandle.IsValid())
     {
@@ -359,7 +370,7 @@ void FNictusCoreSession::Shutdown()
     SharedRing.Reset();
 }
 
-nictus::core::Session *FNictusCoreSession::GetRawSession()
+nictus::core::RawSession *FNictusCoreRawSession::GetNativeSession()
 {
     return RawSession.Get();
 }

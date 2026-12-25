@@ -1,12 +1,13 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use nictus_gateway::{
-    self, Agent, AgentEvent, AgentOfflineReason, GatewayFault, RTCIceServer, Session, SessionInfo,
-    SessionParams, Snapshot, VideoCapabilities, async_trait, broker::AgentTransport,
+    self, Agent, AgentEvent, AgentGame, AgentOfflineReason, AgentRegistration, GatewayFault,
+    RTCIceServer, Session, SessionInfo, SessionParams, SessionTarget, VideoCapabilities,
+    async_trait, broker::AgentTransport,
 };
 
 use parking_lot::RwLock;
@@ -15,10 +16,9 @@ use uuid::Uuid;
 
 struct AgentEntry {
     name: String,
-    capabilities: VideoCapabilities,
+    desktop: Option<VideoCapabilities>,
+    games: Vec<AgentGame>,
     last_seen: Instant,
-    snapshot: Option<Vec<u8>>,
-    snapshot_revision: u64,
     transport: Option<AgentTransport>,
 }
 
@@ -50,11 +50,38 @@ impl Service {
         }
     }
 
-    fn public_agent(id: &str, agent: &AgentEntry) -> Agent {
+    fn validate_capabilities(
+        target: &str,
+        capabilities: &VideoCapabilities,
+    ) -> Result<(), GatewayFault> {
+        if capabilities.codecs.is_empty() {
+            return Err(GatewayFault::new(format!(
+                "{target} requires at least one encoder codec"
+            )));
+        }
+
+        if capabilities.resolutions.is_empty() {
+            return Err(GatewayFault::new(format!(
+                "{target} requires at least one output resolution"
+            )));
+        }
+
+        if capabilities.frame_rates.is_empty() {
+            return Err(GatewayFault::new(format!(
+                "{target} requires at least one frame rate"
+            )));
+        }
+
+        Ok(())
+    }
+
+    fn public_agent(id: &str, agent: &AgentEntry, active_session: Option<SessionInfo>) -> Agent {
         Agent {
             id: id.to_owned(),
             name: agent.name.clone(),
-            capabilities: agent.capabilities.clone(),
+            desktop: agent.desktop.clone(),
+            games: agent.games.clone(),
+            active_session,
         }
     }
 
@@ -71,24 +98,40 @@ impl nictus_gateway::broker::Service for Service {
     async fn register(
         &self,
         name: String,
-        capabilities: VideoCapabilities,
+        registration: AgentRegistration,
     ) -> Result<String, GatewayFault> {
         if name.trim().is_empty() {
             return Err(GatewayFault::new("agent name must not be empty"));
         }
 
-        if capabilities.codecs.is_empty() {
-            return Err(GatewayFault::new("at least one encoder codec is required"));
-        }
-
-        if capabilities.resolutions.is_empty() {
+        if registration.desktop.is_none() && registration.games.is_empty() {
             return Err(GatewayFault::new(
-                "at least one output resolution is required",
+                "at least desktop capture or one agent game is required",
             ));
         }
 
-        if capabilities.frame_rates.is_empty() {
-            return Err(GatewayFault::new("at least one frame rate is required"));
+        if let Some(desktop) = registration.desktop.as_ref() {
+            Self::validate_capabilities("desktop", desktop)?;
+        }
+
+        let mut game_ids = HashSet::new();
+        for game in &registration.games {
+            if game.id.trim().is_empty() {
+                return Err(GatewayFault::new("agent game identifier must not be empty"));
+            }
+
+            if game.name.trim().is_empty() {
+                return Err(GatewayFault::new("agent game name must not be empty"));
+            }
+
+            if !game_ids.insert(game.id.as_str()) {
+                return Err(GatewayFault::new(format!(
+                    "duplicate agent game identifier '{}'",
+                    game.id
+                )));
+            }
+
+            Self::validate_capabilities(&format!("game '{}'", game.id), &game.capabilities)?;
         }
 
         let agent_id = Uuid::new_v4().to_string();
@@ -96,10 +139,9 @@ impl nictus_gateway::broker::Service for Service {
             agent_id.clone(),
             AgentEntry {
                 name,
-                capabilities,
+                desktop: registration.desktop,
+                games: registration.games,
                 last_seen: Instant::now(),
-                snapshot: None,
-                snapshot_revision: 0,
                 transport: None,
             },
         );
@@ -119,42 +161,21 @@ impl nictus_gateway::broker::Service for Service {
         Ok(())
     }
 
-    /// Returns the latest cached preview for one agent.
-    async fn get_snapshot(&self, agent: &str) -> Option<Snapshot> {
-        self.registry.read().agents.get(agent).and_then(|agent| {
-            agent.snapshot.as_ref().map(|jpeg| Snapshot {
-                jpeg: jpeg.clone(),
-                revision: agent.snapshot_revision,
-            })
-        })
-    }
-
-    /// Stores one uploaded preview and returns its new revision.
-    async fn set_snapshot(&self, agent: &str, jpeg: Vec<u8>) -> Option<u64> {
-        let revision = {
-            let mut registry = self.registry.write();
-            let entry = registry.agents.get_mut(agent)?;
-            entry.last_seen = Instant::now();
-            entry.snapshot = Some(jpeg);
-            entry.snapshot_revision += 1;
-            entry.snapshot_revision
-        };
-
-        self.broadcast(AgentEvent::SnapshotUpdated {
-            agent: agent.to_owned(),
-            revision,
-        });
-
-        Some(revision)
-    }
-
     async fn list_agents(&self) -> Result<Vec<Agent>, GatewayFault> {
         let registry = self.registry.read();
         let mut agents = registry
             .agents
             .iter()
             .filter(|(_, agent)| agent.transport.is_some())
-            .map(|(id, agent)| Self::public_agent(id, agent))
+            .map(|(id, agent)| {
+                let active_session = registry
+                    .sessions
+                    .values()
+                    .find(|session| session.agent == *id)
+                    .map(SessionInfo::from);
+
+                Self::public_agent(id, agent, active_session)
+            })
             .collect::<Vec<_>>();
 
         agents.sort_by(|left, right| left.name.cmp(&right.name));
@@ -189,7 +210,7 @@ impl nictus_gateway::broker::Service for Service {
 
             entry.transport = Some(transport);
 
-            Self::public_agent(&agent, entry)
+            Self::public_agent(&agent, entry, None)
         };
 
         self.broadcast(AgentEvent::AgentOnline { agent: public });
@@ -251,65 +272,108 @@ impl nictus_gateway::broker::Service for Service {
             }
         }
 
-        let mut registry = self.registry.write();
-        let agent = registry
-            .agents
-            .get(&params.agent)
-            .ok_or_else(|| GatewayFault::new("agent not found"))?;
+        let (session, transport, public_agent) = {
+            let mut registry = self.registry.write();
+            let agent = registry
+                .agents
+                .get(&params.agent)
+                .ok_or_else(|| GatewayFault::new("agent not found"))?;
 
-        let transport = agent
-            .transport
-            .clone()
-            .ok_or_else(|| GatewayFault::new("agent transport is not attached"))?;
+            let transport = agent
+                .transport
+                .clone()
+                .ok_or_else(|| GatewayFault::new("agent transport is not attached"))?;
 
-        if registry
-            .sessions
-            .values()
-            .any(|session| session.agent == params.agent)
-        {
-            return Err(GatewayFault::new("agent already has an active session"));
-        }
+            let capabilities = match &params.target {
+                SessionTarget::Desktop => agent.desktop.as_ref().ok_or_else(|| {
+                    GatewayFault::new("desktop streaming is not exposed by this agent")
+                })?,
+                SessionTarget::Game(game) => agent
+                    .games
+                    .iter()
+                    .find(|candidate| candidate.id == *game)
+                    .map(|game| &game.capabilities)
+                    .ok_or_else(|| {
+                        GatewayFault::new("session game is not exposed by this agent")
+                    })?,
+            };
 
-        if !agent.capabilities.codecs.contains(&params.settings.codec) {
-            return Err(GatewayFault::new("codec is not supported by this agent"));
-        }
+            if registry
+                .sessions
+                .values()
+                .any(|session| session.agent == params.agent)
+            {
+                return Err(GatewayFault::new("agent already has an active session"));
+            }
 
-        if !agent
-            .capabilities
-            .resolutions
-            .contains(&params.settings.resolution)
-        {
-            return Err(GatewayFault::new(
-                "resolution is not supported by this agent",
-            ));
-        }
+            if !capabilities.codecs.contains(&params.settings.codec) {
+                return Err(GatewayFault::new(
+                    "codec is not supported by the selected target",
+                ));
+            }
 
-        if !agent
-            .capabilities
-            .frame_rates
-            .contains(&params.settings.fps)
-        {
-            return Err(GatewayFault::new(
-                "frame rate is not supported by this agent",
-            ));
-        }
+            if !capabilities
+                .resolutions
+                .contains(&params.settings.resolution)
+            {
+                return Err(GatewayFault::new(
+                    "resolution is not supported by the selected target",
+                ));
+            }
 
-        let session = Session {
-            id: Uuid::new_v4().to_string(),
-            agent: params.agent.clone(),
-            settings: params.settings,
-            ice_servers: self.ice_servers.to_vec(),
+            if !capabilities.frame_rates.contains(&params.settings.fps) {
+                return Err(GatewayFault::new(
+                    "frame rate is not supported by the selected target",
+                ));
+            }
+
+            let session = Session {
+                id: Uuid::new_v4().to_string(),
+                agent: params.agent.clone(),
+                target: params.target,
+                settings: params.settings,
+                ice_servers: self.ice_servers.to_vec(),
+            };
+
+            registry
+                .sessions
+                .insert(session.id.clone(), session.clone());
+
+            let public_agent = Self::public_agent(
+                &params.agent,
+                registry
+                    .agents
+                    .get(&params.agent)
+                    .expect("agent remains registered while opening a session"),
+                Some(SessionInfo::from(&session)),
+            );
+
+            (session, transport, public_agent)
         };
 
-        registry
-            .sessions
-            .insert(session.id.clone(), session.clone());
+        self.broadcast(AgentEvent::AgentUpdated {
+            agent: public_agent,
+        });
 
         Ok((session, transport))
     }
 
     async fn session_finished(&self, session: &str) {
-        self.registry.write().sessions.remove(session);
+        let public_agent = {
+            let mut registry = self.registry.write();
+            let Some(removed) = registry.sessions.remove(session) else {
+                return;
+            };
+
+            registry
+                .agents
+                .get(&removed.agent)
+                .map(|agent| Self::public_agent(&removed.agent, agent, None))
+        };
+
+        if let Some(agent) = public_agent {
+            self.broadcast(AgentEvent::AgentUpdated { agent });
+        }
     }
 
     fn maintain(&self) {

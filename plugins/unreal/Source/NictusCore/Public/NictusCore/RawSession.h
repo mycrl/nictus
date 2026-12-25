@@ -68,8 +68,8 @@ struct FNictusCoreSessionInfo
     TArray<FNictusCoreIceServer> IceServers;
 };
 
-/** Complete session creation configuration. */
-struct FNictusCoreSessionConfig
+/** Complete raw-session creation configuration. */
+struct FNictusCoreRawSessionConfig
 {
     FNictusCoreSessionInfo Session;
     bool bAudioEnabled = false;
@@ -103,26 +103,26 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FNictusCoreEventDelegate, const FNictusCoreE
 /**
  * One source-agnostic media session with game-thread event dispatch.
  *
- * The session accepts game-engine-owned video and audio frames. It does not
+ * The raw session accepts game-engine-owned video and audio frames. It does not
  * capture the desktop or inject input into the engine. Native callbacks copy
  * borrowed payloads before they enter a thread-safe queue.
  */
-class NICTUSCORE_API FNictusCoreSession final : public nictus::core::Observer
+class NICTUSCORE_API FNictusCoreRawSession final : public nictus::core::Observer
 {
   public:
-    FNictusCoreSession();
-    virtual ~FNictusCoreSession() override;
+    FNictusCoreRawSession();
+    virtual ~FNictusCoreRawSession() override;
 
-    FNictusCoreSession(const FNictusCoreSession &) = delete;
-    FNictusCoreSession &operator=(const FNictusCoreSession &) = delete;
+    FNictusCoreRawSession(const FNictusCoreRawSession &) = delete;
+    FNictusCoreRawSession &operator=(const FNictusCoreRawSession &) = delete;
 
     /**
-     * Creates one asynchronous sender session from typed configuration.
+     * Creates one asynchronous raw sender session from typed configuration.
      *
      * The session reports Ready, typed Signal, State, Input, TextureReleased,
      * Error, and Closed through OnEvent.
      */
-    bool Initialize(FNictusCoreRuntime &Runtime, const FNictusCoreSessionConfig &Config, FString &OutError);
+    bool Initialize(FNictusCoreRuntime &Runtime, const FNictusCoreRawSessionConfig &Config, FString &OutError);
 
     /** Queues local WebRTC offer generation. */
     nictus::core::Status Start();
@@ -141,13 +141,25 @@ class NICTUSCORE_API FNictusCoreSession final : public nictus::core::Observer
      * Copies one Unreal render target into a shared slot and submits it to core.
      *
      * Call from a thread that may record commands on the D3D12 queue. Source is
-     * restored to SourceState before the method returns.
+     * restored to SourceState before the method returns. When
+     * OutCompletionFenceValue is non-null and a ring slot was reserved, it
+     * receives the fence signaled after the ring finishes reading Source.
      */
     nictus::core::Status SubmitTexture(ID3D12Resource *Source,
                                        D3D12_RESOURCE_STATES SourceState,
                                        ID3D12Fence *SourceFence,
                                        uint64 SourceFenceValue,
-                                       uint64 TimestampNs);
+                                       uint64 TimestampNs,
+                                       uint64 *OutCompletionFenceValue = nullptr);
+
+    /**
+     * Returns whether the D3D12 copy queue finished one previous submission.
+     *
+     * Use the value returned through OutCompletionFenceValue before reusing
+     * the source resource passed to SubmitTexture. Callers must synchronize
+     * this query with InitializeSharedVideo and Close.
+     */
+    bool IsTextureFenceComplete(uint64 FenceValue) const;
 
     /** Submits reblocked 48 kHz stereo float32 audio, exactly 960 samples per call. */
     nictus::core::Status SubmitAudio(TArrayView<const float> Samples, int64 TimestampMs);
@@ -166,8 +178,8 @@ class NICTUSCORE_API FNictusCoreSession final : public nictus::core::Observer
     /** Game-thread event stream. */
     FNictusCoreEventDelegate OnEvent;
 
-    /** Returns the raw native session for advanced integration. */
-    nictus::core::Session *GetRawSession();
+    /** Returns the native raw session for advanced integration. */
+    nictus::core::RawSession *GetNativeSession();
 
   private:
     virtual void on_event(const nictus::core::Event &Event) override;
@@ -175,7 +187,7 @@ class NICTUSCORE_API FNictusCoreSession final : public nictus::core::Observer
     void DispatchEvents();
     void Shutdown();
 
-    TUniquePtr<nictus::core::Session> RawSession;
+    TUniquePtr<nictus::core::RawSession> RawSession;
     TUniquePtr<nictus::core::native::D3D12SharedRing> SharedRing;
     TQueue<TSharedPtr<FNictusCoreEvent>, EQueueMode::Mpsc> EventQueue;
     FTSTicker::FDelegateHandle TickerHandle;

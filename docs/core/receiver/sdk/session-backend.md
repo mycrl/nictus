@@ -30,7 +30,9 @@ Read this page before changing provider/session stream wiring, local signaling, 
 
 ### Provider Contract
 
-The application provider receives `SessionParams` and a readable signal stream. It returns:
+The application provider receives only a readable signal stream. Discovery,
+routing, and session creation are already owned and bound by the application.
+The provider returns:
 
 - `session: SessionInfo`.
 - `output: ReadableStream<Signal>` for remote messages.
@@ -52,7 +54,7 @@ Every local signal is written to the session stream. When the provider also inst
 
 ```text
 TransformStream<Signal>
-  -> provider.createSession(params, readable)
+  -> provider.createSession(readable)
   -> new MediaSessionBackend(
        session,
        writable writer,

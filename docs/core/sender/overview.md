@@ -13,7 +13,7 @@ The crate provides:
 - Process initialization and shutdown for WinRT, librtc, and logging.
 - One shared D3D11 Graphics device per `Nictus` instance.
 - A source-agnostic `MediaSession` that accepts native video and audio frames.
-- A desktop adapter that attaches WGC video, WASAPI audio, and browser input.
+- A capture adapter that attaches WGC monitor/window video, WASAPI audio, and browser input.
 - D3D11 graphics texture ownership and reusable texture slots.
 - FFmpeg hardware and software encoders with runtime probing.
 - A safe Rust wrapper over the librtc C ABI.
@@ -24,14 +24,14 @@ The crate provides:
 | Module          | Entry point                   | Responsibility                                          |
 | --------------- | ----------------------------- | ------------------------------------------------------- |
 | Public SDK      | `core/sender/src/lib.rs`      | `initialize`, `shutdown`, `Nictus`, adapter selection   |
-| Session         | `core/sender/src/session.rs`  | Source-agnostic WebRTC session and signaling state      |
-| Desktop         | `core/sender/src/desktop.rs`  | Desktop capture, system audio, and input attachment     |
+| Session         | `core/sender/src/session/mod.rs` | Source-agnostic WebRTC session and signaling state  |
+| Session capture | `core/sender/src/session/capture.rs` | Monitor/window capture, system audio, and input attachment |
+| Session encoder | `core/sender/src/session/encoder.rs` | FFmpeg backends exposed through WebRTC codec interfaces |
 | Capture         | `core/sender/src/capture/`    | WGC, audio loopback, snapshots, runtime                 |
 | Graphics        | `core/sender/src/graphics/`   | Device, texture, conversion target, and slot leasing    |
 | Convert         | `core/sender/src/convert/`    | D3D11 Video Processor and FFmpeg conversion             |
 | Codec           | `core/sender/src/codec/`      | Frame types, probe cache, encoder facade, backends      |
-| Adapter         | `core/sender/src/adapter.rs`  | FFmpeg backends exposed through WebRTC codec interfaces |
-| Streamer        | `core/sender/src/streamer/`   | Rust WebRTC wrappers and C ABI                          |
+| RTC        | `core/sender/src/rtc/`   | Rust WebRTC wrappers and C ABI                          |
 | Input           | `core/sender/src/input/`      | Input protocol and USB/IP HID injection                 |
 | Engine ABI      | `core/sender/src/ffi/`        | Stable sender C ABI for engine-owned capture and input  |
 | Unreal adapter  | `plugins/unreal`              | D3D12 shared ring, C++ wrapper, and UBT plugin module   |
@@ -42,18 +42,17 @@ The crate provides:
 ### Layered Responsibilities
 
 ```text
-lib / desktop
+lib
   -> session
-    -> adapter
+    -> encoder
       -> codec
         -> graphics
           -> convert
-    -> streamer
+    -> rtc
       -> librtc / WebRTC C ABI
-
-desktop
-  -> capture
-  -> input
+    -> capture
+      -> crate::capture
+      -> crate::input
 ```
 
 The dependency direction is intentionally shallow:
@@ -64,9 +63,11 @@ The dependency direction is intentionally shallow:
   FFmpeg software conversion.
 - `codec` uses graphics textures but does not perform direct D3D11 COM
   orchestration.
-- `streamer` owns librtc objects and transport behavior; concrete encoders are injected.
-- `session` combines tracks, signaling, codecs, and input without knowing desktop capture.
-- `desktop` is an adapter over `session`, `capture`, and `input`.
+- `session::encoder` adapts concrete encoders to WebRTC's encoder interfaces.
+- `rtc` owns librtc objects and transport behavior; concrete encoders are injected.
+- `session` combines tracks, signaling, codecs, and input without knowing
+  monitor or window capture.
+- `session::capture` is an adapter over the core session, capture, and input.
 
 ### Generated Native Boundary
 
@@ -76,16 +77,19 @@ lifetimes remain concentrated near the ABI.
 
 ## Implementation
 
-The normal desktop application path is:
+The normal capture-backed application path is:
 
 1. Call `nictus_core::initialize()`.
 2. Create `Nictus` with an adapter selection policy.
-3. Optionally create a source-agnostic `MediaSession`.
-4. Or create a `DesktopMediaSession`, which builds a core session with the shared encoder-selection policy, then attaches capture, audio, and input.
+3. Create a `MediaSession` with `create_media_session` when the application
+   produces frames itself.
+4. Or create a capture-backed `CaptureMediaSession` with
+   `create_capture_media_session`,
+   passing `CaptureInfo::Monitor(monitor)` or `CaptureInfo::Window(window)`.
 5. Exchange SDP and ICE through the application's signaling transport.
 6. Produce graphics-backed video frames and S16 audio frames until shutdown.
 
-Engines can bypass `desktop` and retain `MediaSession::media()`, then submit their own `VideoFrame` and `AudioFrame` values.
+Engines can bypass capture sessions and retain `MediaSession::media()`, then submit their own `VideoFrame` and `AudioFrame` values.
 
 The Unreal adapter uses the same source-agnostic path. It copies a D3D12 render
 target into a shared texture ring, while Core opens that resource through its
@@ -96,7 +100,7 @@ factory. The adapter never depends on Gateway or acts as an Agent.
 
 | Consumer           | Contract                                                                                                            |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `app/agent`        | Parses command-line options, owns `Nictus`, adapts Gateway signals, and runs each session on its own runtime thread |
+| `app/agent`        | Loads a TOML configuration, owns `Nictus`, adapts Gateway signals, and runs each session on its own runtime thread |
 | Engine integration | Creates `Nictus`, optionally with a known adapter LUID, and submits native frames                                   |
 | Codec backend      | Receives graphics textures and returns encoded packets                                                              |
 | librtc             | Receives tracks, MediaStream frames, data channels, and observer callbacks                                          |

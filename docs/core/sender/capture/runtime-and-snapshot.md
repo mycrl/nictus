@@ -66,8 +66,10 @@ The function releases GDI resources on every failure after acquisition.
 ## Collaborators
 
 - `capture::video::MonitorId` supplies the raw monitor handle.
-- Agent preview monitoring calls the snapshot path occasionally, not per video frame.
-- The Broker caches the resulting encoded preview.
+- SDK consumers may call the snapshot path for infrequent thumbnails, never per
+  video frame.
+- The reference Agent and Broker do not upload or cache desktop previews even
+  though the Agent can stream the desktop.
 
 ## Invariants and Failure Handling
 

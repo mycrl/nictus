@@ -4,7 +4,7 @@
  * This API exposes the native agent role of the gateway control plane. It does
  * not encode, decode, or transport media frames. Media capture and WebRTC
  * streaming belong to nictus-core; this library carries gateway registration,
- * preview metadata, session discovery, and WebRTC signaling.
+ * game metadata, session discovery, and WebRTC signaling.
  *
  * Transport model
  * ---------------
@@ -42,7 +42,7 @@
  *
  * Structured request and event payloads use the UTF-8 JSON contract selected by
  * nictus_gateway_get_json_api_version. JSON has no byte-order mark or trailing
- * NUL. JPEG previews and outbound transport chunks are raw bytes.
+ * NUL. Outbound transport chunks are raw bytes.
  */
 
 #ifndef NICTUS_GATEWAY_H
@@ -81,7 +81,7 @@ extern "C"
  * other function. A mismatch means structure layout, calling convention, or
  * exported-function semantics may be incompatible.
  */
-#define NICTUS_GATEWAY_ABI_VERSION 3u
+#define NICTUS_GATEWAY_ABI_VERSION 5u
 
 /**
  * JSON schema version implemented by this header.
@@ -89,7 +89,7 @@ extern "C"
  * This is independent of the binary ABI version. It changes when request or
  * event JSON fields, enum spellings, or required payload shapes change.
  */
-#define NICTUS_GATEWAY_JSON_API_VERSION 2u
+#define NICTUS_GATEWAY_JSON_API_VERSION 4u
 
     /**
      * Result of a local operation, callback, or asynchronous request.
@@ -486,8 +486,14 @@ _Static_assert(sizeof(NictusGatewayEvent) == 80, "NictusGatewayEvent ABI size mi
     /**
      * Registers this agent with the broker.
      *
-     * name is UTF-8 and does not require a NUL terminator. capabilities_json is a
-     * JSON VideoCapabilities object. Both inputs are copied.
+     * name is UTF-8 and does not require a NUL terminator. registration_json is
+     * a JSON object with this shape:
+     *
+     * {"desktop":{"codecs":["avc"],"resolutions":[{"width":1920,"height":1080}],
+     * "frameRates":[60]},"games":[...]}
+     *
+     * desktop is optional and contains VideoCapabilities. games contains
+     * AgentGame objects. Both inputs are copied.
      *
      * A successful local submission returns a non-zero request_id. The terminal
      * RequestCompleted event contains JSON {"agentId":"..."}.
@@ -498,8 +504,8 @@ _Static_assert(sizeof(NictusGatewayEvent) == 80, "NictusGatewayEvent ABI size mi
     nictus_gateway_agent_register(NictusGatewayAgent *agent,
                                   const uint8_t *name,
                                   uint64_t name_size,
-                                  const uint8_t *capabilities_json,
-                                  uint64_t capabilities_json_size,
+                                  const uint8_t *registration_json,
+                                  uint64_t registration_json_size,
                                   uint64_t *out_request_id);
 
     /**
@@ -510,18 +516,6 @@ _Static_assert(sizeof(NictusGatewayEvent) == 80, "NictusGatewayEvent ABI size mi
      */
     NICTUS_GATEWAY_API NictusGatewayStatus NICTUS_GATEWAY_CALL
     nictus_gateway_agent_send_heartbeat(NictusGatewayAgent *agent, uint64_t *out_request_id);
-
-    /**
-     * Uploads one raw JPEG browser preview.
-     *
-     * The JPEG bytes are copied. A successful local submission returns a
-     * request_id. The terminal event contains JSON {"revision":123}.
-     */
-    NICTUS_GATEWAY_API NictusGatewayStatus NICTUS_GATEWAY_CALL
-    nictus_gateway_agent_upload_snapshot(NictusGatewayAgent *agent,
-                                         const uint8_t *jpeg,
-                                         uint64_t jpeg_size,
-                                         uint64_t *out_request_id);
 
     /**
      * Starts serving console-opened WebRTC signaling sessions.

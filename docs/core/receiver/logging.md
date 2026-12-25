@@ -57,7 +57,7 @@ The default is `info`. Severity is cumulative:
 
 The setting is owned by the loaded `@nictus/core` module and therefore applies
 to every receiver session created by that module instance. It does not alter
-Gateway, application, browser, or unrelated console logging.
+Application, browser, or unrelated host logging.
 
 ### Log Policy
 

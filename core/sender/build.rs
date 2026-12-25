@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             format!(
-                "WebRTC static library is missing at {}; run `node build.js setup`",
+                "WebRTC static library is missing at {}; run `node build.ts setup`",
                 webrtc_lib.display()
             ),
         )

@@ -1,6 +1,6 @@
-# Streamer ABI, Peer, and Signaling
+# RTC ABI, Peer, and Signaling
 
-> `streamer` wraps the librtc C ABI in Rust, provides runtime-independent signaling futures, and keeps native peer/track ownership behind typed wrappers.
+> `rtc` wraps the librtc C ABI in Rust, provides runtime-independent signaling futures, and keeps native peer/track ownership behind typed wrappers.
 
 ## Read This When
 
@@ -19,18 +19,18 @@ Read this page before changing the librtc ABI version, native peer configuration
 
 | Item                             | Path                                      |
 | -------------------------------- | ----------------------------------------- |
-| Public module and ABI version    | `core/sender/src/streamer/mod.rs`         |
-| Peer configuration and lifecycle | `core/sender/src/streamer/connection.rs`  |
-| SDP and ICE wrappers             | `core/sender/src/streamer/description.rs` |
-| Observer bridge                  | `core/sender/src/streamer/observer.rs`    |
-| Logging bridge                   | `core/sender/src/streamer/logger.rs`      |
+| Public module and ABI version    | `core/sender/src/rtc/mod.rs`         |
+| Peer configuration and lifecycle | `core/sender/src/rtc/connection.rs`  |
+| SDP and ICE wrappers             | `core/sender/src/rtc/description.rs` |
+| Observer bridge                  | `core/sender/src/rtc/observer.rs`    |
+| Logging bridge                   | `core/sender/src/rtc/logger.rs`      |
 | C ABI declarations               | `core/sender/cxx/rtc.h`                   |
 
 ## Design
 
 ### ABI Version
 
-The Rust constant and C header currently declare ABI version 21. `streamer::initialize()` calls `rtc_get_abi_version()` before using other librtc functions. A mismatch returns both expected and actual versions.
+The Rust constant and C header currently declare ABI version 21. `rtc::initialize()` calls `rtc_get_abi_version()` before using other librtc functions. A mismatch returns both expected and actual versions.
 
 Any layout or semantic change to `core/sender/cxx/rtc.h` must update both ABI constants and rebuild the native bridge.
 
@@ -38,7 +38,7 @@ Any layout or semantic change to `core/sender/cxx/rtc.h` must update both ABI co
 
 Native operations such as create offer, create answer, set description, add ICE candidate, add track, and create data channel deliver results through C callbacks. Rust allocates a completion context containing a `futures::channel::oneshot::Sender<bool>` and wakes the waiting task when the native callback runs.
 
-No specific async runtime is required by the streamer module.
+No specific async runtime is required by the rtc module.
 
 ### Callback Borrowing
 

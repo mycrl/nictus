@@ -19,10 +19,10 @@ Read this page before changing track registration, frame sinks, data-channel del
 
 | Item                   | Path                                  |
 | ---------------------- | ------------------------------------- |
-| Tracks and sinks       | `core/sender/src/streamer/track.rs`   |
-| Data channels          | `core/sender/src/streamer/channel.rs` |
-| Media frame conversion | `core/sender/src/streamer/media.rs`   |
-| Session integration    | `core/sender/src/session.rs`          |
+| Tracks and sinks       | `core/sender/src/rtc/track.rs`   |
+| Data channels          | `core/sender/src/rtc/channel.rs` |
+| Media frame conversion | `core/sender/src/rtc/media.rs`   |
+| Session integration    | `core/sender/src/session/mod.rs`      |
 
 ## Design
 

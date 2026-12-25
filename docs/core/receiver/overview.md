@@ -40,7 +40,7 @@ The package provides:
 
 The integrating application owns:
 
-- Agent discovery and authentication.
+- Remote session discovery and authentication.
 - Physical signaling transport.
 - The canvas element and its DOM mounting.
 - User interaction that starts input or audio.
@@ -95,14 +95,15 @@ the package-wide level through `Logger.setLevel`; see [Logging](logging.md).
 
 | Collaborator                    | Contract                                                                                      |
 | ------------------------------- | --------------------------------------------------------------------------------------------- |
-| `@nictus/gateway`               | Supplies discovery, session parameters, signaling streams, and Agent events                   |
+| Integrating application         | Binds routing and supplies session metadata and signaling streams                            |
 | Application output provider     | Returns the application-owned canvas configured by the SDK                                    |
 | Application signaling callbacks | Observe local offer/answer/candidate messages when a provider also supports callback delivery |
-| Agent                           | Sends media and receives input over WebRTC                                                    |
+| Remote peer                     | Sends media and receives input over WebRTC                                                    |
 
 ## Invariants and Failure Handling
 
 - The SDK does not implement application discovery or authentication.
+- The SDK does not receive or interpret application routing or business request fields.
 - The SDK does not create DOM output implicitly; the application provider supplies it.
 - `FrameTextureProcessor` runs in the WebGPU canvas presentation pipeline.
 - A provider-owned session is closed when its signaling stream ends unexpectedly.

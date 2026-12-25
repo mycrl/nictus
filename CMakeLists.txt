@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(nictus_ide LANGUAGES C CXX)
 
 # This file exists for IDE indexing only. Runtime artifacts are built by
-# build.js and Cargo/cc, not by this CMake project.
+# build.ts and Cargo/cc, not by this CMake project.
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,7 +36,7 @@ function(report_missing_dependency path description)
     if (NOT EXISTS "${path}")
         message(WARNING
                 "${description} is not available at ${path}. "
-                "Run `node build.js setup` before building the IDE target.")
+                "Run `node build.ts setup` before building the IDE target.")
     endif()
 endfunction()
 

@@ -16,8 +16,8 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 | ---------------------------- | ---------------------------------------------------------------------------- |
 | Process initialization       | `core/sender/src/lib.rs`                                                     |
 | WGC thread                   | `core/sender/src/capture/video.rs`                                           |
-| Desktop capture worker       | `core/sender/src/desktop.rs`                                                 |
-| WebRTC object release        | `core/sender/src/streamer/connection.rs`                                     |
+| Capture worker               | `core/sender/src/session/capture.rs`                                         |
+| WebRTC object release        | `core/sender/src/rtc/connection.rs`                                     |
 | Agent session thread         | `app/agent/src/session.rs`                                                   |
 | Broker connection management | `app/broker/src/transport.rs`                                                |
 | Browser shutdown             | `core/receiver/src/media/session.ts`, `core/receiver/src/session/backend.ts` |
@@ -42,7 +42,7 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 
 - Native `MediaSession` owns the peer connection, media tracks, signaling callback, and input channels.
 - `MediaSessionMedia` is a cloneable handle intended for the media producer thread.
-- `DesktopMediaSession` additionally owns input and capture workers.
+- `CaptureMediaSession` additionally owns input and capture workers.
 - Browser `MediaSession` owns the backend, media facade, and signaling callbacks.
 
 ## Implementation
@@ -53,7 +53,7 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 | ------------------------ | -------------------------------------------------------------------------------------- |
 | Caller runtime           | `MediaSession` signaling methods and librtc future completion                          |
 | `nictus-wgc`             | WinRT apartment, DispatcherQueue, WGC callback, frame limiting, and texture conversion |
-| `nictus-capture`         | Owns audio capture and video capture for one desktop session and waits for stop        |
+| `nictus-capture`         | Owns audio capture and video capture for one capture session and waits for stop        |
 | `nictus-input`           | Drains the bounded input queue and injects HID reports                                 |
 | `nictus-cursor`          | Polls cursor visibility every 100 ms and publishes on change or heartbeat              |
 | Agent `nictus-session-*` | One current-thread Tokio runtime per session, driving Gateway signaling                |
@@ -61,15 +61,15 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 
 `VideoCaptureWorker::start` creates the WGC thread. That thread initializes its apartment, dispatcher queue, capture item, and capture API, then publishes control handles or a startup error through a channel. The caller considers capture started only after that publication.
 
-### Desktop Session Order
+### Capture Session Order
 
-`DesktopCaptureController::new` starts the desktop capture worker and blocks until its startup result arrives. The worker opens audio capture first, then screen capture. Both live until the controller receives a stop message.
+`CaptureController::new` starts the capture worker and blocks until its startup result arrives. The worker opens audio capture first, then screen or window capture. Both live until the controller receives a stop message.
 
-Desktop sessions use the same encoder selection as source-agnostic sessions. Explicit encoder implementations are retained, including the H.264 x264 fallback. Automatic selection prefers hardware and falls back to x264 only for H.264 when no usable hardware encoder is available; AV1 and HEVC have no software fallback.
+Capture sessions use the same encoder selection as source-agnostic sessions. Explicit encoder implementations are retained, including the H.264 x264 fallback. Automatic selection prefers hardware and falls back to x264 only for H.264 when no usable hardware encoder is available; AV1 and HEVC have no software fallback.
 
 ### Native Drop Order
 
-`DesktopMediaSession` fields are ordered as:
+`CaptureMediaSession` fields are ordered as:
 
 ```text
 input
@@ -121,5 +121,5 @@ Repeated close calls return the same completion promise. A peer state of `failed
 
 - [End-to-end flows](flows.md)
 - [Native SDK lifecycle](../core/sender/sdk/instance-and-lifecycle.md)
-- [Desktop media session](../core/sender/sdk/desktop-session.md)
+- [Capture media session](../core/sender/sdk/capture-session.md)
 - [Browser session backend](../core/receiver/sdk/session-backend.md)

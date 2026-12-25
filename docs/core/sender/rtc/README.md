@@ -1,4 +1,4 @@
-# Streamer Index
+# RTC Index
 
 > This directory indexes the Rust wrapper around librtc, the codec foreign-function boundary, and media ownership conversions.
 

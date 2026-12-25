@@ -14,11 +14,14 @@ This is a cross-module sequence map. It does not replace module pages for detail
 
 | Stage                          | Path                                                |
 | ------------------------------ | --------------------------------------------------- |
-| Agent startup and registration | `app/agent/src/main.rs`, `app/agent/src/broker.rs` |
+| Agent configuration and startup | `app/agent/src/config.rs`, `app/agent/src/main.rs` |
+| Agent Broker registration      | `app/agent/src/broker.rs`                          |
 | Broker session validation      | `app/broker/src/service.rs`                        |
 | Gateway session bridge         | `gateway/src/broker.rs`, `gateway/src/agent.rs`    |
-| Agent session adaptation       | `app/agent/src/session.rs`                         |
-| Native desktop session         | `core/sender/src/desktop.rs`                        |
+| Agent game routing             | `app/agent/src/broker.rs`                          |
+| WGC desktop/game adaptation    | `app/agent/src/session.rs`                         |
+| Unreal game session            | `app/agent/src/game/`                              |
+| Native capture session         | `core/sender/src/session/capture.rs`                |
 | Browser session facade         | `core/receiver/src/media/session.ts`                |
 | Browser signaling              | `core/receiver/src/session/signaling.ts`            |
 
@@ -43,28 +46,44 @@ The native `MediaSession::start()` API still supports a native offerer, but the 
 
 ### 1. Initialization
 
-The Agent reads its command-line options, calls `nictus_core::initialize()`, and creates `Nictus` with the selected adapter policy. `Nictus` probes encoders on DXGI adapters and fixes one shared D3D11 device for the instance.
+The Agent reads its TOML configuration file and builds its target catalog.
+Enabled monitor capture becomes one desktop card, and each `games` entry becomes
+a game card marked either WGC or Unreal bridge. No game process is started
+during Agent initialization.
 
 ### 2. Registration and Capabilities
 
-The Agent converts enabled codecs and deduplicated configured resolutions and frame rates into Gateway `VideoCapabilities`. The Broker allocates an Agent UUID and broadcasts `AgentOnline` after the Agent transport is attached.
+The Agent converts enabled codecs and deduplicated configured resolutions and
+frame rates into `VideoCapabilities`, attaches them to optional desktop
+capabilities and each advertised `AgentGame`, and registers both. The Broker
+allocates an Agent UUID and broadcasts `AgentOnline` after the Agent transport
+is attached.
 
 ### 3. Session Creation
 
-The Console selects settings supported by the Agent. The Broker validates:
+The Console selects a desktop or game card and settings supported by that
+target. The Broker validates:
 
 - Non-zero FPS, bitrate, width, and height.
 - A registered Agent with an attached transport.
+- Desktop is advertised for a desktop target, or the game is advertised for a
+  game target.
 - No existing active session for that Agent.
-- Codec, resolution, and FPS are present in the Agent capability lists.
+- Codec, resolution, and FPS are present in the selected target's capabilities.
 
-The Broker creates the immutable session record, attaches the shared ICE server list, and sends an `Open` message through the Agent transport.
+The Broker creates the immutable session record including the desktop or game
+target, adds `Agent.activeSession`, broadcasts `agentUpdated`, attaches the
+shared ICE server list, and sends an `Open` message through the Agent transport.
+Desktop sessions capture the primary monitor with Agent-owned Core media. WGC
+game sessions launch the game, find its top-level window, and capture that
+window. Bridge sessions launch the game and let the Unreal plugin own capture,
+media, audio, and input.
 
 ### 4. Signaling
 
 The browser `SignalChannel` creates and applies the local offer. ICE candidates are delivered through the provider's stream or the application's signaling callbacks. Candidates that arrive before a remote description are queued and drained in arrival order after `setRemoteDescription` succeeds.
 
-The Agent `SessionSignaling` adapter converts core signals to Gateway signals and sends them through a bounded queue. Remote messages enter `DesktopMediaSession::on_signal` from a separate Gateway signal stream.
+The Agent `SessionSignaling` adapter converts core signals to Gateway signals and sends them through a bounded queue. Remote messages enter `CaptureMediaSession::on_signal` from a separate Gateway signal stream.
 
 ### 5. Video
 
@@ -116,7 +135,7 @@ stop input
   -> nictus_core::shutdown()
 ```
 
-`DesktopMediaSession` field order, `Drop` implementations, and the Agent session thread scope preserve this order.
+`CaptureMediaSession` field order, `Drop` implementations, and the Agent session thread scope preserve this order.
 
 ## Collaborators
 
@@ -152,6 +171,6 @@ stop input
 
 - [System overview](system.md)
 - [Lifecycle and threading](lifecycle.md)
-- [Desktop media session](../core/sender/sdk/desktop-session.md)
+- [Capture media session](../core/sender/sdk/capture-session.md)
 - [WebRTC encoder adapter](../core/sender/codec/webrtc-adapter.md)
 - [Canvas output controller](../core/receiver/render/controller.md)

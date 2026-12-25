@@ -3,8 +3,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     ffi::{CString, c_char, c_void},
-    io,
-    ptr,
+    io, ptr,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -21,28 +20,20 @@ use tokio::{
     sync::{
         Notify,
         mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender, channel, unbounded_channel},
-        oneshot,
-        watch,
+        oneshot, watch,
     },
 };
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use crate::{
-    GatewayConnection,
-    GatewayFault,
-    Session,
-    SessionFuture,
-    SessionHandler,
-    Signal,
-    SignalInput,
-    SignalOutput,
-    VideoCapabilities,
+    AgentRegistration, GatewayConnection, GatewayFault, Session, SessionFuture, SessionHandler,
+    Signal, SignalInput, SignalOutput,
     agent::{AgentClient, serve_agent_sessions},
     transport::Transport,
 };
 
-const ABI_VERSION: u32 = 3;
-const JSON_API_VERSION: u32 = 2;
+const ABI_VERSION: u32 = 5;
+const JSON_API_VERSION: u32 = 4;
 const DEFAULT_EVENT_CAPACITY: usize = 4096;
 const TRANSPORT_QUEUE_CAPACITY: usize = 64;
 const WAIT_FOREVER: i32 = -1;
@@ -572,14 +563,10 @@ enum AgentOperation {
     Register {
         request: RequestTask,
         name: String,
-        capabilities: VideoCapabilities,
+        registration: AgentRegistration,
     },
     SendHeartbeat {
         request: RequestTask,
-    },
-    UploadSnapshot {
-        request: RequestTask,
-        jpeg: Vec<u8>,
     },
     ServeSessions {
         request: RequestTask,
@@ -1054,26 +1041,14 @@ fn run_agent_worker(
                         AgentOperation::Register {
                             request,
                             name,
-                            capabilities,
+                            registration,
                         } => {
-                            spawn_agent_register(
-                                context.clone(),
-                                request,
-                                name,
-                                capabilities,
-                            );
+                            spawn_agent_register(context.clone(), request, name, registration);
                         }
                         AgentOperation::SendHeartbeat { request } => {
                             spawn_agent_heartbeat(
                                 context.clone(),
                                 request,
-                            );
-                        }
-                        AgentOperation::UploadSnapshot { request, jpeg } => {
-                            spawn_agent_snapshot(
-                                context.clone(),
-                                request,
-                                jpeg,
                             );
                         }
                         AgentOperation::ServeSessions { request } => {
@@ -1099,7 +1074,7 @@ fn spawn_agent_register(
     context: AgentRuntimeContext,
     mut request: RequestTask,
     name: String,
-    capabilities: VideoCapabilities,
+    registration: AgentRegistration,
 ) {
     tokio::spawn(async move {
         let Some(connection) = context.connection.clone() else {
@@ -1127,7 +1102,7 @@ fn spawn_agent_register(
                 ).await;
                 return;
             }
-            result = AgentClient::register(&connection, name, capabilities) => result,
+            result = AgentClient::register(&connection, name, registration) => result,
         };
 
         match result {
@@ -1196,60 +1171,6 @@ fn spawn_agent_heartbeat(context: AgentRuntimeContext, mut request: RequestTask)
                     &request,
                     NictusGatewayStatus::Ok,
                     &serde_json::Value::Null,
-                    None,
-                )
-                .await;
-            }
-            Err(error) => {
-                complete_request(
-                    &context.shared,
-                    &request,
-                    NictusGatewayStatus::RemoteError,
-                    Vec::new(),
-                    Some(format!("{error:#}")),
-                )
-                .await;
-            }
-        }
-    });
-}
-
-fn spawn_agent_snapshot(context: AgentRuntimeContext, mut request: RequestTask, jpeg: Vec<u8>) {
-    tokio::spawn(async move {
-        let Some(client) = context.agent_client.lock().clone() else {
-            complete_request(
-                &context.shared,
-                &request,
-                NictusGatewayStatus::InvalidState,
-                Vec::new(),
-                Some("agent is not registered".to_owned()),
-            )
-            .await;
-
-            return;
-        };
-
-        let result = tokio::select! {
-            _ = &mut request.cancel => {
-                complete_request(
-                    &context.shared,
-                    &request,
-                    NictusGatewayStatus::Cancelled,
-                    Vec::new(),
-                    None,
-                ).await;
-                return;
-            }
-            result = client.upload_snapshot(jpeg) => result,
-        };
-
-        match result {
-            Ok(revision) => {
-                complete_json(
-                    &context.shared,
-                    &request,
-                    NictusGatewayStatus::Ok,
-                    &serde_json::json!({ "revision": revision }),
                     None,
                 )
                 .await;
@@ -1568,8 +1489,8 @@ pub unsafe extern "C" fn nictus_gateway_agent_register(
     agent: *mut NictusGatewayAgent,
     name: *const u8,
     name_size: u64,
-    capabilities_json: *const u8,
-    capabilities_json_size: u64,
+    registration_json: *const u8,
+    registration_json_size: u64,
     out_request_id: *mut u64,
 ) -> NictusGatewayStatus {
     let Some(out_request_id) = (unsafe { out_request_id.as_mut() }) else {
@@ -1596,14 +1517,14 @@ pub unsafe extern "C" fn nictus_gateway_agent_register(
     let result = (|| {
         let name = unsafe { read_required_bytes(name, name_size, false) }?;
         let name = parse_utf8(name)?;
-        let capabilities =
-            unsafe { read_required_bytes(capabilities_json, capabilities_json_size, false) }?;
-        let capabilities = parse_json::<VideoCapabilities>(capabilities)?;
+        let registration =
+            unsafe { read_required_bytes(registration_json, registration_json_size, false) }?;
+        let registration = parse_json::<AgentRegistration>(registration)?;
 
-        Ok::<_, NictusGatewayStatus>((name, capabilities))
+        Ok::<_, NictusGatewayStatus>((name, registration))
     })();
 
-    let (name, capabilities) = match result {
+    let (name, registration) = match result {
         Ok(result) => result,
         Err(status) => {
             agent.register_in_flight.store(false, Ordering::Release);
@@ -1626,7 +1547,7 @@ pub unsafe extern "C" fn nictus_gateway_agent_register(
             operation: AgentOperation::Register {
                 request,
                 name,
-                capabilities,
+                registration,
             },
         },
     );
@@ -1659,34 +1580,6 @@ pub unsafe extern "C" fn nictus_gateway_agent_send_heartbeat(
     submit_agent(agent, out_request_id, RequestKind::OneShot, |request| {
         AgentCommand {
             operation: AgentOperation::SendHeartbeat { request },
-        }
-    })
-}
-
-/// Uploads one agent preview snapshot.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_gateway_agent_upload_snapshot(
-    agent: *mut NictusGatewayAgent,
-    jpeg: *const u8,
-    jpeg_size: u64,
-    out_request_id: *mut u64,
-) -> NictusGatewayStatus {
-    let Some(agent_ref) = (unsafe { agent.as_ref() }) else {
-        return NictusGatewayStatus::InvalidArgument;
-    };
-
-    if !agent_ref.registered.load(Ordering::Acquire) {
-        return NictusGatewayStatus::InvalidState;
-    }
-
-    let Ok(jpeg) = (unsafe { read_required_bytes(jpeg, jpeg_size, false) }) else {
-        return NictusGatewayStatus::InvalidArgument;
-    };
-
-    let jpeg = jpeg.to_vec();
-    submit_agent(agent, out_request_id, RequestKind::OneShot, |request| {
-        AgentCommand {
-            operation: AgentOperation::UploadSnapshot { request, jpeg },
         }
     })
 }

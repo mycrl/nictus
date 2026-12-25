@@ -31,6 +31,7 @@ mod proto {
     )]
 
     include!(concat!(env!("OUT_DIR"), "/nictus.gateway.rs"));
+    pub type Empty = ();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -393,6 +394,135 @@ impl TryFrom<proto::Signal> for Signal {
     }
 }
 
+/// How an agent obtains and streams one game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GameIntegration {
+    /// The agent launches the game and captures its window with WGC.
+    Wgc,
+    /// A game plugin owns capture, media, audio, and input behind a bridge.
+    UnrealBridge,
+}
+
+impl From<GameIntegration> for proto::GameIntegration {
+    fn from(integration: GameIntegration) -> Self {
+        match integration {
+            GameIntegration::Wgc => Self::Wgc,
+            GameIntegration::UnrealBridge => Self::UnrealBridge,
+        }
+    }
+}
+
+impl TryFrom<proto::GameIntegration> for GameIntegration {
+    type Error = String;
+
+    fn try_from(integration: proto::GameIntegration) -> Result<Self, Self::Error> {
+        match integration {
+            proto::GameIntegration::Wgc => Ok(Self::Wgc),
+            proto::GameIntegration::UnrealBridge => Ok(Self::UnrealBridge),
+        }
+    }
+}
+
+/// One launchable game exposed by an agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentGame {
+    /// Game identifier unique within the owning agent.
+    pub id: String,
+    /// Human-readable game name.
+    pub name: String,
+    /// Integration used to run and stream this game.
+    pub integration: GameIntegration,
+    /// Video choices accepted for this game.
+    pub capabilities: VideoCapabilities,
+}
+
+impl From<AgentGame> for proto::AgentGame {
+    fn from(game: AgentGame) -> Self {
+        Self {
+            id: game.id,
+            name: game.name,
+            integration: proto::GameIntegration::from(game.integration) as i32,
+            capabilities: Some(game.capabilities.into()),
+        }
+    }
+}
+
+impl TryFrom<proto::AgentGame> for AgentGame {
+    type Error = String;
+
+    fn try_from(game: proto::AgentGame) -> Result<Self, Self::Error> {
+        let integration = proto::GameIntegration::try_from(game.integration)
+            .map_err(|_| format!("unknown game integration {}", game.integration))?
+            .try_into()?;
+        let capabilities = game
+            .capabilities
+            .ok_or_else(|| "game capabilities are missing".to_owned())?;
+
+        Ok(Self {
+            id: game.id,
+            name: game.name,
+            integration,
+            capabilities: capabilities.try_into()?,
+        })
+    }
+}
+
+/// Selectable source for one media session.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "game", rename_all = "camelCase")]
+pub enum SessionTarget {
+    /// Capture the primary display of the selected agent.
+    Desktop,
+    /// Launch or attach to one game advertised by the selected agent.
+    Game(String),
+}
+
+impl From<SessionTarget> for proto::SessionTarget {
+    fn from(target: SessionTarget) -> Self {
+        let target = match target {
+            SessionTarget::Desktop => {
+                proto::session_target::Target::Desktop(proto::DesktopTarget::default())
+            }
+            SessionTarget::Game(game) => proto::session_target::Target::Game(game),
+        };
+
+        Self {
+            target: Some(target),
+        }
+    }
+}
+
+impl TryFrom<proto::SessionTarget> for SessionTarget {
+    type Error = String;
+
+    fn try_from(target: proto::SessionTarget) -> Result<Self, Self::Error> {
+        match target
+            .target
+            .ok_or_else(|| "session target is missing".to_owned())?
+        {
+            proto::session_target::Target::Desktop(_) => Ok(Self::Desktop),
+            proto::session_target::Target::Game(game) if game.is_empty() => {
+                Err("session game is missing".to_owned())
+            }
+            proto::session_target::Target::Game(game) => Ok(Self::Game(game)),
+        }
+    }
+}
+
+/// Capabilities and games advertised during agent registration.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRegistration {
+    /// Optional desktop capture capabilities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<VideoCapabilities>,
+    /// Launchable games exposed by the agent.
+    #[serde(default)]
+    pub games: Vec<AgentGame>,
+}
+
 /// Public information about one connected agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -401,8 +531,14 @@ pub struct Agent {
     pub id: String,
     /// Human-readable agent name.
     pub name: String,
-    /// Agent media capabilities.
-    pub capabilities: VideoCapabilities,
+    /// Desktop capture choices, when the agent permits desktop streaming.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<VideoCapabilities>,
+    /// Launchable games exposed by the agent.
+    pub games: Vec<AgentGame>,
+    /// Session currently owning the agent, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_session: Option<SessionInfo>,
 }
 
 impl From<Agent> for proto::Agent {
@@ -410,7 +546,9 @@ impl From<Agent> for proto::Agent {
         Self {
             id: agent.id,
             name: agent.name,
-            capabilities: Some(agent.capabilities.into()),
+            desktop: agent.desktop.map(Into::into),
+            games: agent.games.into_iter().map(Into::into).collect(),
+            active_session: agent.active_session.map(Into::into),
         }
     }
 }
@@ -419,47 +557,16 @@ impl TryFrom<proto::Agent> for Agent {
     type Error = String;
 
     fn try_from(agent: proto::Agent) -> Result<Self, Self::Error> {
-        let capabilities = agent
-            .capabilities
-            .ok_or_else(|| "agent capabilities are missing".to_owned())?;
-
         Ok(Self {
             id: agent.id,
             name: agent.name,
-            capabilities: capabilities.try_into()?,
-        })
-    }
-}
-
-/// One cached console preview image.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Snapshot {
-    /// JPEG image bytes.
-    pub jpeg: Vec<u8>,
-    /// Monotonic revision assigned by the gateway.
-    pub revision: u64,
-}
-
-impl From<Snapshot> for proto::Snapshot {
-    fn from(snapshot: Snapshot) -> Self {
-        Self {
-            jpeg: snapshot.jpeg,
-            revision: snapshot.revision,
-        }
-    }
-}
-
-impl TryFrom<proto::Snapshot> for Snapshot {
-    type Error = String;
-
-    fn try_from(snapshot: proto::Snapshot) -> Result<Self, Self::Error> {
-        if snapshot.jpeg.is_empty() {
-            return Err("snapshot image is empty".to_owned());
-        }
-
-        Ok(Self {
-            jpeg: snapshot.jpeg,
-            revision: snapshot.revision,
+            desktop: agent.desktop.map(TryInto::try_into).transpose()?,
+            games: agent
+                .games
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<Vec<_>, _>>()?,
+            active_session: agent.active_session.map(TryInto::try_into).transpose()?,
         })
     }
 }
@@ -472,6 +579,8 @@ pub struct Session {
     pub id: String,
     /// Connected agent identifier.
     pub agent: String,
+    /// Selected desktop or game source.
+    pub target: SessionTarget,
     /// Console-selected settings.
     pub settings: VideoSettings,
     /// ICE servers shared by both peers.
@@ -486,6 +595,8 @@ pub struct SessionInfo {
     pub id: String,
     /// Connected agent identifier.
     pub agent: String,
+    /// Selected desktop or game source.
+    pub target: SessionTarget,
     /// Console-selected settings.
     pub settings: VideoSettings,
 }
@@ -495,6 +606,7 @@ impl From<&Session> for SessionInfo {
         Self {
             id: session.id.clone(),
             agent: session.agent.clone(),
+            target: session.target.clone(),
             settings: session.settings.clone(),
         }
     }
@@ -505,6 +617,7 @@ impl From<SessionInfo> for proto::SessionInfo {
         Self {
             id: session.id,
             agent: session.agent,
+            target: Some(session.target.into()),
             settings: Some(session.settings.into()),
         }
     }
@@ -521,6 +634,10 @@ impl TryFrom<proto::SessionInfo> for SessionInfo {
         Ok(Self {
             id: session.id,
             agent: session.agent,
+            target: session
+                .target
+                .ok_or_else(|| "session target is missing".to_owned())?
+                .try_into()?,
             settings: settings.try_into()?,
         })
     }
@@ -551,6 +668,7 @@ impl From<Session> for proto::Session {
         Self {
             id: session.id,
             agent: session.agent,
+            target: Some(session.target.into()),
             settings: Some(session.settings.into()),
             ice_servers: session.ice_servers.into_iter().map(Into::into).collect(),
         }
@@ -568,6 +686,10 @@ impl TryFrom<proto::Session> for Session {
         Ok(Self {
             id: session.id,
             agent: session.agent,
+            target: session
+                .target
+                .ok_or_else(|| "session target is missing".to_owned())?
+                .try_into()?,
             settings: settings.try_into()?,
             ice_servers: session.ice_servers.into_iter().map(Into::into).collect(),
         })
@@ -580,6 +702,8 @@ impl TryFrom<proto::Session> for Session {
 pub struct SessionParams {
     /// Target agent identifier.
     pub agent: String,
+    /// Selected desktop or game source.
+    pub target: SessionTarget,
     /// Requested media settings.
     pub settings: VideoSettings,
 }
@@ -634,6 +758,7 @@ impl From<SessionParams> for proto::SessionParams {
     fn from(params: SessionParams) -> Self {
         Self {
             agent: params.agent,
+            target: Some(params.target.into()),
             settings: Some(params.settings.into()),
         }
     }
@@ -649,6 +774,10 @@ impl TryFrom<proto::SessionParams> for SessionParams {
 
         Ok(Self {
             agent: params.agent,
+            target: params
+                .target
+                .ok_or_else(|| "session target is missing".to_owned())?
+                .try_into()?,
             settings: settings.try_into()?,
         })
     }
@@ -724,7 +853,7 @@ impl TryFrom<proto::SessionBrokerMessage> for SessionBrokerMessage {
     rename_all_fields = "camelCase"
 )]
 pub enum AgentEvent {
-    /// Complete agent snapshot.
+    /// Complete agent list.
     AgentList {
         /// Current online agents.
         agents: Vec<Agent>,
@@ -745,13 +874,6 @@ pub enum AgentEvent {
         agent: String,
         /// Why the agent left discovery.
         reason: AgentOfflineReason,
-    },
-    /// An agent uploaded a new preview snapshot.
-    SnapshotUpdated {
-        /// Agent identifier.
-        agent: String,
-        /// Monotonic snapshot revision.
-        revision: u64,
     },
 }
 
@@ -777,12 +899,6 @@ impl From<AgentEvent> for proto::AgentEvent {
                         AgentOfflineReason::HeartbeatTimeout => "heartbeatTimeout",
                     }
                     .to_owned(),
-                })
-            }
-            AgentEvent::SnapshotUpdated { agent, revision } => {
-                proto::agent_event::Event::SnapshotUpdated(proto::SnapshotUpdated {
-                    agent,
-                    revision,
                 })
             }
         };
@@ -818,10 +934,6 @@ impl TryFrom<proto::AgentEvent> for AgentEvent {
                     "heartbeatTimeout" => AgentOfflineReason::HeartbeatTimeout,
                     _ => AgentOfflineReason::Disconnected,
                 },
-            }),
-            proto::agent_event::Event::SnapshotUpdated(snapshot) => Ok(Self::SnapshotUpdated {
-                agent: snapshot.agent,
-                revision: snapshot.revision,
             }),
         }
     }

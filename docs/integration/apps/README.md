@@ -6,6 +6,6 @@
 
 | Document              | Description                                                                                  | Keywords                 |
 | --------------------- | -------------------------------------------------------------------------------------------- | ------------------------ |
-| [Agent](agent.md)     | Command-line startup, graphics selection, capture, streaming, TLS, and session isolation.    | agent, TLS, codec        |
+| [Agent](agent.md)     | Game catalog, WGC window capture, Unreal bridge, process ownership, and session isolation.   | agent, game, WGC         |
 | [Broker](broker.md)   | HTTP/HTTPS server, WebSocket endpoints, TLS, ICE servers, discovery, and session routing.    | broker, TLS, ICE         |
-| [Console](console.md) | Browser routes, session URL parameters, discovery UI, output ownership, and SDK integration. | console, renderer, query |
+| [Console](console.md) | Agent nodes, desktop/game cards, session URL parameters, output ownership, and SDK integration. | console, targets, UI |

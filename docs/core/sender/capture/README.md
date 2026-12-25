@@ -7,5 +7,5 @@
 | Document                                         | Description                                                                   | Keywords                  |
 | ------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------- |
 | [Runtime and snapshots](runtime-and-snapshot.md) | Process WinRT setup, monitor discovery support, and GDI preview snapshots.    | WinRT, MTA, snapshot, GDI |
-| [Video capture](video.md)                        | WGC worker, frame limiting, slot conversion, timestamps, and shutdown.        | WGC, monitor, FPS, NV12   |
+| [Video capture](video.md)                        | Monitor/window WGC worker, frame limiting, slot conversion, and shutdown.      | WGC, window, FPS, NV12    |
 | [Audio capture](audio.md)                        | WASAPI loopback through CPAL, format normalization, resampling, and chunking. | WASAPI, CPAL, PCM, audio  |

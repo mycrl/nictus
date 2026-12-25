@@ -1,6 +1,6 @@
 # Unreal Sender Plugin
 
-> The Unreal plugin packages the source-agnostic Nictus sender behind a stable C ABI and a D3D12 shared texture ring; it is not a Gateway Agent.
+> The Unreal plugin packages the source-agnostic Nictus sender behind a stable C ABI and a D3D12 shared texture ring, plus an optional local Agent control bridge.
 
 ## Read This When
 
@@ -13,16 +13,20 @@ The plugin provides:
 
 - `FNictusCoreRuntime`, an owner for one process-level sender runtime and its
   shared D3D11 device;
-- `FNictusCoreSession`, an asynchronous media session with game-thread event
+- `FNictusCoreRawSession`, an asynchronous raw media session with game-thread event
   dispatch;
 - a D3D12 copy ring for engine render targets and one shared synchronization
   fence;
 - C++ entry points for signaling, video, fixed-size audio blocks, remote input
   events, and host cursor visibility;
-- a UBT module that links `nictus-core.lib` and stages its runtime DLLs.
+- `FNictusAgentBridge`, an optional Named Pipe client that accepts Agent-owned
+  session configuration and signaling and returns Core signals and state;
+- UBT modules that link `nictus-core.lib`, stage its runtime DLLs, and expose
+  the optional Agent bridge.
 
 It intentionally excludes desktop capture, USB/IP injection, Gateway, Broker,
-Agent discovery, Unity, and any receiver path.
+Agent registration, Unity, and any receiver path. It does not embed an Agent
+process or transfer media through IPC.
 
 ## Source Map
 
@@ -33,9 +37,10 @@ Agent discovery, Unity, and any receiver path.
 | Shared texture ring       | `plugins/unreal/Native/include/nictus/d3d12-shared-ring.h`          | D3D12 copy slots and cross-API fence synchronization          |
 | Raw C++ wrapper           | `plugins/unreal/Source/NictusCore/Public/NictusCore/RawCore.hpp` | RAII handles and borrowed native event view         |
 | Unreal runtime            | `plugins/unreal/Source/NictusCore/Public/NictusCore/Runtime.h`   | Adapter selection and SDK lifetime                  |
-| Unreal session            | `plugins/unreal/Source/NictusCore/Public/NictusCore/Session.h`   | Engine frame submission and game-thread dispatch    |
+| Unreal raw session        | `plugins/unreal/Source/NictusCore/Public/NictusCore/RawSession.h` | Engine frame submission and game-thread dispatch  |
 | UBT module                | `plugins/unreal/Source/NictusCore/NictusCore.Build.cs` | Native header, import library, and runtime staging            |
-| Distribution staging      | `scripts/distribution/unreal.js`                                  | Header/library/DLL layout and import-library generation       |
+| Agent bridge              | `plugins/unreal/Source/NictusAgentBridge/`                            | Named Pipe RPC and Agent-controlled Core sessions            |
+| Distribution staging      | `build.ts`                                                         | Header/library/DLL layout and import-library generation       |
 
 ## Design
 
@@ -46,12 +51,22 @@ Unreal game module
   -> NictusCore plugin
     -> C ABI
       -> nictus-core session
-        -> codec + graphics + streamer
+        -> codec + graphics + rtc
 ```
 
-The plugin does not reference Gateway types. Offers, answers, and ICE
-candidates use typed C ABI structures that mirror the core signaling values.
-Applications map their control-plane messages at the composition boundary.
+An Agent process controls game-owned sessions through a separate
+`NictusAgentBridge` module:
+
+```text
+Agent process
+  -> Named Pipe
+    -> NictusAgentBridge
+      -> NictusCore
+```
+
+Neither module references Gateway types. Offers, answers, and ICE candidates
+cross Core as typed values and cross the Agent boundary as private JSON DTOs.
+Media frames, audio, and textures stay inside the game process.
 
 ### Graphics bridge
 
@@ -76,12 +91,12 @@ game-thread `OnEvent` broadcast.
 
 1. `FNictusCoreRuntime::Initialize` creates a native runtime using either the
    explicit engine LUID or automatic adapter selection.
-2. `FNictusCoreSession::Initialize` converts the Unreal session configuration
+2. `FNictusCoreRawSession::Initialize` converts the Unreal session configuration
    into borrowed C ABI structures and starts the asynchronous worker.
 3. `InitializeSharedVideo` creates the D3D12 ring and binds its shared handles
    to the core session.
 4. `SubmitTexture` records a `CopyResource`, waits for the engine source fence,
-   returns the ring wait/release values, and queues conversion and encoding.
+   returns the ring copy-completion fence, and queues conversion and encoding.
 5. Core emits `TextureReleased`; the plugin returns the slot before forwarding
    the event to the game module.
 6. `PublishHostCursorVisibility` sends cursor state over the browser input
@@ -98,29 +113,37 @@ The build stages source, headers, `nictus-core.lib`, renamed
 | Consumer                 | Contract                                                                 |
 | ------------------------ | ------------------------------------------------------------------------ |
 | Unreal game module       | Creates the runtime/session, submits render targets and audio, maps input |
+| Unreal game module       | Creates the Core runtime and binds engine hooks from bridge session events |
 | Unreal RHI               | Supplies the native D3D12 device, resource state, queue fence, and LUID   |
 | Core session             | Owns WebRTC, signaling state, conversion slots, and encoding             |
 | Core input channel       | Forwards host cursor visibility and delivers browser keyboard/mouse data  |
+| Agent Named Pipe         | Supplies configuration and remote signaling and receives Core events      |
 | Distribution build       | Generates the import library and stages the installable plugin directory  |
 
 ## Invariants and Failure Handling
 
 - The plugin has no Gateway, Agent, Broker, desktop-capture, or Unity dependency.
+- The Agent bridge has no Gateway dependency and carries control messages only.
 - Runtime creation owns process initialization; the final runtime/session owner
   shuts Core down.
 - Render and game threads never receive pointers into native event storage.
-- Shared texture dimensions and format must match the session video settings.
+- `InitializeSharedVideo` fixes the shared ring dimensions; Core's D3D11 video
+  processor scales that BGRA8 source to the session output resolution.
 - Every accepted shared slot is returned through `TextureReleased`; rejected
   submissions are cancelled by the plugin.
+- The caller must wait for the returned ring copy-completion fence before
+  reusing a source texture.
 - `Close` and session destruction wait for the native worker and callbacks.
 - D3D11 Unreal projects are out of scope until a separate shared-texture bridge
   is designed.
+- Agent launch, authentication, framing, and RPC details are defined in
+  [Unreal Agent bridge](unreal-agent-bridge.md).
 
 ## Change Checklist
 
 ```powershell
 cargo check -p nictus-core
-node build.js build --debug --skip-console
+node build.ts build --debug --skip-console
 ```
 
 The first command validates the Rust C ABI. A full Unreal compile and a
@@ -130,6 +153,7 @@ graphics device, so they are not part of the repository build.
 ## Related Documents
 
 - [Native sender overview](overview.md)
+- [Unreal Agent bridge](unreal-agent-bridge.md)
 - [Source-agnostic media session](sdk/media-session.md)
 - [Shared graphics](graphics/graphics.md)
 - [Build guide](../../build.md)

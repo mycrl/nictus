@@ -100,4 +100,4 @@ Audible output, device formats, resampling, and AV sync require user validation 
 ## Related Documents
 
 - [Audio capture](../capture/audio.md)
-- [Desktop media session](../sdk/desktop-session.md)
+- [Capture media session](../sdk/capture-session.md)

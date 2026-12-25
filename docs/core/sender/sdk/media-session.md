@@ -17,17 +17,19 @@ Read this page before changing session negotiation, media-track setup, data-chan
 - An optional `input` data-channel handler.
 - Cloneable `MediaSessionMedia` and `MediaSessionInput` handles.
 
-It does not own desktop capture; `core::desktop` attaches those sources.
+It does not own capture. `Nictus::create_media_session` exposes this
+source-agnostic form; `Nictus::create_capture_media_session` attaches monitor
+or window capture through `session::capture`.
 
 ## Source Map
 
 | Item                                | Path                                     |
 | ----------------------------------- | ---------------------------------------- |
-| Session types and implementation    | `core/sender/src/session.rs`             |
-| Encoder factory adapter             | `core/sender/src/adapter.rs`             |
-| WebRTC media tracks                 | `core/sender/src/streamer/track.rs`      |
-| Data channels                       | `core/sender/src/streamer/channel.rs`    |
-| Peer construction and configuration | `core/sender/src/streamer/connection.rs` |
+| Session types and implementation    | `core/sender/src/session/mod.rs`         |
+| Encoder factory adapter             | `core/sender/src/session/encoder.rs`     |
+| WebRTC media tracks                 | `core/sender/src/rtc/track.rs`      |
+| Data channels                       | `core/sender/src/rtc/channel.rs`    |
+| Peer construction and configuration | `core/sender/src/rtc/connection.rs` |
 
 ## Design
 
@@ -56,8 +58,9 @@ When `encoder_implementation` is not set:
 2. Prefer the first hardware implementation.
 3. For H.264 only, use the x264 software fallback if no hardware implementation exists.
 
-AV1 and HEVC sessions fail when no hardware implementation is available. Desktop
-sessions later enforce a stricter rule and reject the H.264 fallback as well.
+AV1 and HEVC sessions fail when no hardware implementation is available.
+Capture-backed sessions use the same selection and require the selected encoder
+to accept D3D11 texture frames.
 
 ### Media Activation
 
@@ -67,7 +70,7 @@ sessions later enforce a stricter rule and reject the H.264 fallback as well.
 
 ### Creation
 
-`create_media_session` performs these steps:
+`session::create_media_session` performs these steps:
 
 1. Validate config and settings.
 2. Select an encoder.
@@ -112,9 +115,9 @@ The cloneable handle lets capture threads submit without borrowing the owning `M
 
 | Collaborator          | Interaction                                                                      |
 | --------------------- | -------------------------------------------------------------------------------- |
-| `desktop`             | Builds config, creates the session, attaches capture/input                       |
+| `session::capture`    | Builds config, creates the session, attaches capture/input                       |
 | `adapter`             | Implements the WebRTC encoder factory                                            |
-| `streamer`            | Provides tracks, peer connection, descriptions, channels, and observer callbacks |
+| `rtc`            | Provides tracks, peer connection, descriptions, channels, and observer callbacks |
 | `input`               | Receives decoded remote input and cursor-state publication                       |
 | Application signaling | Implements `MediaSessionSignaling` to deliver and receive signals                |
 
@@ -139,7 +142,7 @@ When changing `core/sender/cxx/rtc.h`, update both ABI version constants and reb
 
 ## Related Documents
 
-- [Desktop media session](desktop-session.md)
+- [Capture media session](capture-session.md)
 - [WebRTC encoder adapter](../codec/webrtc-adapter.md)
-- [Peer connections and signaling](../streamer/abi-peer.md)
-- [Track and channel ownership](../streamer/tracks-media.md)
+- [Peer connections and signaling](../rtc/abi-peer.md)
+- [Track and channel ownership](../rtc/tracks-media.md)

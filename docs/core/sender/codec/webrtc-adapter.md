@@ -19,9 +19,9 @@ Read this page before changing SDP codec format support, encoder initialization,
 
 | Item                         | Path                                       |
 | ---------------------------- | ------------------------------------------ |
-| Factory and adapter          | `core/sender/src/adapter.rs`               |
-| WebRTC codec Rust interfaces | `core/sender/src/streamer/codec/mod.rs`    |
-| C ABI method tables          | `core/sender/src/streamer/codec/bridge.rs` |
+| Factory and adapter          | `core/sender/src/session/encoder.rs`       |
+| WebRTC codec Rust interfaces | `core/sender/src/rtc/codec/mod.rs`    |
+| C ABI method tables          | `core/sender/src/rtc/codec/bridge.rs` |
 | FFmpeg facade                | `core/sender/src/codec/encoder.rs`         |
 
 ## Design
@@ -100,7 +100,7 @@ On `next_encoded_image`:
 | Collaborator              | Interaction                                            |
 | ------------------------- | ------------------------------------------------------ |
 | `session`                 | Injects a factory into `RTCVideoCodecFactories`        |
-| `streamer::codec::bridge` | Calls the Rust trait through C function tables         |
+| `rtc::codec::bridge` | Calls the Rust trait through C function tables         |
 | FFmpeg encoder            | Produces reusable borrowed packets                     |
 | librtc VideoAdapter       | Calls init, encode, next image, set rates, and release |
 
@@ -127,5 +127,5 @@ ABI or method-table changes also require rebuilding the native librtc bridge and
 ## Related Documents
 
 - [Encoder backends](encoder-backends.md)
-- [Codec C bridge](../streamer/codec-bridge.md)
+- [Codec C bridge](../rtc/codec-bridge.md)
 - [Native MediaSession](../sdk/media-session.md)

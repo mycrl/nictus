@@ -3,7 +3,7 @@
 > This guide covers cross-platform gateway builds, the Windows native
 > toolchain, dependency preparation, and common failures.
 
-Nictus desktop capture and the distributed SDK target Windows x64. The
+The Nictus capture and streaming SDK targets Windows x64. The
 WebAssembly gateway and browser console can be built from Bash on Linux,
 macOS, or WSL. A complete Windows build produces:
 
@@ -30,7 +30,7 @@ yarn build:gateway
 equivalent direct command is:
 
 ```bash
-node build.js gateway
+node build.ts gateway
 ```
 
 Full `setup` and `build` commands are intentionally rejected outside Windows
@@ -58,7 +58,7 @@ only the browser application is needed.
 | Visual Studio with **Desktop development with C++** | MSVC x64 compiler, Windows SDK, MSBuild, native headers, and libraries |
 | Rust stable MSVC toolchain                          | Rust applications, native SDK, and WebAssembly gateway                 |
 | `wasm32-unknown-unknown` Rust target                | Console gateway WebAssembly                                            |
-| Node.js 22 or newer                                 | Build orchestration and console tooling                                |
+| Node.js 22.18 or newer                              | Build orchestration and console tooling                                |
 | Yarn 1.22                                           | Workspace installation and renderer builds                             |
 | Python 3                                            | WebRTC tooling                                                         |
 | LLVM with `libclang`                                | Rust `bindgen` generation for the librtc C ABI                         |
@@ -71,10 +71,11 @@ The build script can clone `depot_tools` automatically. It can also install
 
 When console input is enabled, the
 [usbip-win2](https://github.com/vadimgrn/usbip-win2) client and its signed UDE
-driver are required. Enable input when starting the Agent:
+driver are required. Set `input = true` under `[capture.monitor]` in `agent.toml`
+before starting the Agent:
 
 ```powershell
-agent.exe --input true ...
+agent.exe --config D:\Nictus\agent.toml
 ```
 
 Nictus starts a loopback USB/IP server and connects it with `usbip.exe`.
@@ -101,7 +102,7 @@ In Visual Studio Installer, install:
 - MSVC x64 build tools
 - Windows 10/11 SDK
 - C++ CMake tools may remain installed, but CMake is not used by
-  `build.js`.
+  `build.ts`.
 
 ### 2. Install Rust
 
@@ -112,7 +113,7 @@ rustup target add wasm32-unknown-unknown
 
 ### 3. Install Node.js and Yarn
 
-Install Node.js 22 or newer, then:
+Install Node.js 22.18 or newer, then:
 
 ```powershell
 npm install --global yarn@1.22.22
@@ -133,14 +134,11 @@ $env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
 
 ### 5. Optional environment variables
 
-The build script also recognizes:
+Set `CARGO` only when Cargo is not resolved from `PATH`:
 
 ```powershell
-$env:CARGO_HOME = "D:\cargo-home"
+$env:CARGO = "D:\cargo-home\bin\cargo.exe"
 ```
-
-These are optional when the tools are discoverable through their normal
-installation paths.
 
 ## Clone the repository
 
@@ -162,7 +160,7 @@ yarn setup
 Equivalent command:
 
 ```powershell
-node build.js setup
+node build.ts setup
 ```
 
 This step is network-intensive and can take a long time. Subsequent builds
@@ -177,7 +175,7 @@ yarn build
 Equivalent command:
 
 ```powershell
-node build.js build
+node build.ts build
 ```
 
 ## Build output
@@ -200,9 +198,13 @@ dist/
   manifest.json
 ```
 
-The Agent directory contains the standalone `agent.exe` and the runtime
-DLLs it loads directly from its directory. The Agent has no configuration file,
-Windows service, installer, or child worker executable.
+The Agent directory contains the standalone `agent.exe`, `agent.toml`, and the
+runtime DLLs it loads directly from its directory. The Agent reads
+`agent.toml` beside its executable by default; `--config` selects another path.
+Distribution staging copies the template from
+[`app/agent/agent.toml`](../app/agent/agent.toml) and preserves an existing
+`dist/agent/agent.toml` on later builds. The Agent has no Windows service,
+installer, or child worker executable.
 
 The Unreal directory contains the installable `NictusCore` Plugin plus its C
 ABI headers, import library, `nictus-core.dll`, and required FFmpeg runtime
@@ -213,22 +215,22 @@ or compile an Unreal project.
 
 ```powershell
 # Release build, the default
-node build.js build
+node build.ts build
 
 # Debug Rust artifacts
-node build.js build --debug
+node build.ts build --debug
 
 # Reuse installed JavaScript dependencies
-node build.js build --skip-install
+node build.ts build --skip-install
 
 # Reuse an existing console build
-node build.js build --skip-console
+node build.ts build --skip-console
 
 # Skip native/Rust host rebuilds
-node build.js build --skip-native --skip-rust
+node build.ts build --skip-native --skip-rust
 
 # Clean generated distribution and native IDE build output
-node build.js build --clean
+node build.ts build --clean
 ```
 
 `--clean` does not delete the prepared `third_party/` dependencies.
@@ -238,6 +240,7 @@ node build.js build --clean
 Run scoped checks after changing the corresponding components:
 
 ```powershell
+yarn check:build
 cargo clippy -p nictus-core -p nictus-agent -p nictus-broker -p nictus-gateway `
   --all-targets -- -D warnings
 cargo test -p nictus-core --doc
@@ -260,7 +263,7 @@ Add LLVM's `bin` directory to `PATH` or set `LIBCLANG_PATH` explicitly.
 Check network access and rerun:
 
 ```powershell
-node build.js setup
+node build.ts setup
 ```
 
 ### `usbip.exe` was not found

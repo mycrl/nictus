@@ -19,11 +19,10 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 pub use crate::AgentTransport;
 
 use crate::{
-    Agent, AgentEvent, AgentSessionMessage, ConsoleSessionMessage, GatewayConnection, GatewayFault,
-    Session, SessionBrokerMessage, SessionInfo, SessionParams, Snapshot, VideoCapabilities, proto,
+    Agent, AgentEvent, AgentRegistration, AgentSessionMessage, ConsoleSessionMessage,
+    GatewayConnection, GatewayFault, Session, SessionBrokerMessage, SessionInfo, SessionParams,
+    proto,
 };
-
-const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
 
 /// Serves the agent control RPCs over a gateway-owned connection.
 pub async fn serve_agent_control<S>(
@@ -70,17 +69,11 @@ pub trait Service: Send + Sync + 'static {
     async fn register(
         &self,
         name: String,
-        capabilities: VideoCapabilities,
+        registration: AgentRegistration,
     ) -> Result<String, GatewayFault>;
 
     /// Refreshes agent liveness.
     async fn send_heartbeat(&self, agent: String) -> Result<(), GatewayFault>;
-
-    /// Returns the latest cached preview for one agent.
-    async fn get_snapshot(&self, agent: &str) -> Option<Snapshot>;
-
-    /// Stores one uploaded preview and returns its new revision.
-    async fn set_snapshot(&self, agent: &str, jpeg: Vec<u8>) -> Option<u64>;
 
     /// Returns the current public agent list.
     async fn list_agents(&self) -> Result<Vec<Agent>, GatewayFault>;
@@ -136,16 +129,25 @@ where
         &self,
         request: Request<proto::RegisterRequest>,
     ) -> Result<Response<proto::RegisterResponse>, RpcError> {
-        let capabilities = request
-            .payload
-            .capabilities
-            .ok_or_else(|| RpcError::invalid_data("agent capabilities are missing"))?
-            .try_into()
-            .map_err(|error: String| RpcError::invalid_data(&error))?;
+        let registration = AgentRegistration {
+            desktop: request
+                .payload
+                .desktop
+                .map(TryInto::try_into)
+                .transpose()
+                .map_err(|error: String| RpcError::invalid_data(&error))?,
+            games: request
+                .payload
+                .games
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()
+                .map_err(|error: String| RpcError::invalid_data(&error))?,
+        };
 
         let agent = self
             .service
-            .register(request.payload.name, capabilities)
+            .register(request.payload.name, registration)
             .await
             .map_err(fault)?;
 
@@ -165,42 +167,13 @@ where
     async fn send_heartbeat(
         &self,
         request: Request<proto::AgentRequest>,
-    ) -> Result<Response<proto::Empty>, RpcError> {
+    ) -> Result<Response<()>, RpcError> {
         self.service
             .send_heartbeat(request.payload.agent)
             .await
             .map_err(fault)?;
 
-        Ok(Response::new(proto::Empty {}))
-    }
-
-    async fn upload_snapshot(
-        &self,
-        request: Request<proto::SnapshotUpload>,
-    ) -> Result<Response<proto::SnapshotAck>, RpcError> {
-        let agent = self
-            .registered
-            .lock()
-            .expect("registered agent lock poisoned")
-            .clone()
-            .ok_or_else(|| RpcError::invalid_data("agent is not registered"))?;
-        let jpeg = request.payload.jpeg;
-
-        if jpeg.is_empty() {
-            return Err(RpcError::invalid_data("snapshot image is empty"));
-        }
-
-        if jpeg.len() > MAX_SNAPSHOT_BYTES {
-            return Err(RpcError::invalid_data("snapshot image exceeds 1 MiB"));
-        }
-
-        let revision = self
-            .service
-            .set_snapshot(&agent, jpeg)
-            .await
-            .ok_or_else(|| RpcError::invalid_data("agent is not registered"))?;
-
-        Ok(Response::new(proto::SnapshotAck { revision }))
+        Ok(Response::new(()))
     }
 }
 
@@ -216,7 +189,7 @@ where
 {
     async fn list_agents(
         &self,
-        _request: Request<proto::Empty>,
+        _request: Request<()>,
     ) -> Result<Response<proto::AgentList>, RpcError> {
         let agents = self.service.list_agents().await.map_err(fault)?;
 
@@ -227,7 +200,7 @@ where
 
     async fn list_sessions(
         &self,
-        _request: Request<proto::Empty>,
+        _request: Request<()>,
     ) -> Result<Response<proto::SessionList>, RpcError> {
         let sessions = self.service.list_sessions().await.map_err(fault)?;
 
@@ -236,22 +209,11 @@ where
         }))
     }
 
-    async fn get_snapshot(
-        &self,
-        request: Request<proto::AgentRequest>,
-    ) -> Result<Response<proto::SnapshotResponse>, RpcError> {
-        let snapshot = self.service.get_snapshot(&request.payload.agent).await;
-
-        Ok(Response::new(proto::SnapshotResponse {
-            snapshot: snapshot.map(Into::into),
-        }))
-    }
-
     type WatchEventsStream = protorpc::Stream<Result<proto::AgentEvent, RpcError>>;
 
     async fn watch_events(
         &self,
-        _request: Request<proto::Empty>,
+        _request: Request<()>,
     ) -> Result<Response<Self::WatchEventsStream>, RpcError> {
         let (events_sender, mut events_receiver) = unbounded_channel();
         self.service

@@ -15,14 +15,8 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::{CustomEvent, CustomEventInit, Event, EventTarget};
 
 use crate::{
-    AgentTransport,
-    ConsoleSessionMessage,
-    GatewayConnection,
-    SessionBrokerMessage,
-    SessionParams,
-    Signal,
-    proto,
-    transport::Transport,
+    AgentTransport, ConsoleSessionMessage, GatewayConnection, SessionBrokerMessage, SessionParams,
+    Signal, proto, transport::Transport,
 };
 
 /// Console gateway client backed by yamux over a WebSocket byte bridge.
@@ -73,7 +67,7 @@ impl Gateway {
 
         spawn_local(read_events(
             client
-                .watch_events(Request::new(proto::Empty {}))
+                .watch_events(Request::new(()))
                 .await
                 .map_err(js_error)?
                 .payload,
@@ -184,29 +178,11 @@ impl Gateway {
         Ok(result.into())
     }
 
-    /// Returns the latest cached JPEG preview for one agent.
-    pub async fn get_snapshot(&self, agent: String) -> Result<Option<Uint8Array>, JsValue> {
-        let Some(snapshot) = self
-            .client
-            .get_snapshot(Request::new(proto::AgentRequest { agent }))
-            .await
-            .map_err(js_error)?
-            .into_inner()
-            .snapshot
-        else {
-            return Ok(None);
-        };
-
-        let snapshot = crate::Snapshot::try_from(snapshot).map_err(js_error)?;
-
-        Ok(Some(Uint8Array::from(snapshot.jpeg.as_slice())))
-    }
-
     /// Returns all currently connected agents.
     pub async fn list_agents(&self) -> Result<JsValue, JsValue> {
         let agents = self
             .client
-            .list_agents(Request::new(proto::Empty {}))
+            .list_agents(Request::new(()))
             .await
             .map_err(js_error)?
             .into_inner()
@@ -223,7 +199,7 @@ impl Gateway {
     pub async fn list_sessions(&self) -> Result<JsValue, JsValue> {
         let sessions = self
             .client
-            .list_sessions(Request::new(proto::Empty {}))
+            .list_sessions(Request::new(()))
             .await
             .map_err(js_error)?
             .into_inner()

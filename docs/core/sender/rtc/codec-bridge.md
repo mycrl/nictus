@@ -18,10 +18,10 @@ Read this page before changing codec interface layouts, method ordering, factory
 
 | Item                    | Path                                       |
 | ----------------------- | ------------------------------------------ |
-| Rust trait definitions  | `core/sender/src/streamer/codec/mod.rs`    |
-| C bridge implementation | `core/sender/src/streamer/codec/bridge.rs` |
+| Rust trait definitions  | `core/sender/src/rtc/codec/mod.rs`    |
+| C bridge implementation | `core/sender/src/rtc/codec/bridge.rs` |
 | Codec C declarations    | `core/sender/cxx/rtc.h`                    |
-| Concrete WebRTC adapter | `core/sender/src/adapter.rs`               |
+| Concrete WebRTC adapter | `core/sender/src/session/encoder.rs`       |
 
 ## Design
 
@@ -104,7 +104,7 @@ The concrete WebRTC adapter maps FFmpeg errors into those categories.
 | librtc            | Calls C method tables and owns transferred interfaces |
 | `adapter`         | Implements the Rust codec traits                      |
 | `codec::encoder`  | Owns real FFmpeg resources                            |
-| `streamer::media` | Converts frames between Rust and C layouts            |
+| `rtc::media` | Converts frames between Rust and C layouts            |
 
 ## Invariants and Failure Handling
 

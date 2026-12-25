@@ -6,8 +6,8 @@ use protorpc::{request::Request, response::Response, result::RpcError};
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::{
-    AgentSessionMessage, AgentTransport, GatewayConnection, SessionHandler, SignalInput,
-    VideoCapabilities, proto,
+    AgentRegistration, AgentSessionMessage, AgentTransport, GatewayConnection, SessionHandler,
+    SignalInput, proto,
 };
 
 /// Connected native agent.
@@ -26,13 +26,14 @@ impl AgentClient {
     pub async fn register(
         connection: &GatewayConnection,
         name: String,
-        capabilities: VideoCapabilities,
+        registration: AgentRegistration,
     ) -> Result<Self> {
         let client = proto::client::AgentControlClient::with_transport(connection.transport());
         let response = client
             .register(Request::new(proto::RegisterRequest {
                 name,
-                capabilities: Some(capabilities.into()),
+                desktop: registration.desktop.map(Into::into),
+                games: registration.games.into_iter().map(Into::into).collect(),
             }))
             .await
             .map_err(|error| anyhow!("{error:?}"))?
@@ -62,19 +63,6 @@ impl AgentClient {
             .map_err(|error| anyhow!("{error:?}"))?;
 
         Ok(())
-    }
-
-    /// Uploads one console preview and returns the gateway revision.
-    pub async fn upload_snapshot(&self, jpeg: Vec<u8>) -> Result<u64> {
-        let response = self
-            .inner
-            .control
-            .upload_snapshot(Request::new(proto::SnapshotUpload { jpeg }))
-            .await
-            .map_err(|error| anyhow!("{error:?}"))?
-            .into_inner();
-
-        Ok(response.revision)
     }
 }
 

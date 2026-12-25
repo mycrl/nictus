@@ -12,7 +12,7 @@ Nictus has four cooperating planes:
 
 | Plane     | Main components                                            | Responsibility                                                                     |
 | --------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Control   | Agent, Broker, Console                                     | Agent registration, capability discovery, session creation, previews, and presence |
+| Control   | Agent, Broker, Console                                     | Agent/game discovery, session creation, occupancy, and presence |
 | Signaling | Gateway, protorpc, WebSocket                               | SDP and ICE forwarding; it does not carry WebRTC media                             |
 | Media     | `core/sender`, browser WebRTC, `core/receiver`             | Capture, conversion, encoding, RTP, decoding, and presentation                     |
 | Input     | Browser input controller, `input` data channel, USB/IP HID | Console-to-Agent keyboard and mouse delivery                                       |
@@ -22,14 +22,14 @@ Nictus has four cooperating planes:
 | Area                  | Path                                   |
 | --------------------- | -------------------------------------- |
 | Native SDK root       | `core/sender/src/lib.rs`               |
-| Native media session  | `core/sender/src/session.rs`           |
-| Desktop adapter       | `core/sender/src/desktop.rs`           |
+| Native media session  | `core/sender/src/session/mod.rs`       |
+| Capture session       | `core/sender/src/session/capture.rs`   |
 | Browser SDK           | `core/receiver/src/index.ts`           |
 | Browser media session | `core/receiver/src/media/session.ts`   |
 | Gateway protocol      | `gateway/src/lib.rs`                   |
-| Agent application     | `app/agent/src/main.rs`                    |
-| Broker application    | `app/broker/src/transport.rs`              |
-| Console application   | `app/console/src/services/gateway.ts`      |
+| Agent application     | `app/agent/src/main.rs`, `app/agent/src/config.rs` |
+| Broker application    | `app/broker/src/transport.rs`                     |
+| Console application   | `app/console/src/services/gateway.ts`             |
 
 ## Design
 
@@ -37,9 +37,13 @@ Nictus has four cooperating planes:
 
 The reusable implementation lives in `core/sender` and `core/receiver`. The reference applications compose those SDKs:
 
-- `app/agent` parses command-line options, registers capabilities, reconnects, and runs each session on its own thread.
-- `app/broker` maintains online Agents, session occupancy, ICE configuration, previews, and signaling bridges.
-- `app/console` owns discovery UI, input attachment, application output elements, and real statistics presentation.
+- `app/agent` loads a TOML configuration file, registers optional desktop
+  capture and a catalog of launchable games, reconnects, and runs at most one
+  active session.
+- `app/broker` maintains online Agents, target-session occupancy, ICE
+  configuration, and signaling bridges.
+- `app/console` owns the Agent-node/desktop-and-game-card UI, input attachment,
+  application output elements, and real statistics presentation.
 
 ### Media Bypasses the Broker
 
@@ -55,9 +59,16 @@ One `Nictus` instance owns one `Arc<Graphics>`. Desktop capture, GPU conversion,
 
 ## Implementation
 
-The Agent starts the native SDK, constructs a shared `Nictus`, validates configured encoders and resolutions against the selected Graphics device, and registers through a Gateway WebSocket. The Console queries the Broker, selects parameters from the advertised Agent capabilities, and requests a session.
+The Agent registers optional desktop capabilities and a catalog of games
+through one Gateway WebSocket. Each game declares its own video capabilities
+and either WGC window capture or an Unreal bridge. A desktop session captures
+the primary monitor without launching a process. A game session launches only
+the selected game and owns that process for the session lifetime. WGC games use
+an Agent-owned `Nictus` and capture only the game window; bridge games keep
+capture and media in the Unreal process. The Console selects one desktop or game
+card and requests a session with its advertised settings.
 
-The Browser receiver normally acts as the WebRTC offerer. Its offer reaches the Agent through the Broker signaling bridge. `DesktopMediaSession::on_signal` applies the remote description, generates an answer, sets the local description, and emits the answer and local ICE candidates through the application's `MediaSessionSignaling` implementation.
+The Browser receiver normally acts as the WebRTC offerer. Its offer reaches the Agent through the Broker signaling bridge. `CaptureMediaSession::on_signal` applies the remote description, generates an answer, sets the local description, and emits the answer and local ICE candidates through the application's `MediaSessionSignaling` implementation.
 
 The native media path uses Windows Graphics Capture, reusable NV12 texture slots, D3D11 Video Processor format conversion, a WebRTC video adapter, and an injected FFmpeg encoder factory. The browser consumes the decoded track through `MediaStreamTrackProcessor` and presents it with WebGPU on an application-provided canvas.
 
@@ -85,6 +96,9 @@ Console browser --- input data channel --------> Agent input worker
 - Discovery, authentication, and persistence are application concerns.
 - The Broker can open a session only for a registered Agent with an attached transport.
 - The reference Broker permits at most one active session per Agent.
+- A session must select advertised desktop capabilities or a game exposed by the
+  target Agent. Desktop and games therefore cannot stream on the same Agent at
+  the same time.
 - Media bytes never pass through the Broker.
 - An advertised codec must be backed by an encoder that opens successfully on the shared Graphics device.
 - Browser presentation requires WebGPU and an application-provided canvas.

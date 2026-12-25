@@ -105,7 +105,7 @@ yarn build:console
 ```
 
 Format changed C++ with repository `clang-format` and changed Rust with scoped
-`cargo fmt`. If `core/sender/cxx/streamer/rtc.h` changes, also rebuild the
+`cargo fmt`. If `core/sender/cxx/rtc.h` changes, also rebuild the
 native librtc bridge and `gateway/dist` when its public bridge changes.
 
 Report runtime validation that remains for the user; do not perform browser,
