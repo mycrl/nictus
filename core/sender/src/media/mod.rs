@@ -92,6 +92,7 @@ use crate::{
 ///
 /// [`MediaPublisher`]: crate::session::MediaPublisher
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct AudioFrame {
     /// Number of PCM sample frames in each channel.
     ///
@@ -143,6 +144,7 @@ pub struct AudioFrame {
 ///     }
 /// }
 /// ```
+#[derive(Debug)]
 pub struct AudioFrameView<'a> {
     /// Sample rate in hertz.
     ///
@@ -181,6 +183,7 @@ pub struct AudioFrameView<'a> {
 /// Use the key-frame metadata on an encoded packet when the actual bitstream
 /// dependency matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub enum VideoFrameType {
     /// Request an independently decodable IDR or key frame.
     ///
@@ -411,7 +414,7 @@ pub struct VideoFrame {
 /// let uv_offset = buffer.row_pitch as usize * buffer.height as usize;
 /// assert_eq!(uv_offset, 32);
 /// ```
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct FrameBuffer {
     /// Mapped NV12 bytes, including the padding described by
     /// [`row_pitch`](Self::row_pitch).
@@ -443,6 +446,7 @@ pub struct FrameBuffer {
 /// These are the formats that participating D3D11 Video Processor and encoder
 /// paths support. Each variant maps to one explicit `DXGI_FORMAT`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub enum TextureFormat {
     /// Four-channel 8-bit RGBA (`DXGI_FORMAT_R8G8B8A8_UNORM`).
     ///

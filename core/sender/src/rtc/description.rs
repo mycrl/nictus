@@ -18,18 +18,18 @@ use std::{
 };
 
 use futures::channel::oneshot::{Sender, channel};
-use serde::{Deserialize, Serialize};
 
 use crate::rtc::connection::RTCPeerConnection;
 
 /// Which part of an offer/answer exchange a session description represents.
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
 pub enum RTCSessionDescriptionType {
     /// Initial proposal sent from the caller to the callee.
     Offer,
     /// Provisional answer. It is not the final choice in the exchange.
-    #[serde(rename = "pranswer")]
+    #[cfg_attr(feature = "serde", serde(rename = "pranswer"))]
     PrAnswer,
     /// Final answer that completes negotiation.
     Answer,
@@ -39,18 +39,20 @@ pub enum RTCSessionDescriptionType {
 }
 
 /// An SDP offer, answer, provisional answer, or rollback.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct RTCSessionDescription {
     /// Which part of the offer/answer exchange this description is.
-    #[serde(rename = "type")]
+    #[cfg_attr(feature = "serde", serde(rename = "type"))]
     pub kind: RTCSessionDescriptionType,
     /// Session description in SDP text form.
     pub sdp: String,
 }
 
 /// One ICE candidate or the end-of-candidates marker.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
 pub struct RTCIceCandidate {
     /// SDP `candidate` attribute.
     pub candidate: String,

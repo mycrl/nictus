@@ -88,7 +88,6 @@ use ffmpeg_sys_next::{
 };
 
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 
 use crate::codec::encoder::{VideoEncoder, VideoEncoderError, VideoEncoderOptions};
 
@@ -97,28 +96,29 @@ use crate::codec::encoder::{VideoEncoder, VideoEncoderError, VideoEncoderOptions
 /// The names map directly to the encoders registered by FFmpeg and are also
 /// used as stable serialized configuration values. Parsing is
 /// case-insensitive and ignores surrounding whitespace.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub enum VideoEncoderName {
     /// NVIDIA AV1 (`av1_nvenc`).
-    #[serde(rename = "av1_nvenc")]
+    #[cfg_attr(feature = "serde", serde(rename = "av1_nvenc"))]
     Av1Nvenc,
     /// Intel QSV AV1 (`av1_qsv`).
-    #[serde(rename = "av1_qsv")]
+    #[cfg_attr(feature = "serde", serde(rename = "av1_qsv"))]
     Av1Qsv,
     /// NVIDIA HEVC (`hevc_nvenc`).
-    #[serde(rename = "hevc_nvenc")]
+    #[cfg_attr(feature = "serde", serde(rename = "hevc_nvenc"))]
     HevcNvenc,
     /// Intel QSV HEVC (`hevc_qsv`).
-    #[serde(rename = "hevc_qsv")]
+    #[cfg_attr(feature = "serde", serde(rename = "hevc_qsv"))]
     HevcQsv,
     /// NVIDIA H.264/AVC (`h264_nvenc`).
-    #[serde(rename = "h264_nvenc")]
+    #[cfg_attr(feature = "serde", serde(rename = "h264_nvenc"))]
     AvcNvenc,
     /// Intel QSV H.264/AVC (`h264_qsv`).
-    #[serde(rename = "h264_qsv")]
+    #[cfg_attr(feature = "serde", serde(rename = "h264_qsv"))]
     AvcQsv,
     /// FFmpeg's software H.264/AVC encoder (`libx264`).
-    #[serde(rename = "libx264")]
+    #[cfg_attr(feature = "serde", serde(rename = "libx264"))]
     AvcX264,
 }
 
@@ -167,16 +167,17 @@ impl FromStr for VideoEncoderName {
 /// efficiency but requires an available AV1 encoder and browser decoder.
 /// Codec selection is intentionally separate from backend selection;
 /// [`VideoCodec`] combines the two.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub enum VideoCodecId {
     /// AOMedia AV1.
-    #[serde(rename = "av1")]
+    #[cfg_attr(feature = "serde", serde(rename = "av1"))]
     AV1,
     /// ITU-T H.264/AVC.
-    #[serde(rename = "avc")]
+    #[cfg_attr(feature = "serde", serde(rename = "avc"))]
     AVC,
     /// ITU-T H.265/HEVC.
-    #[serde(rename = "hevc")]
+    #[cfg_attr(feature = "serde", serde(rename = "hevc"))]
     HEVC,
 }
 
@@ -214,6 +215,7 @@ impl FromStr for VideoCodecId {
 
 /// One FFmpeg codec implementation and its hardware family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub enum VideoCodec {
     /// NVIDIA NVENC implementation using D3D11 interop.
     Nvidia(VideoCodecId),

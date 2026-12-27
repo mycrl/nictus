@@ -70,6 +70,7 @@ pub enum AudioCaptureError {
 /// 16-bit PCM. Every [`AudioSink`] callback receives exactly one chunk of
 /// `sample_rate * frame_duration_ms / 1000` frames.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct AudioCaptureOptions {
     /// Output endpoint name, or `None` for the default endpoint.
     pub device: Option<String>,
@@ -137,6 +138,7 @@ impl AudioCaptureOptions {
 
 /// Metadata for one output endpoint that can be captured as loopback.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct AudioDeviceInfo {
     /// Device name used by [`AudioCapture::new`].
     pub name: String,

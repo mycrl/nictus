@@ -20,7 +20,6 @@ use std::{
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 
 use crate::{
     codec::{VideoCodec as EncoderImplementation, VideoCodecId},
@@ -52,7 +51,8 @@ use crate::{
 pub type IceServer = RTCIceServer;
 
 /// One supported output resolution.
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct VideoResolution {
     /// Output width in pixels.
     pub width: u32,
@@ -87,8 +87,9 @@ impl FromStr for VideoResolution {
 }
 
 /// Selected video stream configuration for one session.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 pub struct VideoStreamConfig {
     /// Codec used to encode the session.
     pub codec: VideoCodecId,
@@ -128,7 +129,8 @@ pub type SessionDescription = RTCSessionDescription;
 pub type IceCandidate = RTCIceCandidate;
 
 /// Signaling message emitted or accepted by a core media session.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub enum Signal {
     /// Remote or local offer.
     Offer(SessionDescription),

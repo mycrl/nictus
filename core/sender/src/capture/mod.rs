@@ -93,6 +93,7 @@ pub fn initialize() -> Result<()> {
 /// define a useful alpha value for this capture path; treat the fourth byte as
 /// opaque image data rather than a premultiplied or coverage mask.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct Snapshot {
     /// Width in pixels.
     pub width: u32,

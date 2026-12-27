@@ -81,6 +81,7 @@ pub enum GraphicsError {
 
 /// A stable identifier for one physical or software DXGI adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct AdapterLuid {
     /// Low 32 bits of the adapter LUID.
     pub low_part: u32,
@@ -100,6 +101,7 @@ impl AdapterLuid {
 
 /// Metadata for one DXGI adapter available to the process.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct AdapterInfo {
     /// Stable adapter identifier.
     pub luid: AdapterLuid,

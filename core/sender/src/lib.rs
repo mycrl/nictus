@@ -22,8 +22,6 @@ use std::{
     },
 };
 
-use serde::{Deserialize, Serialize};
-
 use crate::{
     codec::{VideoCodec, VideoCodecId},
     graphics::{AdapterInfo, AdapterLuid, Graphics, GraphicsError},
@@ -132,7 +130,8 @@ pub(crate) fn check_initialized() -> MediaSessionResult<()> {
 /// Automatic selection probes hardware adapters and prefers the one with the
 /// highest weighted encoder score, with NVENC ranked above QSV. The selected
 /// device is fixed for the lifetime of the [`Nictus`] instance.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub enum AdapterSelection {
     /// Probe hardware adapters and prefer the best available video encoder.
     #[default]

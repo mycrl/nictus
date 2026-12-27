@@ -38,15 +38,15 @@ use std::{
     time::Duration,
 };
 
-pub(crate) use cursor::CursorStateMonitor;
-
 use serde::{Deserialize, Serialize};
+
+pub(crate) use cursor::CursorStateMonitor;
 
 const INPUT_QUEUE: usize = 256;
 const INPUT_WORKER_STOP_INTERVAL: Duration = Duration::from_millis(100);
 
 /// A Windows virtual-key code.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
 #[serde(transparent)]
 pub struct VirtualKey(u16);
 
@@ -63,8 +63,7 @@ impl VirtualKey {
 }
 
 /// A physical keyboard scan code.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
 pub struct ScanCode {
     code: u16,
     extended: bool,
@@ -88,7 +87,7 @@ impl ScanCode {
 }
 
 /// A physical key addressed by either virtual key or scan code.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Key {
     /// Use a Windows virtual-key code.
@@ -105,7 +104,7 @@ impl Key {
 }
 
 /// Whether a keyboard key is pressed or released.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum KeyState {
     /// Press the key.
@@ -115,7 +114,7 @@ pub enum KeyState {
 }
 
 /// One keyboard transition sent from the renderer.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyboardEvent {
     key: Key,
@@ -140,7 +139,7 @@ impl KeyboardEvent {
 }
 
 /// A mouse button.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MouseButton {
     /// Primary button.
@@ -156,7 +155,7 @@ pub enum MouseButton {
 }
 
 /// Whether a mouse button is pressed or released.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ButtonState {
     /// Press the button.
@@ -179,7 +178,7 @@ pub enum ButtonState {
 /// assert!(matches!(visible_cursor, MouseEvent::MoveAbsolute { .. }));
 /// assert!(matches!(hidden_cursor, MouseEvent::MoveRelative { .. }));
 /// ```
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MouseEvent {
     /// Moves the host pointer to normalized capture coordinates.
@@ -253,7 +252,7 @@ pub enum MouseEvent {
 /// ];
 /// assert_eq!(InputMessage::from_msgpack(&from_renderer).unwrap(), mouse);
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InputMessage {
     /// One keyboard transition.
@@ -285,7 +284,7 @@ impl InputMessage {
 ///     message,
 /// );
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostCursorState {
     visible: bool,
@@ -307,7 +306,7 @@ impl HostCursorState {
 ///
 /// The named MessagePack representation is `{"cursor":{"visible":true}}`,
 /// matching the browser SDK protocol.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostCursorStateMessage {
     cursor: HostCursorState,

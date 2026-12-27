@@ -209,6 +209,8 @@ pub struct MediaStreamTrack<T>(Arc<MediaStreamTrackInner<T>>);
 
 /// Initial video sender parameters applied while adding a video track.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 pub struct VideoSenderParameters {
     /// Minimum bitrate in bits per second.
     pub min_bitrate_bps: u32,

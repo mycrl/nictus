@@ -6,6 +6,10 @@ edition = "2024"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = []
+serde = []
+
 [dependencies]
 async-trait = "0.1.95"
 cpal = "0.18.2"

@@ -5,7 +5,6 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 
 use crate::{
     codec::VideoCodecId,
@@ -54,8 +53,8 @@ impl std::fmt::Display for RTCError {
 }
 
 /// One STUN or TURN server used by ICE.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct RTCIceServer {
     /// STUN or TURN URLs.
     pub urls: Vec<String>,
@@ -128,6 +127,7 @@ impl RTCIceServerBuilder {
 ///
 /// `name` and `value` must be non-empty and must not contain `/`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct RTCFieldTrial {
     /// Field trial name, for example `WebRTC-Experiment`.
     pub name: String,
@@ -137,6 +137,7 @@ pub struct RTCFieldTrial {
 
 /// Playout-delay RTP field trial values in milliseconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct RTCPlayoutDelayFieldTrial {
     /// Minimum requested playout delay.
     pub min_ms: u32,
@@ -169,6 +170,7 @@ pub struct RTCPlayoutDelayFieldTrial {
 /// assert!(trials.contains("WebRTC-Pacer-FastRetransmissions/Enabled/"));
 /// ```
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct RTCFieldTrials {
     /// Forces the sender playout-delay RTP header extension.
     pub force_send_playout_delay: Option<RTCPlayoutDelayFieldTrial>,
@@ -432,6 +434,7 @@ impl RTCConfigurationBuilder {
 /// Unset fields keep WebRTC's current constraint. The start rate is also used
 /// as the initial encoder rate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct RTCBitrateSettings {
     /// Minimum transport bitrate in bits per second.
     pub min_bitrate_bps: Option<u32>,
