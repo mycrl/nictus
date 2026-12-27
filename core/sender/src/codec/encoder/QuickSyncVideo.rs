@@ -20,11 +20,11 @@ use ffmpeg_sys_next::{
 
 use crate::{
     codec::{
-        AVOptions, PacketRef, VideoEncoderError, VideoEncoderOptions, VideoFrame,
-        VideoFramePayload, VideoFrameType,
+        AVOptions, PacketRef, VideoEncoderError, VideoEncoderOptions,
         encoder::{D3D11FrameDescriptor, texture_owner_free},
     },
-    graphics::{Graphics, TextureFormat},
+    graphics::Graphics,
+    media::{TextureFormat, VideoFrame, VideoFramePayload, VideoFrameType},
 };
 
 /// QSV encoder state for one stream.
@@ -45,17 +45,17 @@ pub struct Encoder {
     intra_refresh: bool,
 }
 
-// The backend is moved between worker threads, never shared concurrently.
-// Raw FFmpeg and derived QSV pointers are owned by this value; the public
-// facade requires exclusive access for every operation.
+// SAFETY: the backend is moved between worker threads but never shared
+// concurrently. It exclusively owns its FFmpeg, D3D11, and derived QSV
+// resources, and every operation requires exclusive access through `&mut self`.
 unsafe impl Send for Encoder {}
 
 impl Encoder {
     /// Creates a QSV stream and both derived contexts.
     ///
-    /// The caller must validate the public options before invoking this
-    /// constructor. The hardware and derived contexts are owned together so
-    /// their release order remains deterministic.
+    /// The caller must pass a supported codec descriptor and already-validated
+    /// options. The hardware and derived contexts are owned together so their
+    /// release order remains deterministic.
     pub fn new(
         codec: *const AVCodec,
         graphics: Arc<Graphics>,
@@ -325,7 +325,11 @@ impl Encoder {
         }
     }
 
-    /// Polls one encoded packet from QSV.
+    /// Polls one encoded packet from QSV using a reusable FFmpeg packet.
+    ///
+    /// The returned [`PacketRef`] borrows the packet until it is dropped.
+    /// Drain available packets before submitting more input so FFmpeg can
+    /// release its internal frame queue.
     pub fn next_packet(&mut self) -> Result<Poll<PacketRef<'_>>, VideoEncoderError> {
         match unsafe { avcodec_receive_packet(self.context, self.packet) } {
             0 => Ok(Poll::Ready(PacketRef::from_raw(self.packet))),
@@ -338,7 +342,14 @@ impl Encoder {
         }
     }
 
-    /// Updates rate-control fields on the existing QSV context.
+    /// Updates bitrate, VBV, framerate, and GOP fields on the existing QSV
+    /// context.
+    ///
+    /// The VBV buffer is recomputed as one-eighth of the new bitrate. H.264 and
+    /// HEVC streams use intra refresh and therefore keep an unbounded GOP;
+    /// AV1 uses a two-second GOP. The values are written directly to the
+    /// existing FFmpeg context without reopening the encoder; when the new
+    /// values take effect is encoder-defined.
     pub fn set_rates(
         &mut self,
         bitrate: u32,
@@ -360,7 +371,10 @@ impl Encoder {
         Ok(())
     }
 
-    /// Signals end-of-input to QSV.
+    /// Submits end-of-input to QSV.
+    ///
+    /// An already-flushed encoder and a temporarily full input queue are both
+    /// treated as success; callers still drain available packets first.
     pub fn flush(&mut self) -> Result<(), VideoEncoderError> {
         match unsafe { avcodec_send_frame(self.context, null_mut()) } {
             0 | AVERROR_EOF => Ok(()),

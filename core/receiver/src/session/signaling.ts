@@ -27,7 +27,7 @@ export interface SessionDescription {
 export type Signal =
     | {
           /**
-           * Remote offer.
+           * Offer signal.
            */
           kind: "offer";
           /**
@@ -37,7 +37,7 @@ export type Signal =
       }
     | {
           /**
-           * Remote answer.
+           * Answer signal.
            */
           kind: "answer";
           /**
@@ -47,7 +47,7 @@ export type Signal =
       }
     | {
           /**
-           * Remote ICE candidate.
+           * ICE candidate signal.
            */
           kind: "iceCandidate";
           /**

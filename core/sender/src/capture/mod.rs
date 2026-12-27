@@ -1,4 +1,4 @@
-//! Low-latency Windows display capture.
+//! Low-latency Windows desktop video and system-audio capture.
 //!
 //! Live video capture is exposed through [`video::VideoCapture`], audio capture
 //! through [`audio::AudioCapture`], and one-shot screen snapshots through
@@ -51,6 +51,10 @@ pub enum CaptureError {
     #[error("capture is already running")]
     AlreadyRunning,
 
+    /// The shared graphics device could not create capture resources.
+    #[error("graphics failed: {0}")]
+    Graphics(#[from] crate::graphics::GraphicsError),
+
     /// Output FPS must be finite, positive, and no greater than 1000.
     #[error("invalid output FPS: {0}")]
     InvalidOutputFps(f64),
@@ -70,6 +74,8 @@ pub type Result<T> = std::result::Result<T, CaptureError>;
 /// thread initialization when that worker exits. Keep one MTA reference alive
 /// for the process lifetime so capture threads can be created repeatedly.
 pub fn initialize() -> Result<()> {
+    // SAFETY: `RoInitialize` has no pointer arguments and initializes the
+    // calling thread's WinRT apartment. `S_FALSE` means it was already set.
     match RUNTIME_INITIALIZED.get_or_init(|| match unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {
         Ok(()) => Ok(()),
         Err(error) if error.code() == S_FALSE => Ok(()),
@@ -82,8 +88,10 @@ pub fn initialize() -> Result<()> {
 
 /// One CPU-readable screen snapshot.
 ///
-/// Pixels are tightly packed 8-bit BGRA rows. The first byte of each pixel is
-/// blue, followed by green, red, and alpha.
+/// Every row contains exactly `width * 4` bytes with no padding. The first
+/// byte of each pixel is blue, followed by green, red, and alpha. GDI does not
+/// define a useful alpha value for this capture path; treat the fourth byte as
+/// opaque image data rather than a premultiplied or coverage mask.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
     /// Width in pixels.
@@ -92,14 +100,18 @@ pub struct Snapshot {
     pub height: u32,
     /// Bytes per pixel row in [`Snapshot::pixels_bgra`].
     pub stride: u32,
-    /// Tightly packed BGRA pixel data.
+    /// Top-down, tightly packed BGRA pixel data.
+    ///
+    /// Its length is `stride * height`, and `stride == width * 4`.
     pub pixels_bgra: Vec<u8>,
 }
 
 /// Captures one display frame with the GDI screen-copy API.
 ///
 /// This is intended for infrequent thumbnails or snapshots. The cursor is not
-/// included, and this path must not be used for continuous capture.
+/// included, and this path must not be used for continuous capture. It can
+/// only copy what GDI exposes on the caller's interactive desktop; protected
+/// content, secure desktops, and some hardware overlays can be blank.
 ///
 /// ```no_run
 /// use nictus_core::capture::{snapshot, video::list_monitors};

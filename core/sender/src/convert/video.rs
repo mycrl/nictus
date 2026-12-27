@@ -42,7 +42,10 @@ use windows::{
     core::{BOOL, Interface},
 };
 
-use crate::graphics::{FrameBuffer, Graphics, Texture, TextureFormat};
+use crate::{
+    graphics::Graphics,
+    media::{FrameBuffer, Texture, TextureFormat},
+};
 
 const SWS_BILINEAR: i32 = 2;
 const PROCESSOR_FRAME_RATE: DXGI_RATIONAL = DXGI_RATIONAL {
@@ -115,12 +118,18 @@ pub struct HardwareConverter {
     processor: Option<ProcessorState>,
 }
 
-// The converter can move to another thread as long as it is not used
-// concurrently. It remains intentionally not `Sync`.
+// SAFETY: all mutable access goes through `&mut self`, so moving the converter
+// transfers exclusive access to its D3D11 COM interfaces. The shared immediate
+// context remains externally synchronized by `Graphics`.
 unsafe impl Send for HardwareConverter {}
 
 impl HardwareConverter {
     /// Creates a reusable converter on the shared [`Graphics`] device.
+    ///
+    /// The converter retains the device and creates no processor until the
+    /// first conversion, when the required input/output geometry is known.
+    /// Construction fails if the D3D11 device or immediate context does not
+    /// expose the video interfaces required by this converter.
     pub fn new(graphics: Arc<Graphics>) -> Result<Self, HardwareConverterError> {
         let device = graphics
             .device()
@@ -154,7 +163,14 @@ impl HardwareConverter {
     /// Scales and converts `source` into `target`.
     ///
     /// Target dimensions and format are taken from `target`'s D3D11 descriptor,
-    /// so a single call performs both scaling and format conversion.
+    /// so a single call performs both scaling and format conversion. Both
+    /// textures must be single-mip, single-sample default-usage resources in
+    /// the supported formats, and NV12 targets must have even dimensions.
+    ///
+    /// The processor is recreated internally when the source or target
+    /// geometry changes. Color conversion uses full-range BT.709 RGB and
+    /// studio-range BT.709 NV12. On success, the operation has been recorded on
+    /// the shared immediate context; the caller decides whether to flush it.
     pub fn convert(
         &mut self,
         source: &ID3D11Texture2D,
@@ -467,31 +483,46 @@ impl HardwareConverter {
     }
 }
 
+/// Failure while allocating or downloading a [`Texture`] as NV12.
 #[derive(Debug, thiserror::Error)]
 pub enum TextureDownloadError {
+    /// A Windows or Direct3D operation failed.
     #[error(transparent)]
     Windows(#[from] windows::core::Error),
 
+    /// The D3D11 Video Processor conversion failed.
     #[error(transparent)]
     Converter(#[from] HardwareConverterError),
 
+    /// Direct3D returned no staging texture.
     #[error("D3D11 texture creation returned no texture")]
     TextureCreationFailed,
 
+    /// The texture and downloader use different shared graphics devices.
     #[error("texture belongs to a different D3D11 device")]
     DeviceMismatch,
 
+    /// The requested download geometry or source layout is unsupported.
     #[error("texture cannot be downloaded with the requested geometry")]
     InvalidFrame,
 }
 
-/// Converts one producer-independent texture into a CPU-readable NV12 buffer.
+/// Converts a [`Texture`] into a CPU-readable NV12 [`FrameBuffer`].
+///
+/// The downloader is bound to one [`Graphics`] device and rejects textures
+/// from another device. BGRA and RGBA textures are converted and optionally
+/// scaled on the GPU before download. NV12 textures can only be downloaded at
+/// their existing dimensions.
 pub struct TextureDownloader {
     graphics: Arc<Graphics>,
     converter: HardwareConverter,
 }
 
 impl TextureDownloader {
+    /// Creates a downloader bound to the shared graphics device.
+    ///
+    /// Construction validates the D3D11 Video Processor interfaces. All
+    /// textures passed to this downloader must belong to `graphics`.
     pub fn new(graphics: Arc<Graphics>) -> Result<Self, HardwareConverterError> {
         let converter = HardwareConverter::new(graphics.clone())?;
 
@@ -501,6 +532,22 @@ impl TextureDownloader {
         })
     }
 
+    /// Downloads `texture` and returns a detached NV12 snapshot.
+    ///
+    /// `width` and `height` must be non-zero and even. RGB inputs are scaled
+    /// and converted into a temporary NV12 texture; NV12 inputs must already
+    /// have these dimensions. The result preserves the staging texture's row
+    /// pitch and may contain trailing depth-pitch padding.
+    ///
+    /// The GPU copy and CPU mapping are synchronizing operations and should be
+    /// kept off latency-sensitive callbacks. A texture from another graphics
+    /// device returns [`TextureDownloadError::DeviceMismatch`]; invalid
+    /// geometry or an unsupported NV12 source size returns
+    /// [`TextureDownloadError::InvalidFrame`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the texture has a DXGI format outside RGBA, BGRA, and NV12.
     pub fn download_nv12(
         &mut self,
         texture: &Texture,
@@ -746,9 +793,10 @@ impl SoftwareConverter {
     ///
     /// `data` must contain at least
     /// `row_pitch * (height + height / 2)` bytes, and `row_pitch` must be at
-    /// least the configured width. FFmpeg allocates new destination planes in
-    /// `frame`; the caller owns that allocation through [`AVFrame`] and must
-    /// release the frame with its normal ownership rule.
+    /// least the configured width. `frame` must have no live buffers before
+    /// the call. FFmpeg allocates new I420 destination planes in `frame`; the
+    /// caller owns that allocation and must release it with `av_frame_unref`
+    /// or `av_frame_free`, including after a conversion error.
     ///
     /// # Example
     ///
@@ -803,7 +851,9 @@ impl SoftwareConverter {
     ///
     /// The source frame may use separate Y and interleaved-U/V pointers, as
     /// returned by software and hardware-frame transfers in FFmpeg. Its
-    /// dimensions must match this converter.
+    /// dimensions and pixel format must match this converter, and both plane
+    /// pointers must be valid for their pitch and height. `frame` has the same
+    /// unreferenced-destination requirement as [`Self::convert`].
     pub fn convert_frame(
         &mut self,
         frame: &mut AVFrame,

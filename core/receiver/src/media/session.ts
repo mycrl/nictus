@@ -360,21 +360,24 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
     }
 
     /**
-     * Enables or disables browser-to-node input collection.
+     * Enables or disables browser-to-agent input collection.
      */
     public setControlEnabled(enabled: boolean): void {
         this.input.setControlEnabled(enabled);
     }
 
     /**
-     * Returns whether the browser currently owns Pointer Lock.
+     * Returns whether this session's attached input element currently owns
+     * Pointer Lock.
      */
     public get pointerLockActive(): boolean {
         return this.input.pointerLockActive;
     }
 
     /**
-     * Returns whether Windows currently reports its cursor as visible.
+     * Returns the latest host cursor visibility reported by the agent.
+     *
+     * The value defaults to `true` until the first host-state message arrives.
      */
     public get hostCursorVisible(): boolean {
         return this.input.hostCursorVisible;
@@ -535,7 +538,10 @@ export class MediaSession extends EventEmitter<MediaSession> {
     }
 
     /**
-     * Returns whether this session has completed shutdown.
+     * Returns whether shutdown has been initiated.
+     *
+     * Shutdown can still be in progress when this is `true`; await
+     * {@link close} when completion matters.
      */
     public get isClosed(): boolean {
         return this.closed;

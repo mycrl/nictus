@@ -4,10 +4,11 @@ use std::{collections::HashMap, sync::Arc, task::Poll};
 
 use crate::{
     codec::{
-        RuntimeCodecProbe, VideoCodec, VideoCodecId, VideoFrame, VideoFrameType,
+        RuntimeCodecProbe, VideoCodec, VideoCodecId,
         encoder::{VideoEncoder, VideoEncoderError, VideoEncoderOptions},
     },
     graphics::Graphics,
+    media::{VideoFrame, VideoFrameType},
     rtc::codec::{
         CodecResult, ICodecError, ICodecSupport, IEncodedImage, IEncoderInfo,
         IRateControlParameters, ISdpVideoFormat, IVideoCodecSettings, IVideoEncoder,
@@ -93,7 +94,7 @@ impl IVideoEncoderFactory for NictusVideoEncoderFactory {
         tracing::info!(
             target: "codec.lifecycle",
             codec = ?self.codec,
-            implementation = self.codec.codec_name(),
+            implementation = ?self.codec,
             "WebRTC video encoder instance created"
         );
 
@@ -157,7 +158,7 @@ impl NictusVideoEncoder {
         .map_err(|error| {
             tracing::error!(
                 target: "codec.lifecycle",
-                implementation = self.codec.codec_name(),
+                implementation = ?self.codec,
                 %error,
                 "failed to initialize video encoder backend"
             );
@@ -172,7 +173,7 @@ impl IVideoEncoder for NictusVideoEncoder {
         let hardware = !matches!(self.codec, VideoCodec::Fallback);
 
         IEncoderInfo {
-            implementation_name: format!("ffmpeg-{}", self.codec.codec_name()),
+            implementation_name: format!("ffmpeg-{}", self.codec.encoder_name()),
             is_hardware_accelerated: hardware,
             supports_native_handle: hardware,
             has_trusted_rate_controller: false,
@@ -205,7 +206,7 @@ impl IVideoEncoder for NictusVideoEncoder {
 
         tracing::info!(
             target: "codec.lifecycle",
-            implementation = self.codec.codec_name(),
+            implementation = ?self.codec,
             settings = ?settings,
             "video encoder initialized"
         );
@@ -229,7 +230,7 @@ impl IVideoEncoder for NictusVideoEncoder {
 
             tracing::debug!(
                 target: "codec.lifecycle",
-                implementation = self.codec.codec_name(),
+                implementation = ?self.codec,
                 "forcing initial video keyframe"
             );
         } else if types.contains(&VideoFrameType::Key) {
@@ -301,7 +302,7 @@ impl IVideoEncoder for NictusVideoEncoder {
 
         tracing::debug!(
             target: "codec.lifecycle",
-            implementation = self.codec.codec_name(),
+            implementation = ?self.codec,
             parameters = ?parameters,
             settings = ?settings,
             "video rate control requested"
@@ -330,7 +331,7 @@ impl IVideoEncoder for NictusVideoEncoder {
                 .map_err(|error| {
                     tracing::error!(
                         target: "codec.lifecycle",
-                        implementation = self.codec.codec_name(),
+                        implementation = ?self.codec,
                         bitrate,
                         max_bitrate,
                         fps,
@@ -350,7 +351,7 @@ impl IVideoEncoder for NictusVideoEncoder {
 
             tracing::debug!(
                 target: "codec.lifecycle",
-                implementation = self.codec.codec_name(),
+                implementation = ?self.codec,
                 parameters = ?parameters,
                 settings = ?settings,
                 rc_buffer_bytes = settings.start_bitrate / 8,
@@ -368,7 +369,7 @@ impl IVideoEncoder for NictusVideoEncoder {
         if self.encoder.take().is_some() {
             tracing::info!(
                 target: "codec.lifecycle",
-                implementation = self.codec.codec_name(),
+                implementation = ?self.codec,
                 settings = ?self.settings,
                 "video encoder released with pending packet metadata"
             );
@@ -388,7 +389,7 @@ impl Drop for NictusVideoEncoder {
         if self.encoder.is_some() {
             tracing::info!(
                 target: "codec.lifecycle",
-                implementation = self.codec.codec_name(),
+                implementation = ?self.codec,
                 "dropping live video encoder without explicit release"
             );
 
@@ -451,6 +452,10 @@ impl VideoCodecCatalog {
 
     /// Returns encoder implementations available for `id`.
     ///
+    /// Results follow the runtime probe order: NVIDIA NVENC, Intel QSV, then
+    /// the libx264 software fallback when `id` is H.264/AVC. Each call uses the
+    /// probe cache for `graphics`.
+    ///
     /// ```no_run
     /// use std::sync::Arc;
     ///
@@ -467,7 +472,11 @@ impl VideoCodecCatalog {
         RuntimeCodecProbe::new(graphics.clone()).probe(id)
     }
 
-    /// Returns the first codec with an encoder available.
+    /// Returns the preferred available codec.
+    ///
+    /// Any codec with a hardware encoder takes precedence over one that only
+    /// has the software fallback. The order is AVC, HEVC, then AV1, and `None`
+    /// means no codec has an available encoder on `graphics`.
     ///
     /// ```no_run
     /// use std::sync::Arc;

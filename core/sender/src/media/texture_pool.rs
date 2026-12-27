@@ -1,4 +1,4 @@
-//! Reusable native texture slots shared by capture and encoding.
+//! Reusable native texture pool shared by capture and the raw-texture bridge.
 
 use std::{
     collections::TryReserveError,
@@ -19,13 +19,14 @@ use windows::Win32::Graphics::{
 
 use crate::{
     convert::video::HardwareConverter,
-    graphics::{Graphics, GraphicsError, Texture, TextureFormat},
+    graphics::{Graphics, GraphicsError},
+    media::{Texture, TextureFormat},
 };
 
-/// Default number of reusable NV12 textures in one capture pipeline.
-pub const DEFAULT_VIDEO_SLOT_COUNT: usize = 8;
+/// Default number of reusable NV12 textures in one capture or FFI session.
+pub const DEFAULT_VIDEO_TEXTURE_POOL_CAPACITY: usize = 8;
 
-pub(crate) struct Slot {
+pub(super) struct Slot {
     pub graphics: Arc<Graphics>,
     pub converter: Arc<Mutex<HardwareConverter>>,
     pub texture: ID3D11Texture2D,
@@ -33,17 +34,13 @@ pub(crate) struct Slot {
     pub occupied: AtomicBool,
 }
 
-impl Texture {
-    pub(crate) fn from_slot(slot: Arc<Slot>) -> Self {
-        Self { slot }
-    }
-}
-
 /// A fixed-size pool of reusable conversion targets.
 ///
-/// [`TextureSlots::prepare`] reserves a slot before conversion. The returned
-/// [`Texture`] owns that slot reservation until its final `Arc` is dropped.
-pub struct TextureSlots {
+/// [`TexturePool::prepare`] reserves a slot before conversion. The returned
+/// [`Texture`] owns that reservation until its final `Arc` is dropped. Pools do
+/// not wait for free storage: a full pool rejects new work so latency cannot
+/// grow with queued frames.
+pub struct TexturePool {
     converter: Arc<Mutex<HardwareConverter>>,
     graphics: Arc<Graphics>,
     width: u32,
@@ -52,10 +49,10 @@ pub struct TextureSlots {
     slots: Vec<Arc<Slot>>,
 }
 
-impl std::fmt::Debug for TextureSlots {
+impl std::fmt::Debug for TexturePool {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_struct("TextureSlots")
+            .debug_struct("TexturePool")
             .field("width", &self.width)
             .field("height", &self.height)
             .field("format", &self.format)
@@ -65,8 +62,19 @@ impl std::fmt::Debug for TextureSlots {
     }
 }
 
-impl TextureSlots {
-    /// Preallocates `count` reusable textures.
+impl TexturePool {
+    /// Preallocates `count` reusable textures on `graphics`.
+    ///
+    /// `width`, `height`, and `count` must be non-zero. NV12 pools also require
+    /// even dimensions. Every texture is a single-mip, single-sample,
+    /// default-usage render-target/shader-resource resource.
+    ///
+    /// # Errors
+    ///
+    /// Invalid geometry or zero capacity returns
+    /// [`GraphicsError::InvalidTextureSlotConfiguration`]. Device, converter,
+    /// allocation, and Windows failures are returned as their corresponding
+    /// [`GraphicsError`] variants.
     pub fn new(
         graphics: Arc<Graphics>,
         width: u32,
@@ -133,32 +141,35 @@ impl TextureSlots {
         })
     }
 
-    /// Returns the shared graphics device used by all slots.
+    /// Returns the shared graphics device used by all pooled textures.
     pub fn graphics(&self) -> &Arc<Graphics> {
         &self.graphics
     }
 
-    /// Returns the target width.
+    /// Returns the width of every pooled texture in pixels.
     pub fn width(&self) -> u32 {
         self.width
     }
 
-    /// Returns the target height.
+    /// Returns the height of every pooled texture in pixels.
     pub fn height(&self) -> u32 {
         self.height
     }
 
-    /// Returns the target format.
+    /// Returns the pixel format of every pooled texture.
     pub fn format(&self) -> TextureFormat {
         self.format
     }
 
-    /// Returns the total number of slots.
+    /// Returns the fixed number of textures in the pool.
     pub fn capacity(&self) -> usize {
         self.slots.len()
     }
 
     /// Returns the number of slots not currently owned by a texture.
+    ///
+    /// The result is a snapshot used for diagnostics and may become stale
+    /// immediately when another thread reserves or releases a slot.
     pub fn available(&self) -> usize {
         self.slots
             .iter()
@@ -166,10 +177,13 @@ impl TextureSlots {
             .count()
     }
 
-    /// Reserves a slot and renders `source` into it.
+    /// Reserves a slot and converts `source` into its texture.
     ///
     /// `Ok(None)` means every slot is owned by a live texture. The caller
-    /// should drop the source frame instead of waiting.
+    /// should drop the source frame instead of waiting. Conversion failures
+    /// release the reservation before returning. Concurrent calls serialize
+    /// access to the shared D3D11 Video Processor, and the shared immediate
+    /// context is flushed after a successful conversion.
     pub fn prepare(&self, source: &ID3D11Texture2D) -> Result<Option<Arc<Texture>>, GraphicsError> {
         let Some(slot) = self.reserve() else {
             return Ok(None);

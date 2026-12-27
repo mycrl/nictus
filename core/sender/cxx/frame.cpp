@@ -34,9 +34,9 @@ std::optional<webrtc::VideoFrame> make_video_frame(const webrtc::scoped_refptr<w
         return std::nullopt;
     }
 
-    // Only the relative capture time is set. An NTP timestamp has to be absolute
-    // wall-clock milliseconds; feeding a relative value makes WebRTC classify
-    // every frame as stale and drop it before it reaches the encoder.
+    // Set the microsecond timestamp and RTP clock, but do not populate NTP time.
+    // NTP timestamps require absolute Unix milliseconds; putting the capture
+    // timestamp there makes WebRTC treat frames as stale and drop them.
     return webrtc::VideoFrame::Builder()
         .set_video_frame_buffer(buffer)
         .set_rotation(webrtc::kVideoRotation_0)

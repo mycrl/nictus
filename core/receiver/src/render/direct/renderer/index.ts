@@ -57,7 +57,8 @@ export class MediaRenderer extends EventEmitter<MediaRenderer> {
     }
 
     /**
-     * Initializes both renderers and attaches them to the application canvas.
+     * Creates the WebGPU video renderer for the application canvas and its
+     * paired Web Audio renderer.
      */
     public static async create(
         provideOutput: CanvasOutputProvider,
@@ -148,7 +149,8 @@ export class MediaRenderer extends EventEmitter<MediaRenderer> {
     }
 
     /**
-     * Returns visible video geometry used to scale relative pointer input.
+     * Returns visible video geometry used to normalize absolute pointer input
+     * and scale relative movement.
      */
     public inputGeometry(element: HTMLElement): InputGeometry {
         return this.video.inputGeometry(element);

@@ -9,7 +9,7 @@ pub(crate) mod bridge;
 use std::{ffi::c_char, ptr, slice, sync::Arc};
 
 use crate::{
-    codec::{VideoCodecId, VideoFrame, VideoFrameType},
+    codec::VideoCodecId,
     cxx::{
         ICodecEncodedImage, ICodecEncoderInfo, ICodecImplementationNameCapacity,
         ICodecRateControlParameters, ICodecSdpVideoFormat, ICodecStatus,
@@ -19,6 +19,7 @@ use crate::{
         ICodecVideoDecoderSettings, ICodecVideoEncoderOptions, ICodecVideoFormatList,
         ICodecVideoFrameType, ICodecVideoFrameTypeDelta, ICodecVideoFrameTypeKey,
     },
+    media::{VideoFrame, VideoFrameType},
 };
 
 /// Concrete codec factories supplied to one peer connection.
@@ -174,7 +175,7 @@ pub struct IVideoCodecSettings {
     pub max_framerate: u32,
     /// Whether the encoder should currently produce frames.
     pub active: bool,
-    /// Maximum QP accepted by the sender.
+    /// WebRTC's maximum quantizer parameter for this stream.
     pub qp_max: u64,
     /// Intended media mode.
     pub mode: IVideoCodecMode,
@@ -218,7 +219,8 @@ pub struct IEncodedImage {
     pub height: u32,
     /// RTP timestamp using the 90 kHz video clock.
     pub rtp_timestamp: u32,
-    /// Capture timestamp in microseconds, when available.
+    /// Capture timestamp in microseconds, or `0` when the source did not
+    /// provide one.
     pub capture_timestamp_us: i64,
 }
 
@@ -387,6 +389,10 @@ pub trait IVideoEncoder: Send {
     ) -> CodecResult<()>;
 
     /// Submits one frame.
+    ///
+    /// `types` contains WebRTC's requested frame-type preferences. An empty
+    /// slice leaves the encoder's normal type selection unchanged; a request
+    /// containing [`VideoFrameType::Key`] overrides a delta request.
     fn encode(&mut self, frame: VideoFrame, types: &[VideoFrameType]) -> CodecResult<()>;
 
     /// Returns the next compressed image, or `None` when no packet is ready.
@@ -460,6 +466,10 @@ pub trait IVideoDecoder: Send {
     ) -> CodecResult<()>;
 
     /// Submits one compressed image.
+    ///
+    /// `missing_frames` reports loss before this image, and `render_time_ms` is
+    /// WebRTC's target render time in milliseconds. The implementation decides
+    /// whether these hints require decoder recovery or frame dropping.
     fn decode(
         &mut self,
         image: IEncodedImage,

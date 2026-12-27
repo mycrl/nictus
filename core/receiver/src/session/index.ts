@@ -8,7 +8,7 @@ export type { SessionDescription, SessionDescriptionType, Signal } from "./signa
 export type { StreamStats } from "./stats";
 
 /**
- * Immutable metadata returned for one created session.
+ * Metadata returned for one created session.
  */
 export interface SessionInfo {
     /**
@@ -87,7 +87,8 @@ export type MediaSessionRtcConfiguration = Omit<Partial<RTCConfiguration>, "iceS
  */
 export interface MediaSessionBackendConfig {
     /**
-     * Whether to create and advertise an outgoing audio track.
+     * Whether to add a receive-only audio transceiver and negotiate inbound
+     * audio.
      */
     audioEnabled: boolean;
     /**

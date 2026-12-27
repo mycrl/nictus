@@ -11,7 +11,8 @@ export interface StreamStatsSubscriptionOptions {
      */
     intervalMs?: number;
     /**
-     * Whether to request one sample immediately after subscribing.
+     * Whether to request one sample immediately after subscribing. Defaults to
+     * `true`.
      */
     emitImmediately?: boolean;
 }

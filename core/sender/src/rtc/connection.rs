@@ -456,7 +456,13 @@ pub struct RTCPeerConnection {
     tracks: Mutex<Vec<Arc<dyn TrackOwner>>>,
 }
 
+// SAFETY: the librtc peer connection is internally synchronized. Rust-owned
+// tracks are protected by `Mutex`, and the observer remains owned by the handle
+// for its entire lifetime.
 unsafe impl Send for RTCPeerConnection {}
+
+// SAFETY: shared operations delegate to thread-safe librtc entry points and
+// only access `tracks` through its mutex.
 unsafe impl Sync for RTCPeerConnection {}
 
 impl RTCPeerConnection {
@@ -472,7 +478,8 @@ impl RTCPeerConnection {
     ///
     /// The start rate is both an initial bandwidth-estimator prior and the
     /// initial encoder rate. Returns `false` when the connection is closed or
-    /// WebRTC rejects the constraints.
+    /// WebRTC rejects the constraints. Any value greater than [`i32::MAX`] is
+    /// rejected before crossing the native boundary.
     pub fn set_bitrate(&self, settings: RTCBitrateSettings) -> bool {
         let values = [
             settings.min_bitrate_bps,

@@ -3,7 +3,7 @@
 //! The session owns WebRTC tracks and the signaling state machine.
 //! Applications provide a [`MediaSessionSignaling`] implementation, exchange
 //! the descriptions and candidates produced by [`MediaSession`], and submit
-//! frames through [`MediaSessionMedia`]. Monitor and window capture is provided
+//! frames through [`MediaPublisher`]. Monitor and window capture is provided
 //! by [`crate::session::capture`].
 
 pub mod capture;
@@ -12,6 +12,7 @@ pub mod encoder;
 use std::{
     mem,
     result::Result as StdResult,
+    str::FromStr,
     sync::{
         Arc, Weak,
         atomic::{AtomicBool, Ordering},
@@ -22,12 +23,12 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    codec::{AudioFrame, VideoCodec as EncoderImplementation, VideoCodecId, VideoFrame},
+    codec::{VideoCodec as EncoderImplementation, VideoCodecId},
     cxx::{DataState, PeerConnectionState},
     graphics::{Graphics, GraphicsError},
     input::{HostCursorState, HostCursorStateMessage, InputMessage},
+    media::{AudioFrame, VideoFrame},
     rtc::{
-        VideoSettings as RTCVideoSettings,
         channel::{RTCDataChannel, Sink, SinkListener},
         codec::{IVideoEncoderFactory, RTCVideoCodecFactories},
         connection::{
@@ -49,25 +50,56 @@ use crate::{
 
 const MIN_VIDEO_BITRATE_BPS: u32 = 500_000;
 
-/// Video settings for one session.
-pub type VideoSettings = RTCVideoSettings;
-
 /// One STUN or TURN server used during ICE.
 pub type IceServer = RTCIceServer;
 
-/// Application-supplied metadata and media configuration for one core session.
-///
-/// The identifier is opaque to the core and is not interpreted as a node or
-/// server-side session identifier.
+/// One supported output resolution.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VideoResolution {
+    /// Output width in pixels.
+    pub width: u32,
+    /// Output height in pixels.
+    pub height: u32,
+}
+
+impl FromStr for VideoResolution {
+    type Err = String;
+
+    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+        let (width, height) = value
+            .split_once('x')
+            .ok_or_else(|| format!("Invalid resolution '{value}', expected WIDTHxHEIGHT"))?;
+
+        let width = width
+            .parse::<u32>()
+            .map_err(|_| format!("Invalid width in resolution '{value}'"))?;
+
+        let height = height
+            .parse::<u32>()
+            .map_err(|_| format!("Invalid height in resolution '{value}'"))?;
+
+        if width == 0 || height == 0 {
+            return Err(format!(
+                "Resolution dimensions must be greater than zero: '{value}'"
+            ));
+        }
+
+        Ok(Self { width, height })
+    }
+}
+
+/// Selected video stream configuration for one session.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SessionInfo {
-    /// Opaque application session identifier.
-    pub id: String,
-    /// Requested video configuration.
-    pub settings: VideoSettings,
-    /// ICE servers supplied by the application.
-    pub ice_servers: Vec<IceServer>,
+pub struct VideoStreamConfig {
+    /// Codec used to encode the session.
+    pub codec: VideoCodecId,
+    /// Output resolution.
+    pub resolution: VideoResolution,
+    /// Maximum output frame rate.
+    pub fps: u32,
+    /// Maximum target bitrate in kilobits per second.
+    pub bitrate_kbps: u32,
 }
 
 /// Which part of an offer/answer exchange a description represents.
@@ -161,8 +193,14 @@ pub type Result<T> = StdResult<T, MediaSessionError>;
 /// Full configuration for one media session.
 #[derive(Debug)]
 pub struct MediaSessionConfig {
+    /// Opaque application session identifier.
+    pub id: String,
+    /// Selected video stream configuration.
+    pub video: VideoStreamConfig,
     /// Whether to create and advertise an outgoing audio track.
     pub audio_enabled: bool,
+    /// ICE servers supplied by the application.
+    pub ice_servers: Vec<IceServer>,
     /// Number of ICE candidates gathered before a local description is set.
     pub ice_candidate_pool_size: u8,
     /// Pacer burst interval in milliseconds.
@@ -181,18 +219,36 @@ pub struct MediaSessionConfig {
 }
 
 impl MediaSessionConfig {
-    /// Creates a configuration with default WebRTC and encoder options.
+    /// Creates a session configuration with the required identity and video
+    /// settings, plus default WebRTC and encoder options.
     ///
     /// ```no_run
-    /// use nictus_core::session::MediaSessionConfig;
+    /// use nictus_core::{
+    ///     codec::VideoCodecId,
+    ///     session::{MediaSessionConfig, VideoResolution, VideoStreamConfig},
+    /// };
     ///
-    /// let mut config = MediaSessionConfig::new();
+    /// let mut config = MediaSessionConfig::new(
+    ///     "session",
+    ///     VideoStreamConfig {
+    ///         codec: VideoCodecId::AVC,
+    ///         resolution: VideoResolution {
+    ///             width: 1920,
+    ///             height: 1080,
+    ///         },
+    ///         fps: 60,
+    ///         bitrate_kbps: 8_000,
+    ///     },
+    /// );
     /// config.audio_enabled = true;
     /// config.ice_candidate_pool_size = 8;
     /// ```
-    pub fn new() -> Self {
+    pub fn new(id: impl Into<String>, video: VideoStreamConfig) -> Self {
         Self {
+            id: id.into(),
+            video,
             audio_enabled: false,
+            ice_servers: Vec::new(),
             ice_candidate_pool_size: 4,
             pacer_burst_interval_ms: None,
             field_trials: Some(Self::default_field_trials()),
@@ -216,28 +272,28 @@ impl MediaSessionConfig {
         }
     }
 
-    pub(crate) fn validate(&self, session: &SessionInfo) -> Result<()> {
-        if session.settings.resolution.width == 0 || session.settings.resolution.height == 0 {
+    pub(crate) fn validate(&self) -> Result<()> {
+        if self.video.resolution.width == 0 || self.video.resolution.height == 0 {
             return Err(MediaSessionError::InvalidResolution);
         }
 
-        if !session.settings.resolution.width.is_multiple_of(2)
-            || !session.settings.resolution.height.is_multiple_of(2)
+        if !self.video.resolution.width.is_multiple_of(2)
+            || !self.video.resolution.height.is_multiple_of(2)
         {
             return Err(MediaSessionError::OddResolution);
         }
 
-        if session.settings.fps == 0 {
+        if self.video.fps == 0 {
             return Err(MediaSessionError::InvalidFps);
         }
 
-        if session.settings.bitrate_kbps == 0 {
+        if self.video.bitrate_kbps == 0 {
             return Err(MediaSessionError::InvalidBitrate);
         }
 
         if self
             .encoder_implementation
-            .is_some_and(|implementation| implementation.codec_id() != session.settings.codec)
+            .is_some_and(|implementation| implementation.codec_id() != self.video.codec)
         {
             return Err(MediaSessionError::InvalidEncoderImplementation);
         }
@@ -245,9 +301,10 @@ impl MediaSessionConfig {
         Ok(())
     }
 
-    fn select_encoder(&mut self, codec: VideoCodecId, graphics: &Arc<Graphics>) -> Result<()> {
+    fn select_encoder(&mut self, graphics: &Arc<Graphics>) -> Result<()> {
         if self.encoder_implementation.is_none() {
-            let implementations = VideoCodecCatalog::encoder_implementations(codec, graphics);
+            let implementations =
+                VideoCodecCatalog::encoder_implementations(self.video.codec, graphics);
             self.encoder_implementation = implementations
                 .iter()
                 .copied()
@@ -261,18 +318,12 @@ impl MediaSessionConfig {
 
         tracing::info!(
             target: "codec.lifecycle",
-            codec = ?codec,
+            codec = ?self.video.codec,
             encoder = ?self.encoder_implementation,
             "video encoder selected"
         );
 
         Ok(())
-    }
-}
-
-impl Default for MediaSessionConfig {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -307,6 +358,10 @@ impl From<PeerConnectionState> for MediaSessionState {
 }
 
 /// Callbacks emitted by the SDK.
+///
+/// Implementations must be thread-safe because signaling, state, and error
+/// notifications can originate from asynchronous SDK work. Callbacks should
+/// hand off work to the application runtime instead of blocking.
 pub trait MediaSessionSignaling: Send + Sync + 'static {
     /// Receives a signaling message generated by the SDK.
     ///
@@ -387,13 +442,14 @@ type InputChannels = Arc<InputChannelStore>;
 ///
 /// Native capture and engine integrations use this handle to report state that
 /// affects browser pointer behavior without accessing the underlying WebRTC
-/// data channel.
+/// data channel. The handle does not keep the session alive; once the session
+/// is dropped, publications return `false`.
 #[derive(Clone)]
-pub struct MediaSessionInput {
+pub struct HostCursorPublisher {
     channels: Weak<InputChannelStore>,
 }
 
-impl MediaSessionInput {
+impl HostCursorPublisher {
     fn new(channels: &InputChannels) -> Self {
         Self {
             channels: Arc::downgrade(channels),
@@ -402,16 +458,17 @@ impl MediaSessionInput {
 
     /// Publishes the current host cursor visibility.
     ///
-    /// Returns `true` when at least one open input channel accepted the
-    /// MessagePack message. Periodic callers may ignore the result because a
+    /// Returns `true` when at least one open input channel was found and the
+    /// MessagePack message was handed to its native data channel. It does not
+    /// report remote delivery. Periodic callers may ignore the result because a
     /// later update will synchronize a newly attached or temporarily
-    /// interrupted channel. The callback does not block on the network.
+    /// interrupted channel. The method does not wait for network transmission.
     ///
     /// ```no_run
-    /// use nictus_core::{input::HostCursorState, session::MediaSessionInput};
+    /// use nictus_core::{input::HostCursorState, session::HostCursorPublisher};
     ///
-    /// fn report_hidden(input: &MediaSessionInput) {
-    ///     input.publish_cursor_state(HostCursorState::new(false));
+    /// fn report_hidden(publisher: &HostCursorPublisher) {
+    ///     publisher.publish_cursor_state(HostCursorState::new(false));
     /// }
     /// ```
     pub fn publish_cursor_state(&self, state: HostCursorState) -> bool {
@@ -448,19 +505,19 @@ impl MediaSessionInput {
     }
 }
 
-/// Cloneable handle for submitting media frames to one session.
+/// Cloneable handle for publishing media frames to one session.
 ///
 /// Frames are discarded while WebRTC is not connected. Capture integrations and
 /// external frame producers should keep this handle on their media thread and
-/// submit frames without borrowing the owning [`MediaSession`].
+/// publish frames without borrowing the owning [`MediaSession`].
 #[derive(Clone)]
-pub struct MediaSessionMedia {
+pub struct MediaPublisher {
     video_track: Arc<MediaStreamTrack<VideoTrack>>,
     audio_track: Option<Arc<MediaStreamTrack<AudioTrack>>>,
     active: Arc<AtomicBool>,
 }
 
-impl MediaSessionMedia {
+impl MediaPublisher {
     fn new(
         video_track: Arc<MediaStreamTrack<VideoTrack>>,
         audio_track: Option<Arc<MediaStreamTrack<AudioTrack>>>,
@@ -476,49 +533,49 @@ impl MediaSessionMedia {
     /// Returns whether WebRTC currently accepts media.
     ///
     /// ```no_run
-    /// use nictus_core::session::MediaSessionMedia;
+    /// use nictus_core::session::MediaPublisher;
     ///
-    /// fn should_capture(media: &MediaSessionMedia) -> bool {
-    ///     media.is_active()
+    /// fn should_capture(publisher: &MediaPublisher) -> bool {
+    ///     publisher.is_active()
     /// }
     /// ```
     pub fn is_active(&self) -> bool {
         self.active.load(Ordering::Acquire)
     }
 
-    /// Submits one video frame.
+    /// Publishes one video frame.
     ///
     /// Returns `false` when the session is not connected or WebRTC rejects the
     /// frame.
     ///
     /// ```no_run
-    /// use nictus_core::{codec::VideoFrame, session::MediaSessionMedia};
+    /// use nictus_core::{media::VideoFrame, session::MediaPublisher};
     ///
-    /// fn submit(media: &MediaSessionMedia, frame: &VideoFrame) {
-    ///     if !media.submit_video(frame) {
+    /// fn publish(publisher: &MediaPublisher, frame: &VideoFrame) {
+    ///     if !publisher.publish_video(frame) {
     ///         eprintln!("frame was dropped");
     ///     }
     /// }
     /// ```
-    pub fn submit_video(&self, frame: &VideoFrame) -> bool {
+    pub fn publish_video(&self, frame: &VideoFrame) -> bool {
         self.is_active() && self.video_track.add_frame(frame)
     }
 
-    /// Submits one audio frame.
+    /// Publishes one audio frame.
     ///
     /// Returns `false` when the session is not connected or no audio track was
     /// created.
     ///
     /// ```no_run
-    /// use nictus_core::{codec::AudioFrame, session::MediaSessionMedia};
+    /// use nictus_core::{media::AudioFrame, session::MediaPublisher};
     ///
-    /// fn submit(media: &MediaSessionMedia, frame: &AudioFrame) {
-    ///     if !media.submit_audio(frame) {
+    /// fn publish(publisher: &MediaPublisher, frame: &AudioFrame) {
+    ///     if !publisher.publish_audio(frame) {
     ///         eprintln!("audio was dropped or is disabled");
     ///     }
     /// }
     /// ```
-    pub fn submit_audio(&self, frame: &AudioFrame) -> bool {
+    pub fn publish_audio(&self, frame: &AudioFrame) -> bool {
         if !self.is_active() {
             return false;
         }
@@ -536,13 +593,13 @@ impl MediaSessionMedia {
 /// One active WebRTC media session independent of its media source.
 ///
 /// Monitor and window capture is layered over this type by
-/// [`crate::session::capture`]. Engines can instead retain [`MediaSession::media`]
-/// and submit native frames directly.
+/// [`crate::session::capture`]. Engines can instead retain
+/// [`MediaSession::publisher`] and publish native frames directly.
 pub struct MediaSession {
-    session: SessionInfo,
+    config: MediaSessionConfig,
     signaling: Arc<dyn MediaSessionSignaling>,
-    media: MediaSessionMedia,
-    input: MediaSessionInput,
+    publisher: MediaPublisher,
+    host_cursor: HostCursorPublisher,
     input_handler: Arc<Mutex<Option<Arc<InputHandler>>>>,
     graphics: Arc<Graphics>,
     peer: RTCPeerConnection,
@@ -551,50 +608,50 @@ pub struct MediaSession {
 }
 
 impl MediaSession {
-    /// Returns the transport-neutral session information for this stream.
+    /// Returns the configuration used to create this stream.
     ///
     /// ```no_run
     /// use nictus_core::session::MediaSession;
     ///
     /// fn describe(session: &MediaSession) {
-    ///     let info = session.session();
-    ///     println!("{}: {:?}", info.id, info.settings);
+    ///     let config = session.config();
+    ///     println!("{}: {:?}", config.id, config.video);
     /// }
     /// ```
-    pub fn session(&self) -> &SessionInfo {
-        &self.session
+    pub fn config(&self) -> &MediaSessionConfig {
+        &self.config
     }
 
-    /// Returns a cloneable handle for submitting video and audio frames.
+    /// Returns a cloneable handle for publishing video and audio frames.
     ///
     /// ```no_run
     /// use nictus_core::session::MediaSession;
     ///
-    /// fn media_thread_handle(session: &MediaSession) {
-    ///     let media = session.media();
+    /// fn publisher_for_thread(session: &MediaSession) {
+    ///     let publisher = session.publisher();
     ///     std::thread::spawn(move || {
-    ///         // Submit native frames through `media` on the producer thread.
-    ///         drop(media);
+    ///         // Publish native frames through `publisher` on the producer thread.
+    ///         drop(publisher);
     ///     });
     /// }
     /// ```
-    pub fn media(&self) -> MediaSessionMedia {
-        self.media.clone()
+    pub fn publisher(&self) -> MediaPublisher {
+        self.publisher.clone()
     }
 
-    /// Returns a cloneable handle for publishing host input state.
+    /// Returns a cloneable handle for publishing host cursor state.
     ///
     /// ```no_run
     /// use nictus_core::{input::HostCursorState, session::MediaSession};
     ///
     /// fn report(session: &MediaSession) {
     ///     session
-    ///         .input()
+    ///         .host_cursor_publisher()
     ///         .publish_cursor_state(HostCursorState::new(false));
     /// }
     /// ```
-    pub fn input(&self) -> MediaSessionInput {
-        self.input.clone()
+    pub fn host_cursor_publisher(&self) -> HostCursorPublisher {
+        self.host_cursor.clone()
     }
 
     /// Returns the graphics device used by this session's encoders.
@@ -610,30 +667,30 @@ impl MediaSession {
         &self.graphics
     }
 
-    /// Submits one video frame directly through this session.
+    /// Publishes one video frame directly through this session.
     ///
     /// ```no_run
-    /// use nictus_core::{codec::VideoFrame, session::MediaSession};
+    /// use nictus_core::{media::VideoFrame, session::MediaSession};
     ///
-    /// fn submit(session: &MediaSession, frame: &VideoFrame) {
-    ///     session.submit_video(frame);
+    /// fn publish(session: &MediaSession, frame: &VideoFrame) {
+    ///     session.publish_video(frame);
     /// }
     /// ```
-    pub fn submit_video(&self, frame: &VideoFrame) -> bool {
-        self.media.submit_video(frame)
+    pub fn publish_video(&self, frame: &VideoFrame) -> bool {
+        self.publisher.publish_video(frame)
     }
 
-    /// Submits one audio frame directly through this session.
+    /// Publishes one audio frame directly through this session.
     ///
     /// ```no_run
-    /// use nictus_core::{codec::AudioFrame, session::MediaSession};
+    /// use nictus_core::{media::AudioFrame, session::MediaSession};
     ///
-    /// fn submit(session: &MediaSession, frame: &AudioFrame) {
-    ///     session.submit_audio(frame);
+    /// fn publish(session: &MediaSession, frame: &AudioFrame) {
+    ///     session.publish_audio(frame);
     /// }
     /// ```
-    pub fn submit_audio(&self, frame: &AudioFrame) -> bool {
-        self.media.submit_audio(frame)
+    pub fn publish_audio(&self, frame: &AudioFrame) -> bool {
+        self.publisher.publish_audio(frame)
     }
 
     pub(crate) fn signaling(&self) -> Arc<dyn MediaSessionSignaling> {
@@ -643,6 +700,10 @@ impl MediaSession {
     /// Installs the handler that receives remote keyboard and mouse input.
     ///
     /// The handler runs on a WebRTC worker thread and must return quickly.
+    /// Install it before negotiation or a remote offer arrives: only an `input`
+    /// data channel observed while a handler is installed is attached.
+    /// Replacing the handler affects channels attached afterward; existing
+    /// channels retain the handler that was installed when they attached.
     ///
     /// ```no_run
     /// use nictus_core::{input::InputMessage, session::MediaSession};
@@ -677,11 +738,11 @@ impl MediaSession {
     pub async fn start(&mut self) -> Result<()> {
         let offer = self.peer.create_offer().await?;
         self.peer.set_local_description(offer.clone()).await?;
-        self.signaling.on_signal(Signal::Offer(offer.into()));
+        self.signaling.on_signal(Signal::Offer(offer));
 
         tracing::info!(
             target: "rtc",
-            session_id = %self.session.id,
+            session_id = %self.config.id,
             "WebRTC offer created and delivered"
         );
 
@@ -692,6 +753,10 @@ impl MediaSession {
     ///
     /// It applies answers and ICE candidates, or creates and applies an answer
     /// when the application supplied an offer.
+    ///
+    /// ICE candidates that arrive before a remote offer or answer are queued
+    /// and applied after that description succeeds. Only one remote description
+    /// is accepted for the lifetime of this session.
     ///
     /// This is the input direction. Messages produced while handling the input
     /// are delivered through [`MediaSessionSignaling::on_signal`].
@@ -720,11 +785,11 @@ impl MediaSession {
                 self.apply_remote_description(offer).await?;
                 let answer = self.peer.create_answer().await?;
                 self.peer.set_local_description(answer.clone()).await?;
-                self.signaling.on_signal(Signal::Answer(answer.into()));
+                self.signaling.on_signal(Signal::Answer(answer));
 
                 tracing::info!(
                     target: "rtc",
-                    session_id = %self.session.id,
+                    session_id = %self.config.id,
                     "remote WebRTC offer applied and answer delivered"
                 );
             }
@@ -737,13 +802,13 @@ impl MediaSession {
 
                 tracing::info!(
                     target: "rtc",
-                    session_id = %self.session.id,
+                    session_id = %self.config.id,
                     "remote WebRTC answer applied"
                 );
             }
             Signal::IceCandidate(candidate) => {
                 if self.remote_description {
-                    self.peer().add_ice_candidate(candidate.into()).await?;
+                    self.peer().add_ice_candidate(candidate).await?;
                 } else {
                     self.pending_candidates.push(candidate);
                 }
@@ -758,12 +823,12 @@ impl MediaSession {
             return Err(MediaSessionError::EmptySdp);
         }
 
-        self.peer.set_remote_description(description.into()).await?;
+        self.peer.set_remote_description(description).await?;
 
         self.remote_description = true;
 
         for candidate in mem::take(&mut self.pending_candidates) {
-            self.peer().add_ice_candidate(candidate.into()).await?;
+            self.peer().add_ice_candidate(candidate).await?;
         }
 
         Ok(())
@@ -776,11 +841,11 @@ impl MediaSession {
 
 impl Drop for MediaSession {
     fn drop(&mut self) {
-        self.media.active.store(false, Ordering::Release);
+        self.publisher.active.store(false, Ordering::Release);
 
         tracing::info!(
             target: "nictus",
-            session_id = %self.session.id,
+            session_id = %self.config.id,
             "dropping media session and WebRTC resources"
         );
     }
@@ -811,8 +876,7 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
     }
 
     fn on_ice_candidate(&self, candidate: RTCIceCandidate) {
-        self.signaling
-            .on_signal(Signal::IceCandidate(candidate.into()));
+        self.signaling.on_signal(Signal::IceCandidate(candidate));
     }
 
     fn on_data_channel(&self, channel: RTCDataChannel) {
@@ -854,13 +918,15 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
 ///
 /// ```no_run
 /// use nictus_core::{
+///     codec::VideoCodecId,
 ///     Nictus,
 ///     session::{
 ///         MediaSessionConfig,
 ///         MediaSessionError,
 ///         MediaSessionSignaling,
-///         SessionInfo,
 ///         Signal,
+///         VideoResolution,
+///         VideoStreamConfig,
 ///     },
 /// };
 ///
@@ -873,14 +939,26 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
 ///     }
 /// }
 ///
-/// # async fn run(session: SessionInfo) -> Result<(), MediaSessionError> {
+/// # async fn run() -> Result<(), MediaSessionError> {
 /// nictus_core::initialize();
 /// let nictus = Nictus::new()?;
+/// let config = MediaSessionConfig::new(
+///     "custom-source",
+///     VideoStreamConfig {
+///         codec: VideoCodecId::AVC,
+///         resolution: VideoResolution {
+///             width: 1920,
+///             height: 1080,
+///         },
+///         fps: 60,
+///         bitrate_kbps: 8_000,
+///     },
+/// );
 /// let mut media_session = nictus
-///     .create_media_session(MediaSessionConfig::new(), session, Signaling)
+///     .create_media_session(config, Signaling)
 ///     .await?;
-/// let media = media_session.media();
-/// // Submit a [`VideoFrame`] through `media.submit_video`.
+/// let publisher = media_session.publisher();
+/// // Publish a `nictus_core::media::VideoFrame` with `publisher.publish_video`.
 /// // Call `media_session.start().await?` instead when this side is the offerer.
 /// // Forward every remote signal to the SDK:
 /// // media_session.on_signal(signal).await?;
@@ -890,22 +968,21 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
 /// ```
 pub async fn create_media_session<H>(
     mut config: MediaSessionConfig,
-    session: SessionInfo,
     signaling: H,
     graphics: Arc<Graphics>,
 ) -> Result<MediaSession>
 where
     H: MediaSessionSignaling + 'static,
 {
-    config.validate(&session)?;
-    config.select_encoder(session.settings.codec.into(), &graphics)?;
+    config.validate()?;
+    config.select_encoder(&graphics)?;
 
     tracing::info!(
         target: "nictus",
-        session_id = %session.id,
+        session_id = %config.id,
         config = ?config,
-        video = ?session.settings,
-        ice_servers = session.ice_servers.len(),
+        video = ?config.video,
+        ice_servers = config.ice_servers.len(),
         "starting media session"
     );
 
@@ -923,7 +1000,7 @@ where
     let bitrate_settings = config.bitrate_settings;
     let encoder_implementation = config.encoder_implementation;
     let media_active = Arc::new(AtomicBool::new(false));
-    let media = MediaSessionMedia::new(
+    let publisher = MediaPublisher::new(
         video_track.clone(),
         audio_track.clone(),
         media_active.clone(),
@@ -931,10 +1008,10 @@ where
 
     let input_handler = Arc::new(Mutex::new(None));
     let input_channels = Arc::new(InputChannelStore::default());
-    let input = MediaSessionInput::new(&input_channels);
+    let host_cursor = HostCursorPublisher::new(&input_channels);
 
     let observer = MediaSessionObserver {
-        session_id: Arc::from(session.id.as_str()),
+        session_id: Arc::from(config.id.as_str()),
         signaling: signaling.clone(),
         media_active,
         input_handler: input_handler.clone(),
@@ -942,14 +1019,7 @@ where
     };
 
     let mut rtc_configuration = RTCConfigurationBuilder::default()
-        .set_ice_servers(
-            session
-                .ice_servers
-                .iter()
-                .cloned()
-                .map(Into::into)
-                .collect(),
-        )
+        .set_ice_servers(config.ice_servers.clone())
         .set_ice_candidate_pool_size(ice_candidate_pool_size)
         .set_pacer_burst_interval_ms(pacer_burst_interval_ms);
 
@@ -961,7 +1031,7 @@ where
     let encoder_factory = encoder_implementation.map(|codec| {
         Box::new(NictusVideoEncoderFactory::new(
             codec,
-            session.settings.codec.into(),
+            config.video.codec,
             graphics.clone(),
         )) as Box<dyn IVideoEncoderFactory>
     });
@@ -986,31 +1056,31 @@ where
             .await?;
     }
 
-    let max_bitrate_bps = session.settings.bitrate_kbps.saturating_mul(1000);
+    let max_bitrate_bps = config.video.bitrate_kbps.saturating_mul(1000);
     peer.add_video_track(
         video_track.as_ref().clone(),
         "stream",
         VideoSenderParameters {
             min_bitrate_bps: max_bitrate_bps.min(MIN_VIDEO_BITRATE_BPS),
             max_bitrate_bps,
-            max_framerate: f64::from(session.settings.fps),
+            max_framerate: f64::from(config.video.fps),
         },
     )
     .await?;
 
     tracing::info!(
         target: "nictus",
-        session_id = %session.id,
-        video = ?session.settings,
+        session_id = %config.id,
+        video = ?config.video,
         encoder = ?encoder_implementation,
         "media session started"
     );
 
     Ok(MediaSession {
-        session,
+        config,
         signaling,
-        media,
-        input,
+        publisher,
+        host_cursor,
         input_handler,
         graphics,
         peer,

@@ -20,13 +20,14 @@ use thiserror::Error;
 
 use crate::{
     codec::{
-        PacketRef, VideoCodec, VideoCodecId, VideoFrame,
+        PacketRef, VideoCodec, VideoCodecId,
         encoder::{
             Fallback::Encoder as FallbackEncoder, NVIDIAEncoder::Encoder as NvidiaEncoder,
             QuickSyncVideo::Encoder as QsvEncoder,
         },
     },
-    graphics::{Graphics, Texture},
+    graphics::Graphics,
+    media::{Texture, VideoFrame},
 };
 
 /// Failure while configuring or using a [`VideoEncoder`].
@@ -237,7 +238,7 @@ impl VideoCodec {
     /// );
     ///
     /// let fallback = VideoCodec::Fallback;
-    /// assert_eq!(fallback.codec_name(), "libx264");
+    /// assert_eq!(fallback.encoder_name().to_string(), "libx264");
     /// assert_eq!(fallback.codec_id(), VideoCodecId::AVC);
     /// ```
     pub fn encoder_options(&self) -> &'static [(&'static str, &'static str)] {
@@ -342,7 +343,9 @@ struct D3D11FrameDescriptor {
 
 unsafe extern "C" fn texture_owner_free(_opaque: *mut c_void, data: *mut u8) {
     if !data.is_null() {
-        // FFmpeg invokes this callback after its final frame reference is gone.
+        // SAFETY: FFmpeg invokes this callback with the pointer returned by
+        // `av_buffer_create` after its final frame reference is gone, so this
+        // is the unique owner of the boxed descriptor.
         unsafe {
             drop(Box::from_raw(data.cast::<D3D11FrameDescriptor>()));
         }
@@ -362,7 +365,9 @@ impl MultipleEncoder {
     ) -> Result<Self, VideoEncoderError> {
         options.validate()?;
 
-        let name = CString::new(options.codec.codec_name()).expect("codec names contain no nul");
+        let name = CString::new(options.codec.encoder_name().as_str())
+            .expect("encoder names contain no nul");
+
         let codec = unsafe { avcodec_find_encoder_by_name(name.as_ptr()) };
         if codec.is_null() {
             return Err(VideoEncoderError::CodecNotFound);
@@ -455,20 +460,21 @@ impl VideoEncoder {
     /// FFmpeg is temporarily unable to accept another input frame, usually
     /// because encoded output was not drained soon enough. The input is
     /// consumed either way. Callers are expected to drain
-    /// [`next_packet`](Self::next_packet) promptly; the SDK adapter reports
-    /// `Pending` as a resource-exhaustion error instead of silently treating
-    /// the rejected frame as encoded.
+    /// [`next_packet`](Self::next_packet) promptly. The media-session adapter
+    /// logs `Pending` as a full input queue and continues, so callers that
+    /// require every input frame to be encoded must handle the returned state
+    /// themselves.
     ///
     /// The frame dimensions must match the encoder configuration. Hardware
-    /// backends accept NV12 [`crate::codec::VideoFramePayload::D3D11Texture`]
+    /// backends accept NV12 [`crate::media::VideoFramePayload::D3D11Texture`]
     /// frames and retain their texture owner through FFmpeg until encoding
     /// completes. The software fallback accepts I420
-    /// [`crate::codec::VideoFramePayload::Software`] frames and can also
+    /// [`crate::media::VideoFramePayload::Software`] frames and can also
     /// download a supported D3D11 texture into I420.
     ///
     /// ```no_run
     /// # use std::task::Poll;
-    /// # use nictus_core::codec::{VideoFrame, encoder::VideoEncoder};
+    /// # use nictus_core::{media::VideoFrame, codec::encoder::VideoEncoder};
     /// # fn example(encoder: &mut VideoEncoder, frame: VideoFrame)
     /// # -> Result<(), Box<dyn std::error::Error>> {
     /// if let Poll::Pending = encoder.encode(frame)? {
@@ -519,7 +525,8 @@ impl VideoEncoder {
     ///
     /// `fps` is a target used by FFmpeg rate control. It does not by itself
     /// drop source frames; the caller remains responsible for source-level
-    /// frame pacing and backpressure.
+    /// frame pacing and backpressure. Values above [`u8::MAX`] are clamped to
+    /// the encoder configuration's maximum frame rate.
     ///
     /// NVENC tracks a 100 ms VBV window from the target bitrate instead of a
     /// single frame. This leaves headroom for the IDR that FFmpeg may force

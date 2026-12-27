@@ -70,76 +70,11 @@ pub mod media;
 pub mod observer;
 pub mod track;
 
-use std::str::FromStr;
-
-use serde::{Deserialize, Serialize};
-
-use crate::codec::VideoCodecId;
-
 /// ABI version this module was built against.
 ///
 /// [`initialize`] compares it with `rtc_get_abi_version`. A mismatch means the
 /// loaded `rtc` library cannot be used with this crate.
 pub const ABI_VERSION: u32 = 21;
-
-/// One supported output resolution.
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VideoResolution {
-    /// Output width in pixels.
-    pub width: u32,
-    /// Output height in pixels.
-    pub height: u32,
-}
-
-impl FromStr for VideoResolution {
-    type Err = String;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let (width, height) = value
-            .split_once('x')
-            .ok_or_else(|| format!("Invalid resolution '{value}', expected WIDTHxHEIGHT"))?;
-
-        let width = width
-            .parse::<u32>()
-            .map_err(|_| format!("Invalid width in resolution '{value}'"))?;
-
-        let height = height
-            .parse::<u32>()
-            .map_err(|_| format!("Invalid height in resolution '{value}'"))?;
-
-        if width == 0 || height == 0 {
-            return Err(format!(
-                "Resolution dimensions must be greater than zero: '{value}'"
-            ));
-        }
-
-        Ok(Self { width, height })
-    }
-}
-
-/// Video settings selected by the browser for one session.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VideoSettings {
-    /// Codec used to encode the session.
-    pub codec: VideoCodecId,
-    /// Output resolution.
-    pub resolution: VideoResolution,
-    /// Maximum output frame rate.
-    pub fps: u32,
-    /// Maximum target bitrate in kilobits per second.
-    pub bitrate_kbps: u32,
-}
-
-/// Video choices advertised by a node.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VideoCapabilities {
-    /// Codecs with an available encoder.
-    pub codecs: Vec<VideoCodecId>,
-    /// Supported output resolutions.
-    pub resolutions: Vec<VideoResolution>,
-}
 
 /// Failure while initializing process-wide librtc state.
 #[derive(Debug)]

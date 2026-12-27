@@ -2,10 +2,7 @@
 
 use std::{ffi::c_void, fmt, mem::size_of, ptr, slice, sync::Arc};
 
-use crate::{
-    codec::{AudioFrame, VideoFrame, VideoFramePayload, VideoFrameType},
-    graphics::Texture,
-};
+use crate::media::{AudioFrame, Texture, VideoFrame, VideoFramePayload, VideoFrameType};
 
 /// Failure while converting media values to or from their C ABI forms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,11 +90,11 @@ pub(crate) fn video_frame_to_raw(
             raw.buffer_type = crate::cxx::RTCVideoFrameBufferType::RTCVideoFrameBufferTypeI420;
             raw.plane_count = strides.len() as u32;
 
-            for (index, stride) in strides.into_iter().enumerate() {
+            for (index, stride) in strides.iter().enumerate() {
                 raw.strides[index] = *stride;
             }
 
-            for (index, buffer) in buffers.into_iter().enumerate() {
+            for (index, buffer) in buffers.iter().enumerate() {
                 raw.planes[index] = buffer.as_ptr();
             }
 

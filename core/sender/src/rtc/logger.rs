@@ -55,7 +55,11 @@ unsafe extern "C" fn logging_callback(
     }
 }
 
-/// Sets the log handler for the WebRTC library.
+/// Installs a process-wide librtc log handler that forwards messages to the
+/// `rtc` tracing target.
+///
+/// WebRTC verbose messages are emitted at debug level with the original file
+/// and line as fields. Installing the handler again replaces the active one.
 pub fn set_log_handler() {
     unsafe {
         crate::cxx::rtc_set_log_handler(
@@ -66,7 +70,10 @@ pub fn set_log_handler() {
     }
 }
 
-/// Removes the log handler for the WebRTC library.
+/// Restores librtc's default process-wide log handler.
+///
+/// Call this only after WebRTC peer connections have stopped using the Rust
+/// callback, and before the host tracing subscriber is uninstalled.
 pub fn remove_log_handler() {
     unsafe {
         crate::cxx::rtc_remove_log_handler();

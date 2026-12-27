@@ -1,10 +1,10 @@
 /**
  * Nictus Core native sender ABI.
  *
- * The library owns raw WebRTC media sessions fed by application-provided
- * frames. It does not capture desktop or window content, inject input, or
- * depend on Nictus Gateway. The engine adapter copies a game render target into
- * shared D3D12 textures and submits them through this API.
+ * The raw-session API owns WebRTC media sessions fed by application-provided
+ * frames. It does not itself capture desktop or window content, inject input,
+ * or depend on Nictus Gateway. The engine adapter copies a game render target
+ * into shared textures and submits them through this API.
  *
  * Threading
  * ---------
@@ -252,7 +252,12 @@ extern "C"
         int64_t timestamp_ms;
     } NictusCoreInputEvent;
 
-    /** One borrowed event delivered to the observer. */
+    /**
+     * One borrowed event delivered to the observer.
+     *
+     * Every pointer is valid only until the callback returns. Copy messages,
+     * SDP text, candidate strings, and media identifiers that must outlive it.
+     */
     typedef struct NictusCoreEvent
     {
         NictusCoreEventKind kind;
@@ -268,7 +273,12 @@ extern "C"
     struct NictusCoreRuntime;
     struct NictusCoreRawSession;
 
-    /** Observer installed on one session. */
+    /**
+     * Observer installed on one session.
+     *
+     * `context` and `on_event` must remain valid until the session is destroyed.
+     * Callbacks may run on SDK worker threads and are serialized by the library.
+     */
     typedef struct NictusCoreObserver
     {
         uint32_t struct_size;
@@ -328,7 +338,13 @@ extern "C"
     /**
      * Opens one shared BGRA8 or RGBA8 texture as a video slot.
      *
+     * `format` is the numeric DXGI format. The shared resource must be a
+     * single-slice, single-mip, single-sample texture whose dimensions and
+     * format match the arguments. `array_index` must currently be zero.
+     *
      * The call waits for the session worker to validate and open the resource.
+     * It does not take ownership of shared_handle; the caller may close its
+     * copy after this function returns.
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
     nictus_core_raw_session_bind_texture(const struct NictusCoreRawSession *session,
@@ -342,7 +358,9 @@ extern "C"
     /**
      * Opens the shared fence used for frame waits and release signals.
      *
-     * The call waits for the session worker to validate and open the fence.
+     * Binding another fence replaces the previous one. The call waits for the
+     * session worker to validate and open the fence and does not take ownership
+     * of shared_handle.
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
     nictus_core_raw_session_bind_fence(const struct NictusCoreRawSession *session, uint64_t shared_handle);
@@ -350,6 +368,8 @@ extern "C"
     /**
      * Queues one engine-completed shared texture.
      *
+     * release_fence_value must be greater than wait_fence_value. slot_id must
+     * identify a successfully bound texture and a fence must already be bound.
      * Core waits for wait_fence_value before conversion and signals
      * release_fence_value before reporting TextureReleased.
      */
@@ -362,7 +382,8 @@ extern "C"
 
     /**
      * Queues exactly 480 frames of interleaved stereo float32 audio at 48 kHz,
-     * one 10 ms block.
+     * one 10 ms block. sample_count must therefore be 960. Samples are clamped
+     * to [-1, 1], rounded, and converted to signed 16-bit PCM during the call.
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
     nictus_core_raw_session_submit_audio_f32(const struct NictusCoreRawSession *session,
@@ -374,8 +395,9 @@ extern "C"
      * Publishes whether the engine currently renders a visible host cursor.
      *
      * The browser uses this state to decide between visible absolute pointer
-     * input and captured relative pointer input. Core reports changes
-     * immediately and resynchronizes the latest value once per second.
+     * input and captured relative pointer input. An engine-published value is
+     * forwarded immediately, and the latest value is resynchronized once per
+     * second.
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
     nictus_core_raw_session_set_host_cursor_visible(const struct NictusCoreRawSession *session, uint8_t visible);

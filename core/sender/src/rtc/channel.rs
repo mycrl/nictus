@@ -75,7 +75,6 @@ impl std::fmt::Display for DataChannelError {
 /// Options for
 /// [`RTCPeerConnection::create_data_channel`](crate::rtc::connection::RTCPeerConnection::create_data_channel).
 ///
-///
 /// Build them with [`RTCDataChannelOptionsBuilder`]. The default keeps
 /// ordered delivery, no partial-reliability limit, an empty protocol, in-band
 /// negotiation, stream id `0`, and librtc's default priority. `reliable` is
@@ -385,7 +384,12 @@ pub struct RTCDataChannel {
     callback_id: usize,
 }
 
+// SAFETY: the native data-channel operations are thread-safe, while the Rust
+// sink registry and sequence counter synchronize all local state.
 unsafe impl Send for RTCDataChannel {}
+
+// SAFETY: `send` and `get_state` may run concurrently with message callbacks;
+// sink storage is protected by `RwLock` and callbacks use the registry.
 unsafe impl Sync for RTCDataChannel {}
 
 impl RTCDataChannel {
@@ -396,8 +400,8 @@ impl RTCDataChannel {
 
     /// Sends `bytes` to the remote peer.
     ///
-    /// An empty slice is ignored. librtc also ignores the call unless
-    /// [`get_state`](Self::get_state) is [`DataState::DataStateOpen`].
+    /// An empty slice is sent as a zero-length message. librtc ignores the call
+    /// unless [`get_state`](Self::get_state) is [`DataState::DataStateOpen`].
     ///
     /// # Panics
     ///

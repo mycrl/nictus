@@ -19,16 +19,16 @@ use ffmpeg_sys_next::{
 
 use crate::{
     codec::{
-        AVOptions, PacketRef, VideoEncoderError, VideoEncoderOptions, VideoFrame,
-        VideoFramePayload, VideoFrameType,
+        AVOptions, PacketRef, VideoEncoderError, VideoEncoderOptions,
         encoder::{D3D11FrameDescriptor, texture_owner_free},
     },
-    graphics::{Graphics, TextureFormat},
+    graphics::Graphics,
+    media::{TextureFormat, VideoFrame, VideoFramePayload, VideoFrameType},
 };
 
 /// NVENC encoder state for one stream.
 ///
-/// The encoder retains the shared HAL graphics device and owns the FFmpeg
+/// The encoder retains the shared [`Graphics`] device and owns the FFmpeg
 /// hardware-device/frame contexts. NV12 textures are passed to FFmpeg through
 /// the common [`D3D11FrameDescriptor`] ownership payload, so the Rust texture
 /// remains alive until FFmpeg releases its `AVBufferRef`.
@@ -41,16 +41,18 @@ pub struct Encoder {
     frame: *mut AVFrame,
 }
 
-// The backend is moved between worker threads, never shared concurrently.
-// Raw FFmpeg and D3D11 pointers are owned by this value; the public facade
-// requires exclusive access for every operation.
+// SAFETY: the backend is moved between worker threads but never shared
+// concurrently. It exclusively owns its FFmpeg and retained D3D11 resources,
+// and every operation requires exclusive access through `&mut self`.
 unsafe impl Send for Encoder {}
 
 impl Encoder {
-    /// Creates an NVENC stream around the shared HAL graphics device.
+    /// Creates an NVENC stream around the shared [`Graphics`] device.
     ///
-    /// This constructor performs the hardware-context setup and must only be
-    /// called after the public encoder options have been validated.
+    /// The caller must pass a supported codec descriptor and already-validated
+    /// options. This constructor creates the D3D11 hardware-device and frame
+    /// contexts, retains their COM handles, and leaves the codec context open
+    /// for subsequent [`encode`](Self::encode) calls.
     pub fn new(
         codec: *const AVCodec,
         graphics: Arc<Graphics>,
@@ -256,7 +258,11 @@ impl Encoder {
         }
     }
 
-    /// Polls one encoded packet from NVENC.
+    /// Polls one encoded packet from NVENC using a reusable FFmpeg packet.
+    ///
+    /// The returned [`PacketRef`] borrows the packet until it is dropped.
+    /// Drain available packets before submitting more input so FFmpeg can
+    /// release its internal frame queue.
     pub fn next_packet(&mut self) -> Result<Poll<PacketRef<'_>>, VideoEncoderError> {
         match unsafe { avcodec_receive_packet(self.context, self.packet) } {
             0 => Ok(Poll::Ready(PacketRef::from_raw(self.packet))),
@@ -269,7 +275,12 @@ impl Encoder {
         }
     }
 
-    /// Updates rate-control fields on the existing NVENC context.
+    /// Updates bitrate, VBV, framerate, and GOP fields on the existing NVENC
+    /// context.
+    ///
+    /// The values are written directly to the FFmpeg codec context without
+    /// reopening the encoder. The VBV buffer is recomputed as 100 ms at the new
+    /// bitrate. When FFmpeg applies the new values is encoder-defined.
     pub fn set_rates(
         &mut self,
         bitrate: u32,
@@ -287,7 +298,10 @@ impl Encoder {
         Ok(())
     }
 
-    /// Signals end-of-input to NVENC.
+    /// Submits end-of-input to NVENC.
+    ///
+    /// An already-flushed encoder and a temporarily full input queue are both
+    /// treated as success; callers still drain available packets first.
     pub fn flush(&mut self) -> Result<(), VideoEncoderError> {
         match unsafe { avcodec_send_frame(self.context, null_mut()) } {
             0 | AVERROR_EOF => Ok(()),

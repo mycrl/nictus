@@ -77,7 +77,10 @@ export class WebGpuPipelines {
     }
 
     /**
-     * Draws one frame texture into the canvas.
+     * Encodes one draw of a frame texture into the target viewport.
+     *
+     * This method does not submit the command encoder; the caller owns queue
+     * ordering and submission.
      */
     public encodeTexture(
         encoder: GPUCommandEncoder,

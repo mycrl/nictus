@@ -67,8 +67,13 @@ pub(super) struct CoreObserver {
     lock: Mutex<()>,
 }
 
+// SAFETY: `CoreObserver` does not dereference the application-owned context.
+// The FFI contract requires the context and callback to remain valid for every
+// live session, and `emit` serializes all callback invocations through `lock`.
 unsafe impl Send for CoreObserver {}
 
+// SAFETY: shared references can only call `emit`, which serializes access to
+// the callback and otherwise reads immutable fields.
 unsafe impl Sync for CoreObserver {}
 
 impl CoreObserver {
@@ -96,6 +101,8 @@ impl CoreObserver {
             reserved: [0; 4],
         };
 
+        // SAFETY: construction validated a non-null callback, and the observer
+        // contract keeps `context` and `callback` valid for this session.
         unsafe {
             (self.callback)(self.context, &native);
         }
@@ -207,6 +214,12 @@ pub extern "C" fn nictus_core_get_abi_version() -> u32 {
 }
 
 /// Initializes runtime options with defaults.
+///
+/// A null pointer is ignored.
+///
+/// # Safety
+///
+/// `options` must be null or a valid, writable pointer to `NictusCoreOptions`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_options_init(options: *mut NictusCoreOptions) {
     if let Some(options) = unsafe { options.as_mut() } {
@@ -226,6 +239,15 @@ pub unsafe extern "C" fn nictus_core_options_init(options: *mut NictusCoreOption
 ///
 /// The returned runtime owns process initialization. Dropping every runtime and
 /// session shuts the SDK down.
+///
+/// `options` may be null to use defaults. On return, `out_runtime` is either a
+/// new owned handle or null; it is also cleared when validation fails.
+///
+/// # Safety
+///
+/// If non-null, `options` must point to a valid readable `NictusCoreOptions`.
+/// `out_runtime` must be a valid, writable pointer to a runtime-handle slot
+/// that remains available for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_runtime_create(
     options: *const NictusCoreOptions,
@@ -276,6 +298,14 @@ pub unsafe extern "C" fn nictus_core_runtime_create(
 ///
 /// Sessions retain the shared runtime and process state until they are
 /// destroyed.
+///
+/// A null pointer is ignored.
+///
+/// # Safety
+///
+/// `runtime` must be null or a live pointer returned by
+/// [`nictus_core_runtime_create`] that has not already been destroyed.
+/// Sessions created from the runtime may outlive this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_runtime_destroy(runtime: *mut NictusCoreRuntime) {
     if !runtime.is_null() {

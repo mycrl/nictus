@@ -21,23 +21,17 @@ use parking_lot::Mutex;
 use crate::{
     capture::{
         CaptureError,
-        audio::{
-            AudioCapture, AudioCaptureError, AudioCaptureOptions, AudioFrame as CapturedAudioFrame,
-            AudioSink,
-        },
+        audio::{AudioCapture, AudioCaptureError, AudioCaptureOptions, AudioSink},
         video::{
             CaptureInfo, VideoCapture, VideoCaptureOptions, VideoCapturedFrame, VideoFrameSink,
         },
     },
-    codec::{AudioFrame, VideoFrame, VideoFrameType},
-    graphics::{
-        Graphics, GraphicsError, TextureFormat,
-        texture_slots::{DEFAULT_VIDEO_SLOT_COUNT, TextureSlots},
-    },
+    graphics::{Graphics, GraphicsError},
     input::{InputError, InputWorker},
+    media::{AudioFrame, AudioFrameView, VideoFrame, VideoFramePayload, VideoFrameType},
     session::{
-        MediaSession, MediaSessionError, MediaSessionMedia, MediaSessionSignaling, SessionInfo,
-        Signal, VideoSettings,
+        MediaPublisher, MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionSignaling,
+        Signal, VideoStreamConfig,
     },
 };
 
@@ -128,31 +122,31 @@ pub struct CaptureMediaSession {
 }
 
 impl CaptureMediaSession {
-    /// Returns the core session information associated with this stream.
+    /// Returns the core session configuration associated with this stream.
     ///
     /// ```no_run
     /// use nictus_core::session::capture::CaptureMediaSession;
     ///
     /// fn describe(session: &CaptureMediaSession) {
-    ///     println!("{}", session.session().id);
+    ///     println!("{}", session.config().id);
     /// }
     /// ```
-    pub fn session(&self) -> &SessionInfo {
-        self.media.session()
+    pub fn config(&self) -> &MediaSessionConfig {
+        self.media.config()
     }
 
-    /// Returns the cloneable media-track handle used by capture sources.
+    /// Returns the cloneable publisher used by capture sources.
     ///
     /// ```no_run
     /// use nictus_core::session::capture::CaptureMediaSession;
     ///
     /// fn inspect(session: &CaptureMediaSession) {
-    ///     let media = session.media();
-    ///     println!("active: {}", media.is_active());
+    ///     let publisher = session.publisher();
+    ///     println!("active: {}", publisher.is_active());
     /// }
     /// ```
-    pub fn media(&self) -> MediaSessionMedia {
-        self.media.media()
+    pub fn publisher(&self) -> MediaPublisher {
+        self.media.publisher()
     }
 
     /// Starts negotiation when this SDK instance is the offerer.
@@ -197,19 +191,20 @@ impl CaptureMediaSession {
         capture: CaptureMediaSessionConfig,
         graphics: Arc<Graphics>,
     ) -> Result<Self> {
-        let session_id = media.session().id.clone();
+        let session_config = media.config();
+        let session_id = session_config.id.clone();
         let target = capture.target.clone();
-        let output_width = media.session().settings.resolution.width;
-        let output_height = media.session().settings.resolution.height;
-        let output_fps = media.session().settings.fps;
+        let output_width = session_config.video.resolution.width;
+        let output_height = session_config.video.resolution.height;
+        let output_fps = session_config.video.fps;
         let audio_enabled = capture.audio.is_some();
         let input_enabled = capture.input_enabled;
 
         let input = capture
             .input_enabled
             .then(|| {
-                let input_state = media.input();
-                InputWorker::start(move |cursor| input_state.publish_cursor_state(cursor))
+                let cursor_publisher = media.host_cursor_publisher();
+                InputWorker::start(move |cursor| cursor_publisher.publish_cursor_state(cursor))
             })
             .transpose()?;
 
@@ -221,9 +216,9 @@ impl CaptureMediaSession {
 
         let capture = CaptureController::new(CaptureStartup {
             graphics,
-            video: media.session().settings.clone(),
+            video: session_config.video.clone(),
             config: capture,
-            media: media.media(),
+            publisher: media.publisher(),
             signaling: media.signaling(),
         })?;
 
@@ -251,7 +246,7 @@ impl Drop for CaptureMediaSession {
     fn drop(&mut self) {
         tracing::info!(
             target: "nictus",
-            session_id = %self.media.session().id,
+            session_id = %self.media.config().id,
             input = self.input.is_some(),
             "dropping capture media session; stopping input before capture and WebRTC teardown"
         );
@@ -265,8 +260,8 @@ impl Drop for CaptureMediaSession {
 struct CaptureStartup {
     config: CaptureMediaSessionConfig,
     graphics: Arc<Graphics>,
-    video: VideoSettings,
-    media: MediaSessionMedia,
+    video: VideoStreamConfig,
+    publisher: MediaPublisher,
     signaling: Arc<dyn MediaSessionSignaling>,
 }
 
@@ -314,7 +309,7 @@ impl CaptureController {
         startup_tx: Sender<StdResult<(), String>>,
     ) {
         let audio_capture =
-            match start_audio_capture(startup.config.audio.as_ref(), startup.media.clone()) {
+            match start_audio_capture(startup.config.audio.as_ref(), startup.publisher.clone()) {
                 Ok(capture) => capture,
                 Err(error) => {
                     let _ = startup_tx.send(Err(error.to_string()));
@@ -329,7 +324,7 @@ impl CaptureController {
             startup.graphics,
             &startup.config,
             &startup.video,
-            startup.media.clone(),
+            startup.publisher.clone(),
             &startup.signaling,
         ) {
             Ok(capture) => capture,
@@ -371,17 +366,17 @@ impl Drop for CaptureController {
 }
 
 struct CaptureAudioSink {
-    media: MediaSessionMedia,
+    publisher: MediaPublisher,
 }
 
 impl AudioSink for CaptureAudioSink {
-    fn on_audio(&self, frame: &CapturedAudioFrame<'_>) {
-        self.media.submit_audio(&AudioFrame {
-            frames: frame.frames() as usize,
-            channels: usize::from(frame.channels()),
-            sample_rate: frame.sample_rate() as i32,
-            timestamp_ms: frame.timestamp().as_millis() as i64,
-            samples: frame.samples().to_vec(),
+    fn on_audio(&self, frame: &AudioFrameView<'_>) {
+        self.publisher.publish_audio(&AudioFrame {
+            frames: frame.frames as usize,
+            channels: usize::from(frame.channels),
+            sample_rate: frame.sample_rate as i32,
+            timestamp_ms: frame.timestamp_us.max(0) / 1_000,
+            samples: frame.samples.to_vec(),
         });
     }
 }
@@ -397,7 +392,7 @@ struct CaptureVideoTimestamps {
 }
 
 struct CaptureVideoSink {
-    media: MediaSessionMedia,
+    publisher: MediaPublisher,
     timestamps: Mutex<CaptureVideoTimestamps>,
     failed: AtomicBool,
     signaling: Arc<dyn MediaSessionSignaling>,
@@ -415,7 +410,7 @@ impl CaptureVideoSink {
 
 impl VideoFrameSink for CaptureVideoSink {
     fn on_frame(&self, frame: &VideoCapturedFrame) {
-        if !self.media.is_active() {
+        if !self.publisher.is_active() {
             return;
         }
 
@@ -438,17 +433,19 @@ impl VideoFrameSink for CaptureVideoSink {
         };
 
         let rtp_timestamp = ((timestamp_us.max(0) as u128 * 90) / 1000) as u32;
-        let video = VideoFrame::d3d11(
-            VideoFrameType::Delta,
-            texture,
-            0,
-            frame.width(),
-            frame.height(),
-            timestamp_us.max(0) as u64,
+        let video = VideoFrame {
+            ty: VideoFrameType::Delta,
+            width: frame.width(),
+            height: frame.height(),
+            timestamp_us: timestamp_us.max(0) as u64,
             rtp_timestamp,
-        );
+            payload: VideoFramePayload::D3D11Texture {
+                texture,
+                array_index: 0,
+            },
+        };
 
-        if !self.media.submit_video(&video) {
+        if !self.publisher.publish_video(&video) {
             self.fail("WebRTC rejected the D3D11 video frame");
         }
     }
@@ -456,7 +453,7 @@ impl VideoFrameSink for CaptureVideoSink {
 
 fn start_audio_capture(
     config: Option<&AudioCaptureOptions>,
-    media: MediaSessionMedia,
+    publisher: MediaPublisher,
 ) -> Result<Option<AudioCapture>> {
     let Some(config) = config else {
         return Ok(None);
@@ -465,7 +462,7 @@ fn start_audio_capture(
     let mut capture = AudioCapture::new_with_options(
         config.clone(),
         CaptureAudioSink {
-            media: media.clone(),
+            publisher: publisher.clone(),
         },
     )?;
 
@@ -478,31 +475,27 @@ fn start_screen_capture(
     target: CaptureInfo,
     graphics: Arc<Graphics>,
     config: &CaptureMediaSessionConfig,
-    video: &VideoSettings,
-    media: MediaSessionMedia,
+    video: &VideoStreamConfig,
+    publisher: MediaPublisher,
     signaling: &Arc<dyn MediaSessionSignaling>,
 ) -> Result<VideoCapture> {
-    let slots = Arc::new(TextureSlots::new(
-        graphics,
+    let mut options = VideoCaptureOptions::new(
         video.resolution.width,
         video.resolution.height,
-        TextureFormat::NV12,
-        DEFAULT_VIDEO_SLOT_COUNT,
-    )?);
+        f64::from(video.fps),
+    );
+    options.cursor = config.cursor;
+    options.draw_border = config.draw_border;
 
-    let mut capture = VideoCapture::new_with_options(
+    let mut capture = VideoCapture::new(
         target,
-        slots,
+        graphics,
+        options,
         CaptureVideoSink {
-            media,
+            publisher,
             timestamps: Mutex::new(CaptureVideoTimestamps::default()),
             failed: AtomicBool::new(false),
             signaling: signaling.clone(),
-        },
-        VideoCaptureOptions {
-            output_fps: f64::from(video.fps),
-            cursor: config.cursor,
-            draw_border: config.draw_border,
         },
     )?;
 

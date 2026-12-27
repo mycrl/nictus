@@ -28,18 +28,16 @@ use windows::{
 };
 
 use crate::{
-    codec::{AudioFrame, VideoFrame, VideoFrameType},
     ffi::{
         CoreObserver, EventPayload, RuntimeState, abi::NictusCoreEventKind,
         abi::NictusCoreObserver, abi::NictusCoreOptions, abi::NictusCoreRawSessionConfig,
-        abi::NictusCoreSignal, abi::NictusCoreStatus, abi::RawSessionConfig, read_observer,
-        read_options,
-    },
-    graphics::{
-        TextureFormat,
-        texture_slots::{DEFAULT_VIDEO_SLOT_COUNT, TextureSlots},
+        abi::NictusCoreSignal, abi::NictusCoreStatus, read_observer, read_options,
     },
     input::HostCursorState,
+    media::{
+        AudioFrame, TextureFormat, VideoFrame, VideoFramePayload, VideoFrameType,
+        texture_pool::{DEFAULT_VIDEO_TEXTURE_POOL_CAPACITY, TexturePool},
+    },
     session::{MediaSession, MediaSessionConfig, MediaSessionSignaling, Signal},
 };
 
@@ -146,6 +144,21 @@ impl RawSessionVideoTimestamps {
 }
 
 /// Creates one asynchronous raw media session.
+///
+/// The session retains the shared runtime and borrows the strings and server
+/// descriptors in `config` only for this call. `options` may be null for
+/// defaults. `out_session` is cleared before validation and receives the new
+/// handle on success.
+///
+/// The observer callback may run on the session worker thread until the
+/// returned handle is destroyed.
+///
+/// # Safety
+///
+/// `runtime`, `config`, and `observer` must point to valid initialized values
+/// of their declared types. If non-null, `options` must be readable.
+/// `out_session` must point to a writable handle slot. The observer's context
+/// and callback must remain valid until the session is destroyed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_create(
     runtime: *const crate::ffi::NictusCoreRuntime,
@@ -170,7 +183,7 @@ pub unsafe extern "C" fn nictus_core_raw_session_create(
         return NictusCoreStatus::InvalidArgument;
     };
 
-    let config = match RawSessionConfig::try_from(*config) {
+    let config = match MediaSessionConfig::try_from(*config) {
         Ok(config) => config,
         Err(status) => return status,
     };
@@ -239,7 +252,16 @@ fn enqueue_command(
     }
 }
 
-/// Starts WebRTC offer generation for a session.
+/// Queues WebRTC offer generation for a session.
+///
+/// Completion and errors are reported asynchronously through the observer.
+/// Returns [`NictusCoreStatus::QueueFull`] when the command queue cannot accept
+/// another item, or [`NictusCoreStatus::Closed`] while closing.
+///
+/// # Safety
+///
+/// `session` must be null or a live handle created by
+/// [`nictus_core_raw_session_create`]. It must not be destroyed concurrently.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_start(
     session: *const NictusCoreRawSession,
@@ -248,6 +270,15 @@ pub unsafe extern "C" fn nictus_core_raw_session_start(
 }
 
 /// Queues one typed WebRTC signal for a session.
+///
+/// The description and candidate pointers in `signal` are borrowed and copied
+/// during this call. They do not need to remain valid after it returns.
+///
+/// # Safety
+///
+/// `signal` must point to a readable [`NictusCoreSignal`] whose non-null string
+/// pointers refer to valid NUL-terminated UTF-8 data. `session` must satisfy the
+/// handle requirements documented by [`nictus_core_raw_session_start`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_receive_signal(
     session: *const NictusCoreRawSession,
@@ -266,6 +297,21 @@ pub unsafe extern "C" fn nictus_core_raw_session_receive_signal(
 }
 
 /// Opens one shared D3D11-compatible texture for a session.
+///
+/// `shared_handle` must be a shareable NT handle for a single-slice, single-mip,
+/// single-sample BGRA8 or RGBA8 texture whose descriptor matches `format`,
+/// `width`, and `height`. `format` is the numeric DXGI format value.
+///
+/// The command blocks until the worker opens and validates the texture. The
+/// function does not take ownership of the handle; the caller may close its
+/// copy after this call returns. Only `array_index == 0` is currently
+/// supported.
+///
+/// # Safety
+///
+/// `session` must be null or a live handle not being destroyed concurrently.
+/// `shared_handle` must identify a valid D3D11 shared resource for the whole
+/// call, as described above.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_bind_texture(
     session: *const NictusCoreRawSession,
@@ -302,6 +348,16 @@ pub unsafe extern "C" fn nictus_core_raw_session_bind_texture(
 }
 
 /// Opens one shared fence for source-write and conversion-release signaling.
+///
+/// The fence is associated with the session's shared graphics device. Binding
+/// another fence replaces the previous value. The function waits for the
+/// worker to open the handle and does not take ownership of it.
+///
+/// # Safety
+///
+/// `session` must be null or a live handle not being destroyed concurrently.
+/// `shared_handle` must be a non-zero, valid D3D11 shared fence handle for the
+/// duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_bind_fence(
     session: *const NictusCoreRawSession,
@@ -327,7 +383,20 @@ pub unsafe extern "C" fn nictus_core_raw_session_bind_fence(
     response.recv().unwrap_or(NictusCoreStatus::Closed)
 }
 
-/// Submits one shared texture that the engine has finished writing.
+/// Queues one bound shared texture that the engine has finished writing.
+///
+/// `release_fence_value` must be greater than `wait_fence_value`. The worker
+/// waits for the source GPU write, converts the texture for the sender
+/// pipeline, and later emits a `TextureReleased` event with the same
+/// `slot_id` after downstream GPU consumers release it.
+/// `timestamp_ns` is on the engine's monotonic clock and is mapped onto the
+/// session's absolute sender timeline.
+///
+/// # Safety
+///
+/// `session` must satisfy the handle requirements documented by
+/// [`nictus_core_raw_session_start`]. `slot_id` must identify a texture that
+/// was successfully bound with [`nictus_core_raw_session_bind_texture`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_submit_video(
     session: *const NictusCoreRawSession,
@@ -352,6 +421,17 @@ pub unsafe extern "C" fn nictus_core_raw_session_submit_video(
 }
 
 /// Submits one 48 kHz stereo 10 ms interleaved float32 audio block.
+///
+/// `sample_count` must be exactly 960: 480 stereo frames. Samples are borrowed
+/// only during this call, clamped to `[-1.0, 1.0]`, rounded, and converted to
+/// signed 16-bit PCM. `timestamp_ms` is preserved on the producer's millisecond
+/// clock.
+///
+/// # Safety
+///
+/// `session` must satisfy the handle requirements documented by
+/// [`nictus_core_raw_session_start`]. `samples` must be non-null and point to
+/// 960 readable `f32` values for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_submit_audio_f32(
     session: *const NictusCoreRawSession,
@@ -383,6 +463,15 @@ pub unsafe extern "C" fn nictus_core_raw_session_submit_audio_f32(
 }
 
 /// Publishes whether the engine currently renders a visible host cursor.
+///
+/// Any non-zero `visible` value requests that the cursor be shown in the
+/// browser client; zero requests that it be hidden. The state is replayed when
+/// a browser input channel becomes available.
+///
+/// # Safety
+///
+/// `session` must satisfy the handle requirements documented by
+/// [`nictus_core_raw_session_start`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_set_host_cursor_visible(
     session: *const NictusCoreRawSession,
@@ -401,6 +490,15 @@ fn request_close(session: &NictusCoreRawSession) {
 }
 
 /// Requests asynchronous session closure.
+///
+/// A null handle is ignored. Repeated calls are safe. The handle remains owned
+/// by the caller and must still be released with
+/// [`nictus_core_raw_session_destroy`].
+///
+/// # Safety
+///
+/// `session` must be null or a live handle that is not being destroyed
+/// concurrently.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_close(session: *mut NictusCoreRawSession) {
     if let Some(session) = unsafe { session.as_ref() } {
@@ -410,7 +508,15 @@ pub unsafe extern "C" fn nictus_core_raw_session_close(session: *mut NictusCoreR
 
 /// Closes and releases one session handle.
 ///
-/// This function waits for the session worker and all active callbacks to stop.
+/// A null handle is ignored. This function requests closure, waits for the
+/// session worker and its active observer callback to finish, and then frees
+/// the handle. The caller must not use the handle after this call returns.
+///
+/// # Safety
+///
+/// `session` must be null or a live pointer returned by
+/// [`nictus_core_raw_session_create`]. It must not be destroyed more than once
+/// or accessed concurrently while this function runs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_destroy(session: *mut NictusCoreRawSession) {
     if session.is_null() {
@@ -430,7 +536,7 @@ struct RawSessionWorker;
 impl RawSessionWorker {
     fn run(
         runtime: Arc<RuntimeState>,
-        config: RawSessionConfig,
+        config: MediaSessionConfig,
         observer: Arc<CoreObserver>,
         mut commands: mpsc::Receiver<RawSessionCommand>,
         mut close: watch::Receiver<bool>,
@@ -451,17 +557,11 @@ impl RawSessionWorker {
         };
 
         tokio_runtime.block_on(async move {
-            let mut media_config = MediaSessionConfig::new();
-            media_config.audio_enabled = config.audio_enabled;
             let signaling = RawSessionSignaling {
                 observer: observer.clone(),
             };
 
-            let media = match runtime
-                .nictus
-                .create_media_session(media_config, config.session.clone(), signaling)
-                .await
-            {
+            let media = match runtime.nictus.create_media_session(config, signaling).await {
                 Ok(media) => media,
                 Err(error) => {
                     observer.emit_error(
@@ -542,7 +642,7 @@ impl RawSessionWorker {
 
 struct RawSessionRuntime {
     media: MediaSession,
-    slots: TextureSlots,
+    texture_pool: TexturePool,
     textures: HashMap<u64, SharedTexture>,
     fence: Option<SharedFence>,
     timestamps: RawSessionVideoTimestamps,
@@ -551,18 +651,18 @@ struct RawSessionRuntime {
 
 impl RawSessionRuntime {
     fn new(media: MediaSession) -> Result<Self, crate::graphics::GraphicsError> {
-        let resolution = media.session().settings.resolution;
-        let slots = TextureSlots::new(
+        let resolution = media.config().video.resolution;
+        let texture_pool = TexturePool::new(
             media.graphics().clone(),
             resolution.width,
             resolution.height,
             TextureFormat::NV12,
-            DEFAULT_VIDEO_SLOT_COUNT,
+            DEFAULT_VIDEO_TEXTURE_POOL_CAPACITY,
         )?;
 
         Ok(Self {
             media,
-            slots,
+            texture_pool,
             textures: HashMap::new(),
             fence: None,
             timestamps: RawSessionVideoTimestamps::new(),
@@ -649,7 +749,7 @@ impl RawSessionRuntime {
                 self.submit_video(slot_id, wait_value, release_value, timestamp_ns, observer);
             }
             RawSessionCommand::SubmitAudio(frame) => {
-                if !self.media.submit_audio(&frame) {
+                if !self.media.publish_audio(&frame) {
                     tracing::debug!(
                         target: "media",
                         timestamp_ms = frame.timestamp_ms,
@@ -672,7 +772,7 @@ impl RawSessionRuntime {
 
         if !self
             .media
-            .input()
+            .host_cursor_publisher()
             .publish_cursor_state(HostCursorState::new(visible))
         {
             tracing::debug!(
@@ -741,7 +841,7 @@ impl RawSessionRuntime {
         };
 
         if let Some(frame) = prepared
-            && !self.media.submit_video(&frame)
+            && !self.media.publish_video(&frame)
         {
             tracing::debug!(target: "media", "dropping engine frame while WebRTC is inactive");
         }
@@ -769,7 +869,7 @@ impl RawSessionRuntime {
         timestamp_ns: u64,
     ) -> Result<Option<VideoFrame>, String> {
         let Some(texture) = self
-            .slots
+            .texture_pool
             .prepare(source)
             .map_err(|error| format!("failed to convert shared engine texture: {error}"))?
         else {
@@ -781,15 +881,17 @@ impl RawSessionRuntime {
         let output_width = texture.width();
         let output_height = texture.height();
 
-        Ok(Some(VideoFrame::d3d11(
-            VideoFrameType::Delta,
-            texture,
-            0,
-            output_width,
-            output_height,
+        Ok(Some(VideoFrame {
+            ty: VideoFrameType::Delta,
+            width: output_width,
+            height: output_height,
             timestamp_us,
             rtp_timestamp,
-        )))
+            payload: VideoFramePayload::D3D11Texture {
+                texture,
+                array_index: 0,
+            },
+        }))
     }
 }
 

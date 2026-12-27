@@ -197,7 +197,10 @@ export class MediaSessionBackend extends EventEmitter<MediaSessionBackend> {
     }
 
     /**
-     * Returns whether this session has completed shutdown.
+     * Returns whether shutdown has been initiated.
+     *
+     * Shutdown can still be in progress when this is `true`; await
+     * {@link close} when completion matters.
      */
     public get isClosed(): boolean {
         return this.closed;

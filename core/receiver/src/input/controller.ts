@@ -8,7 +8,7 @@ import { PointerLockController } from "./pointer";
 import type { InputControllerOptions, InputMessage } from "./index";
 
 /**
- * Captures browser input and emits MessagePack accepted by the node input
+ * Captures browser input and emits MessagePack accepted by the sender's input
  * worker.
  */
 export class InputController {
@@ -53,8 +53,9 @@ export class InputController {
     /**
      * Starts capturing keyboard, pointer, button, and wheel events.
      *
-     * Repeated calls are safe. Editable targets are ignored so application
-     * forms remain usable while remote input is enabled.
+     * Repeated calls are safe. Keyboard events targeting editable elements are
+     * left to the page so forms remain usable; pointer capture still follows
+     * the configured element behavior.
      */
     public start(): void {
         if (this.active) {

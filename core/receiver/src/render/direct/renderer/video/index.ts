@@ -38,7 +38,7 @@ interface WebGpuVideoRendererEvents {
 }
 
 /**
- * Owns zero-copy WebGPU video presentation and optional frame processing.
+ * Owns GPU-resident WebGPU video presentation and optional frame processing.
  *
  * Inbound video is consumed through MediaStreamTrackProcessor. Each decoded
  * VideoFrame is copied directly into a reusable GPUTexture, avoiding a hidden
@@ -422,7 +422,8 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
     }
 
     /**
-     * Returns visible video geometry used to scale relative pointer input.
+     * Returns visible video geometry used to normalize absolute pointer input
+     * and scale relative movement.
      */
     public inputGeometry(element: HTMLElement): InputGeometry {
         const bounds = this.canvas.getBoundingClientRect();

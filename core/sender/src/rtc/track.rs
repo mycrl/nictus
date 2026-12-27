@@ -17,7 +17,7 @@ use std::{
 use futures::channel::oneshot::{Sender, channel};
 
 use crate::{
-    codec::{AudioFrame, VideoFrame},
+    media::{AudioFrame, VideoFrame},
     rtc::{
         connection::{RTCError, RTCPeerConnection},
         media::{MediaFrame, video_frame_to_raw},
@@ -229,7 +229,8 @@ pub struct VideoSender<'a> {
 }
 
 impl VideoSender<'_> {
-    /// Updates the maximum bitrate and frame rate for this sender.
+    /// Updates the minimum and maximum bitrate and the frame rate for this
+    /// sender.
     ///
     /// Returns `false` when WebRTC rejects the parameters.
     pub fn set_parameters(&self, parameters: VideoSenderParameters) -> bool {
@@ -247,13 +248,20 @@ impl VideoSender<'_> {
     }
 }
 
+// SAFETY: clones share one reference-counted native track whose librtc
+// operations are thread-safe; the native handle is released once by the last
+// `Arc` owner.
 unsafe impl<T> Send for MediaStreamTrack<T> {}
+
+// SAFETY: shared references only call thread-safe librtc operations or read
+// immutable label data.
 unsafe impl<T> Sync for MediaStreamTrack<T> {}
 
 impl<T> MediaStreamTrack<T> {
     /// Returns the native media stream track pointer.
     ///
-    /// The pointer stays valid until this value is dropped.
+    /// The pointer stays valid until the last clone that shares this native
+    /// track is dropped. It is borrowed; the caller must not free it.
     pub fn as_ptr(&self) -> *const crate::cxx::MediaStreamTrack {
         self.0.raw
     }
@@ -437,7 +445,12 @@ pub struct TrackSinkListener {
     registration: NonNull<crate::cxx::RTCTrackSinkRegistration>,
 }
 
+// SAFETY: the native registration uniquely belongs to this listener and
+// librtc allows it to be removed from a thread other than the frame callback.
 unsafe impl Send for TrackSinkListener {}
+
+// SAFETY: shared access exposes no mutable Rust state; destruction remains
+// exclusive through `Drop`.
 unsafe impl Sync for TrackSinkListener {}
 
 impl Drop for TrackSinkListener {
@@ -475,8 +488,10 @@ impl MediaStreamTrack<VideoTrack> {
 
     /// Sends one video frame on a locally created track.
     ///
-    /// D3D11 texture ownership moves through WebRTC and returns to the Rust
-    /// encoder via `Arc::from_raw`. Returns `false` for invalid frame data.
+    /// For a D3D11 payload, one shared texture reference is transferred to
+    /// WebRTC and reclaimed by its native release callback. Returns `false`
+    /// when frame conversion fails or WebRTC rejects the frame; a native
+    /// texture reference is not leaked on either rejection path.
     pub fn add_frame(&self, frame: &VideoFrame) -> bool {
         let Ok(mut raw) = video_frame_to_raw(frame) else {
             return false;

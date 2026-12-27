@@ -12,6 +12,8 @@ use ffmpeg_sys_next::{
     swr_get_delay, swr_init,
 };
 
+use crate::media::AudioFrameView;
+
 /// Errors returned by [`AudioConverter`].
 #[derive(Debug, thiserror::Error)]
 pub enum AudioError {
@@ -19,82 +21,17 @@ pub enum AudioError {
     #[error("audio converter creation failed")]
     Create,
 
-    /// FFmpeg failed while converting or queueing samples.
+    /// The input block is malformed or FFmpeg failed while converting it.
     #[error("audio conversion failed")]
     Process,
-}
-
-/// One fixed-size interleaved S16 output chunk.
-pub struct AudioFrame<'a> {
-    samples: &'a [i16],
-    frames: u32,
-    timestamp_us: i64,
-}
-
-impl AudioFrame<'_> {
-    /// Interleaved output samples.
-    ///
-    /// The slice length is [`Self::frames`] multiplied by the configured
-    /// output channel count.
-    ///
-    /// ```no_run
-    /// use nictus_core::convert::audio::AudioConverter;
-    ///
-    /// let mut converter = AudioConverter::new(44_100, 2, 48_000, 2, 480)?;
-    /// converter.process(&[0.0; 882], 0, |frame| {
-    ///     assert_eq!(frame.samples().len(), frame.frames() as usize * 2);
-    ///     true
-    /// })?;
-    ///
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn samples(&self) -> &[i16] {
-        self.samples
-    }
-
-    /// Number of PCM frames in each channel.
-    ///
-    /// ```no_run
-    /// use nictus_core::convert::audio::AudioConverter;
-    ///
-    /// let mut converter = AudioConverter::new(48_000, 2, 48_000, 2, 480)?;
-    /// converter.process(&[0.0; 960], 0, |frame| {
-    ///     assert_eq!(frame.frames(), 480);
-    ///     true
-    /// })?;
-    ///
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn frames(&self) -> u32 {
-        self.frames
-    }
-
-    /// Timestamp reported for this chunk, in microseconds.
-    ///
-    /// Timestamps advance by the exact duration of one output chunk.
-    ///
-    /// ```no_run
-    /// use nictus_core::convert::audio::AudioConverter;
-    ///
-    /// let mut converter = AudioConverter::new(48_000, 2, 48_000, 2, 480)?;
-    /// converter.process(&[0.0; 960], 10_000, |frame| {
-    ///     assert_eq!(frame.timestamp_us(), 0);
-    ///     true
-    /// })?;
-    ///
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn timestamp_us(&self) -> i64 {
-        self.timestamp_us
-    }
 }
 
 /// Whether the callback wants to continue receiving chunks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProcessResult {
-    /// The callback accepted every produced chunk.
+    /// The callback accepted every chunk produced during this call.
     Continue,
-    /// The callback returned `false`, or the converter rejected a chunk.
+    /// The callback returned `false` for a chunk.
     Stopped,
 }
 
@@ -115,8 +52,8 @@ pub enum ProcessResult {
 /// converter.process(&[0.0; 882], 0, |frame| {
 ///     println!(
 ///         "{} samples at {} us",
-///         frame.samples().len(),
-///         frame.timestamp_us()
+///         frame.samples.len(),
+///         frame.timestamp_us
 ///     );
 ///     true
 /// })?;
@@ -136,8 +73,10 @@ pub struct AudioConverter {
 impl AudioConverter {
     /// Creates a converter from interleaved f32 audio to fixed S16 chunks.
     ///
-    /// All rates and channel counts must be positive. `frame_frames` is the
-    /// exact number of PCM frames delivered to each callback.
+    /// All rates, channel counts, and `frame_frames` must be positive and fit
+    /// in FFmpeg's signed 32-bit fields. `frame_frames` is the exact number of
+    /// PCM frames delivered to each callback; output channels are interleaved
+    /// within each chunk.
     ///
     /// ```no_run
     /// use nictus_core::convert::audio::AudioConverter;
@@ -193,10 +132,18 @@ impl AudioConverter {
     ///
     /// `timestamp_us` belongs to the end of the input block, matching the
     /// WASAPI capture callback. Every emitted chunk receives a monotonically
-    /// increasing timestamp derived from the output duration.
+    /// increasing timestamp derived from the output duration. The first
+    /// timestamp is estimated by subtracting the input block duration from
+    /// `timestamp_us`; later timestamps advance by each output chunk's duration.
     ///
     /// Returning `false` from the callback stops delivery for this block. It
-    /// is reported as [`ProcessResult::Stopped`] and is not an error.
+    /// is reported as [`ProcessResult::Stopped`] and is not an error. Samples
+    /// from the input block that have not yet formed a complete output chunk
+    /// remain buffered for a later call.
+    ///
+    /// `samples.len()` must be a multiple of the configured input channel
+    /// count. An empty input returns [`ProcessResult::Continue`] without
+    /// advancing the timestamp.
     ///
     /// ```no_run
     /// use nictus_core::convert::audio::{AudioConverter, ProcessResult};
@@ -204,7 +151,7 @@ impl AudioConverter {
     /// let mut converter = AudioConverter::new(44_100, 2, 48_000, 2, 480)?;
     /// let mut chunks = Vec::new();
     /// let result = converter.process(&[0.0; 882], 10_000, |frame| {
-    ///     chunks.push((frame.samples().to_vec(), frame.timestamp_us()));
+    ///     chunks.push((frame.samples.to_vec(), frame.timestamp_us));
     ///     true
     /// })?;
     ///
@@ -218,7 +165,7 @@ impl AudioConverter {
         mut callback: F,
     ) -> Result<ProcessResult, AudioError>
     where
-        F: FnMut(AudioFrame<'_>) -> bool,
+        F: FnMut(AudioFrameView<'_>) -> bool,
     {
         if !samples.len().is_multiple_of(self.input_channels) {
             return Err(AudioError::Process);
@@ -250,10 +197,12 @@ impl AudioConverter {
             self.frame.extend(self.pending.drain(..frame_samples));
 
             let timestamp_us = self.next_timestamp_us;
-            let frame = AudioFrame {
-                samples: &self.frame,
+            let frame = AudioFrameView {
+                sample_rate: self.resampler.output_rate() as u32,
+                channels: self.resampler.output_channels() as u16,
                 frames: self.frame_frames as u32,
                 timestamp_us,
+                samples: &self.frame,
             };
 
             if !callback(frame) {
@@ -423,6 +372,8 @@ impl Drop for Resampler {
     }
 }
 
+// SAFETY: `Resampler` exclusively owns its `SwrContext`; every operation needs
+// `&mut self`, and moving it transfers that exclusive ownership to one thread.
 unsafe impl Send for Resampler {}
 
 #[cfg(test)]
@@ -444,7 +395,7 @@ mod tests {
 
             let result = converter
                 .process(&samples, block as i64 * 10_000, |frame| {
-                    chunks.push((frame.samples().to_vec(), frame.timestamp_us()));
+                    chunks.push((frame.samples.to_vec(), frame.timestamp_us));
                     true
                 })
                 .unwrap();

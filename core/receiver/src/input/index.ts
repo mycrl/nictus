@@ -12,7 +12,10 @@ export { InputController } from "./controller";
  */
 export interface HostCursorState {
     /**
-     * Whether Windows currently reports the cursor as visible.
+     * Latest cursor visibility reported by the agent.
+     *
+     * The value can be stale while the agent-to-browser channel is not
+     * receiving updates.
      */
     visible: boolean;
 }
@@ -45,7 +48,7 @@ export interface ScanCodeValue {
 export type InputKey = { virtual: number } | { scan: ScanCodeValue };
 
 /**
- * One keyboard transition delivered to the node.
+ * One keyboard transition delivered to the agent.
  */
 export interface KeyboardInputEvent {
     /**
@@ -66,9 +69,9 @@ export type MouseButton = "left" | "right" | "middle" | "x1" | "x2";
 /**
  * Pointer movement, button, or wheel transition.
  *
- * Visible host cursors use absolute capture coordinates. Hidden host cursors
- * use relative movement so interactive applications can consume raw mouse
- * deltas.
+ * Visible host cursors use absolute `0..65535` capture coordinates. Hidden
+ * host cursors use relative movement so interactive applications can consume
+ * raw mouse deltas.
  */
 export type MouseInputEvent =
     | { moveAbsolute: { x: number; y: number } }
@@ -114,7 +117,8 @@ export interface InputControllerOptions {
      */
     element: HTMLElement;
     /**
-     * Resolves visible video geometry for relative movement scaling.
+     * Resolves visible video geometry for absolute normalization and relative
+     * movement scaling.
      */
     inputGeometry?: (element: HTMLElement) => InputGeometry;
     /**

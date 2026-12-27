@@ -23,8 +23,9 @@ export class MouseInputState {
     ) {}
 
     /**
-     * Emits absolute positions while the host cursor is visible and relative
-     * movement while the host cursor is hidden.
+     * Emits absolute positions while the host cursor is visible and the
+     * element is not pointer-locked. Hidden cursors, and pointer-locked
+     * elements, use relative movement.
      */
     public move(event: MouseEvent): void {
         if (!this.shouldHandle(event)) {
@@ -50,7 +51,8 @@ export class MouseInputState {
     }
 
     /**
-     * Emits one mouse-button down transition.
+     * Synchronizes the absolute pointer when needed, then emits one mouse-button
+     * down transition.
      */
     public buttonDown(event: MouseEvent): void {
         if (this.hostCursorVisible && document.pointerLockElement !== this.element) {
@@ -214,7 +216,7 @@ export class MouseInputState {
 
     private shouldHandle(event: MouseEvent): boolean {
         // Pointer lock grants global capture. Without it, only events inside the
-        // visible video content belong to the remote desktop.
+        // visible video content belongs to the remote host.
         if (document.pointerLockElement === this.element) {
             return true;
         }

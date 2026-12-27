@@ -10,6 +10,7 @@ pub mod codec;
 pub mod convert;
 pub mod graphics;
 pub mod input;
+pub mod media;
 pub mod rtc;
 pub mod session;
 
@@ -21,12 +22,14 @@ use std::{
     },
 };
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     codec::{VideoCodec, VideoCodecId},
     graphics::{AdapterInfo, AdapterLuid, Graphics, GraphicsError},
     session::{
         MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionSignaling,
-        Result as MediaSessionResult, SessionInfo,
+        Result as MediaSessionResult,
         capture::{CaptureMediaSession, CaptureMediaSessionConfig, Result as CaptureResult},
         create_media_session,
         encoder::VideoCodecCatalog,
@@ -54,8 +57,9 @@ static INITIALIZED: LazyLock<AtomicBool> = LazyLock::new(|| AtomicBool::new(fals
 
 /// Initializes process-wide capture, WebRTC, and log handling.
 ///
-/// Repeated calls are safe. The function returns whether initialization was
-/// attempted successfully by the underlying runtime setup.
+/// Repeated calls are safe. Returns `true` when this call or an earlier call
+/// completed runtime setup, and `false` when capture or WebRTC initialization
+/// failed.
 ///
 /// ```no_run
 /// use nictus_core::{Nictus, initialize, shutdown};
@@ -126,9 +130,9 @@ pub(crate) fn check_initialized() -> MediaSessionResult<()> {
 /// Policy used by [`Nictus::new`] to place the shared D3D11 device.
 ///
 /// Automatic selection probes hardware adapters and prefers the one with the
-/// greatest number of usable hardware video encoders. The selected device is
-/// fixed for the lifetime of the [`Nictus`] instance.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// highest weighted encoder score, with NVENC ranked above QSV. The selected
+/// device is fixed for the lifetime of the [`Nictus`] instance.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub enum AdapterSelection {
     /// Probe hardware adapters and prefer the best available video encoder.
     #[default]
@@ -162,9 +166,9 @@ pub struct Nictus {
 impl Nictus {
     /// Creates the SDK graphics device.
     ///
-    /// Core probes hardware adapters and chooses the one with the best usable
-    /// video encoder support. The selected adapter remains fixed for this
-    /// instance.
+    /// Core probes hardware adapters and chooses the highest-scoring usable
+    /// hardware video encoder set, ranking NVENC above QSV. The selected adapter
+    /// remains fixed for this instance.
     ///
     /// Call [`initialize`] before creating the instance. The returned value can
     /// be shared by multiple concurrent media sessions, but each process should
@@ -306,11 +310,6 @@ impl Nictus {
                 .collect::<Vec<_>>();
 
             let score = Self::encoder_score(&implementations);
-            let encoder_names = implementations
-                .iter()
-                .map(VideoCodec::codec_name)
-                .collect::<Vec<_>>()
-                .join(", ");
 
             tracing::info!(
                 target: "graphics",
@@ -318,7 +317,7 @@ impl Nictus {
                 luid = ?adapter.luid,
                 score,
                 encoder_count = implementations.len(),
-                encoders = %encoder_names,
+                encoders = ?implementations,
                 "probed video-encoder adapter"
             );
 
@@ -416,7 +415,7 @@ impl Nictus {
     ///
     /// Use this when the application produces video or audio frames itself.
     /// Callers submit frames through the returned session's
-    /// [`session::MediaSessionMedia`] handle.
+    /// [`session::MediaPublisher`] handle.
     ///
     /// ```no_run
     /// use nictus_core::{
@@ -424,15 +423,14 @@ impl Nictus {
     ///     Nictus,
     ///     session::{
     ///         IceServer, MediaSessionConfig, MediaSessionError, NoopMediaSessionSignaling,
-    ///         SessionInfo, VideoSettings,
+    ///         VideoResolution, VideoStreamConfig,
     ///     },
-    ///     rtc::VideoResolution,
     /// };
     ///
     /// async fn run(nictus: &Nictus) -> Result<(), MediaSessionError> {
-    ///     let info = SessionInfo {
-    ///         id: "custom-source".to_owned(),
-    ///         settings: VideoSettings {
+    ///     let mut config = MediaSessionConfig::new(
+    ///         "custom-source",
+    ///         VideoStreamConfig {
     ///             codec: VideoCodecId::AVC,
     ///             resolution: VideoResolution {
     ///                 width: 1280,
@@ -441,13 +439,13 @@ impl Nictus {
     ///             fps: 60,
     ///             bitrate_kbps: 8_000,
     ///         },
-    ///         ice_servers: vec![IceServer {
-    ///             urls: vec!["stun:stun.example.com:3478".to_owned()],
-    ///             ..Default::default()
-    ///         }],
-    ///     };
+    ///     );
+    ///     config.ice_servers = vec![IceServer {
+    ///         urls: vec!["stun:stun.example.com:3478".to_owned()],
+    ///         ..Default::default()
+    ///     }];
     ///     let mut session = nictus
-    ///         .create_media_session(MediaSessionConfig::new(), info, NoopMediaSessionSignaling)
+    ///         .create_media_session(config, NoopMediaSessionSignaling)
     ///         .await?;
     ///     session.start().await?;
     ///     Ok(())
@@ -456,7 +454,6 @@ impl Nictus {
     pub async fn create_media_session<H>(
         &self,
         config: MediaSessionConfig,
-        session: SessionInfo,
         signaling: H,
     ) -> MediaSessionResult<MediaSession>
     where
@@ -464,14 +461,16 @@ impl Nictus {
     {
         check_initialized()?;
 
-        create_media_session(config, session, signaling, self.graphics.clone()).await
+        create_media_session(config, signaling, self.graphics.clone()).await
     }
 
     /// Creates one WGC capture-backed media session for a monitor or window.
     ///
     /// [`CaptureMediaSessionConfig::target`] selects the monitor or window.
     /// Core creates the underlying session and then attaches WGC video,
-    /// system-audio loopback, and optional browser input.
+    /// system-audio loopback, and optional browser input. The returned session's
+    /// audio track is enabled exactly when `capture.audio` is configured; the
+    /// incoming `config.audio_enabled` value is replaced.
     ///
     /// ```no_run
     /// use nictus_core::{
@@ -480,9 +479,8 @@ impl Nictus {
     ///     session::capture::{CaptureMediaSessionConfig, CaptureMediaSessionError},
     ///     Nictus,
     ///     session::{
-    ///         MediaSessionConfig, NoopMediaSessionSignaling, SessionInfo, VideoSettings,
+    ///         MediaSessionConfig, NoopMediaSessionSignaling, VideoResolution, VideoStreamConfig,
     ///     },
-    ///     rtc::VideoResolution,
     /// };
     ///
     /// async fn run(
@@ -493,9 +491,9 @@ impl Nictus {
     ///         CaptureMediaSessionConfig::new(CaptureInfo::Monitor(monitor));
     ///     capture.input_enabled = true;
     ///
-    ///     let info = SessionInfo {
-    ///         id: "capture-session".to_owned(),
-    ///         settings: VideoSettings {
+    ///     let config = MediaSessionConfig::new(
+    ///         "capture-session",
+    ///         VideoStreamConfig {
     ///             codec: VideoCodecId::AVC,
     ///             resolution: VideoResolution {
     ///                 width: 1920,
@@ -504,13 +502,11 @@ impl Nictus {
     ///             fps: 60,
     ///             bitrate_kbps: 12_000,
     ///         },
-    ///         ice_servers: Vec::new(),
-    ///     };
+    ///     );
     ///     let mut session = nictus
     ///         .create_capture_media_session(
-    ///             MediaSessionConfig::new(),
+    ///             config,
     ///             capture,
-    ///             info,
     ///             NoopMediaSessionSignaling,
     ///         )
     ///         .await?;
@@ -522,7 +518,6 @@ impl Nictus {
         &self,
         mut config: MediaSessionConfig,
         capture: CaptureMediaSessionConfig,
-        session: SessionInfo,
         signaling: H,
     ) -> CaptureResult<CaptureMediaSession>
     where
@@ -532,7 +527,7 @@ impl Nictus {
 
         config.audio_enabled = capture.audio.is_some();
 
-        let media = create_media_session(config, session, signaling, self.graphics.clone()).await?;
+        let media = create_media_session(config, signaling, self.graphics.clone()).await?;
 
         CaptureMediaSession::attach(media, capture, self.graphics.clone())
     }

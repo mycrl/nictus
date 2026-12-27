@@ -115,7 +115,8 @@ export class MediaOutputController extends EventEmitter<MediaOutputController> {
     }
 
     /**
-     * Returns visible video geometry used to scale relative pointer input.
+     * Returns visible video geometry used to normalize absolute pointer input
+     * and scale relative movement.
      */
     public inputGeometry(element: HTMLElement): InputGeometry {
         return this.renderer.inputGeometry(element);

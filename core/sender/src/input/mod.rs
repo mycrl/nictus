@@ -71,7 +71,7 @@ pub struct ScanCode {
 }
 
 impl ScanCode {
-    /// Creates a scan-code event.
+    /// Creates a hardware scan-code descriptor.
     pub const fn new(code: u16, extended: bool) -> Self {
         Self { code, extended }
     }
@@ -184,9 +184,15 @@ pub enum ButtonState {
 pub enum MouseEvent {
     /// Moves the host pointer to normalized capture coordinates.
     MoveAbsolute {
-        /// Normalized horizontal coordinate.
+        /// Horizontal position on the full `0..=u16::MAX` capture axis.
+        ///
+        /// The value is scaled to the HID absolute-pointer range before
+        /// injection, so the midpoint of a display is approximately `32_767`.
         x: u16,
-        /// Normalized vertical coordinate.
+        /// Vertical position on the full `0..=u16::MAX` capture axis.
+        ///
+        /// The value is scaled to the HID absolute-pointer range before
+        /// injection, so the midpoint of a display is approximately `32_767`.
         y: u16,
     },
     /// Moves relative to the current pointer position.
@@ -291,7 +297,7 @@ impl HostCursorState {
         Self { visible }
     }
 
-    /// Returns whether Windows currently reports the pointer as visible.
+    /// Returns the visibility value carried by this state.
     pub const fn is_visible(self) -> bool {
         self.visible
     }
@@ -387,7 +393,11 @@ impl InputWorker {
         self.dispatcher.clone()
     }
 
-    /// Stops accepting and injecting browser input.
+    /// Signals the injection worker to stop.
+    ///
+    /// The worker exits after its next receive timeout or received message.
+    /// Existing dispatcher clones can still enqueue until the receiver is
+    /// dropped, so callers should stop publishing input before calling this.
     pub(crate) fn stop(&mut self) {
         self.dispatcher.stopped.store(true, Ordering::Release);
     }
@@ -407,7 +417,7 @@ impl Input {
         })
     }
 
-    /// Injects one message already deserialized by serde at the RTC boundary.
+    /// Injects one deserialized keyboard or mouse message through USB/IP.
     pub fn send(&mut self, message: &InputMessage) -> Result<()> {
         self.usbip.send(message)
     }

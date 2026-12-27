@@ -1,4 +1,8 @@
 //! Windows cursor visibility monitoring.
+//!
+//! A dedicated thread samples `GetCursorInfo` every 100 ms. Visibility changes
+//! are published on the next tick, while an unchanged state is re-sent every
+//! ten ticks (approximately one second) as a datachannel heartbeat.
 
 use std::{
     mem::size_of,
@@ -48,15 +52,23 @@ impl Default for CursorStateProbe {
 }
 
 /// Owns periodic host cursor detection and visibility publication.
+///
+/// Dropping the monitor requests shutdown. The worker observes the request
+/// within one poll interval and exits without being joined by the caller.
 pub(crate) struct CursorStateMonitor {
     stop: Option<Sender<()>>,
 }
 
 impl CursorStateMonitor {
-    /// Starts one cursor monitor.
+    /// Starts one cursor monitor on a dedicated worker thread.
     ///
     /// `publish` returns whether the current state reached the browser. Failed
-    /// publication is retried on later polling ticks.
+    /// publication is retried on later polling ticks. The callback must be
+    /// fast: it runs synchronously on the cursor monitor thread.
+    ///
+    /// If the Windows query fails, the monitor reports the cursor as visible
+    /// and logs the first failure in each consecutive error streak. It does not
+    /// continue issuing duplicate warnings for the same streak.
     pub(crate) fn start<F>(publish: F) -> Result<Self>
     where
         F: Fn(HostCursorState) -> bool + Send + Sync + 'static,

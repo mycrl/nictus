@@ -18,7 +18,10 @@ use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 
-use crate::convert::audio::{AudioConverter, ProcessResult};
+use crate::{
+    convert::audio::{AudioConverter, ProcessResult},
+    media::AudioFrameView,
+};
 
 const DEFAULT_SAMPLE_RATE: u32 = 48_000;
 const DEFAULT_CHANNELS: u16 = 2;
@@ -40,7 +43,7 @@ pub enum AudioCaptureError {
     #[error("audio output device not found: {0}")]
     DeviceNotFound(String),
 
-    /// CPAL failed to query or configure the output device.
+    /// A CPAL output-device or stream operation failed.
     #[error("audio device operation failed: {0}")]
     Device(String),
 
@@ -141,53 +144,17 @@ pub struct AudioDeviceInfo {
     pub default: bool,
 }
 
-/// One borrowed block of interleaved signed 16-bit PCM.
-pub struct AudioFrame<'a> {
-    sample_rate: u32,
-    channels: u16,
-    frames: u32,
-    timestamp: Duration,
-    samples: &'a [i16],
-}
-
-impl AudioFrame<'_> {
-    /// Sample rate in hertz.
-    pub fn sample_rate(&self) -> u32 {
-        self.sample_rate
-    }
-
-    /// Number of interleaved channels.
-    pub fn channels(&self) -> u16 {
-        self.channels
-    }
-
-    /// Number of PCM frames in each channel.
-    pub fn frames(&self) -> u32 {
-        self.frames
-    }
-
-    /// Time since the loopback stream started.
-    pub fn timestamp(&self) -> Duration {
-        self.timestamp
-    }
-
-    /// Interleaved PCM samples. The length is `frames * channels`.
-    pub fn samples(&self) -> &[i16] {
-        self.samples
-    }
-}
-
 /// Receives fixed-size output chunks on the dedicated audio processing thread.
 pub trait AudioSink: Send + Sync + 'static {
     /// Handles one chunk synchronously.
-    fn on_audio(&self, frame: &AudioFrame<'_>);
+    fn on_audio(&self, frame: &AudioFrameView<'_>);
 }
 
 impl<T> AudioSink for Arc<T>
 where
     T: AudioSink + ?Sized,
 {
-    fn on_audio(&self, frame: &AudioFrame<'_>) {
+    fn on_audio(&self, frame: &AudioFrameView<'_>) {
         (**self).on_audio(frame);
     }
 }
@@ -218,6 +185,11 @@ impl AudioCapture {
     }
 
     /// Opens the selected output endpoint with explicit output settings.
+    ///
+    /// Options are validated when the fixed-size output chunk is calculated.
+    /// The endpoint's default format is converted to the requested sample
+    /// rate, channel count, and signed 16-bit PCM layout. The capture stream is
+    /// created but remains stopped until [`start`](Self::start) is called.
     pub fn new_with_options<S>(
         options: AudioCaptureOptions,
         sink: S,
@@ -292,7 +264,6 @@ impl AudioCapture {
             sink: sink.clone(),
             sample_format,
             input_channels,
-            options: options.clone(),
             active: active.clone(),
             dropped: dropped.clone(),
         })?;
@@ -371,7 +342,9 @@ impl AudioCapture {
         })
     }
 
-    /// Starts loopback capture.
+    /// Starts or resumes loopback capture.
+    ///
+    /// Calling this method while capture is already running is a no-op.
     pub fn start(&mut self) -> Result<(), AudioCaptureError> {
         if self.running {
             return Ok(());
@@ -390,7 +363,10 @@ impl AudioCapture {
         Ok(())
     }
 
-    /// Pauses loopback capture.
+    /// Pauses loopback capture without closing the output endpoint.
+    ///
+    /// Calling this method while capture is stopped is a no-op. Calling
+    /// [`start`](Self::start) again resumes delivery.
     pub fn stop(&mut self) -> Result<(), AudioCaptureError> {
         if !self.running {
             return Ok(());
@@ -430,7 +406,6 @@ struct AudioProcessorStartup {
     sink: Arc<dyn AudioSink>,
     sample_format: SampleFormat,
     input_channels: u16,
-    options: AudioCaptureOptions,
     active: Arc<AtomicBool>,
     dropped: Arc<AtomicU64>,
 }
@@ -484,7 +459,6 @@ struct AudioProcessorWorker {
     sink: Arc<dyn AudioSink>,
     sample_format: SampleFormat,
     input_channels: usize,
-    options: AudioCaptureOptions,
     active: Arc<AtomicBool>,
     dropped: Arc<AtomicU64>,
     scratch: Vec<f32>,
@@ -499,7 +473,6 @@ impl AudioProcessorWorker {
             sink: startup.sink,
             sample_format: startup.sample_format,
             input_channels: usize::from(startup.input_channels),
-            options: startup.options,
             active: startup.active,
             dropped: startup.dropped,
             scratch: Vec::new(),
@@ -552,15 +525,7 @@ impl AudioProcessorWorker {
         let result = self
             .converter
             .process(&self.scratch, block.timestamp_us(), |frame| {
-                self.sink.on_audio(&AudioFrame {
-                    sample_rate: self.options.sample_rate,
-                    channels: self.options.channels,
-                    frames: frame.frames(),
-                    timestamp: Duration::from_micros(
-                        u64::try_from(frame.timestamp_us().max(0)).unwrap_or(0),
-                    ),
-                    samples: frame.samples(),
-                });
+                self.sink.on_audio(&frame);
 
                 true
             });
@@ -603,8 +568,8 @@ impl AudioBlock {
 
         storage.resize(words, 0);
 
-        // The resized u64 storage reserves at least `bytes.len()` bytes and its
-        // alignment satisfies every supported CPAL scalar type.
+        // SAFETY: `storage` is resized to cover `bytes.len()` bytes, the source
+        // and destination do not overlap, and the input is valid for its length.
         unsafe {
             std::ptr::copy_nonoverlapping(
                 bytes.as_ptr(),
@@ -621,8 +586,8 @@ impl AudioBlock {
     }
 
     fn bytes(&self) -> &[u8] {
-        // `byte_len` never exceeds the byte capacity of `storage`; `new`
-        // computes it from the same source slice that initializes the bytes.
+        // SAFETY: `byte_len` never exceeds the initialized bytes in `storage`,
+        // and `u8` has no alignment requirement.
         unsafe { slice::from_raw_parts(self.storage.as_ptr().cast::<u8>(), self.byte_len) }
     }
 
@@ -752,7 +717,8 @@ where
         return None;
     }
 
-    // AudioBlock stores raw bytes in u64-aligned storage, so all supported
-    // CPAL scalar types satisfy the alignment requirement.
+    // SAFETY: `bytes` has a multiple of `size_of::<T>()` bytes, and `AudioBlock`
+    // backs it with u64-aligned storage, which satisfies every supported CPAL
+    // scalar type (up to f64 alignment).
     Some(unsafe { slice::from_raw_parts(bytes.as_ptr().cast::<T>(), bytes.len() / size_of::<T>()) })
 }

@@ -420,7 +420,7 @@ impl RTCPeerConnection {
             };
         }
 
-        // extend the life cycle
+        // The native boundary copies the SDP before returning.
         drop(sdp);
 
         receiver

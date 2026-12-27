@@ -71,7 +71,10 @@ export class ConnectionInputController extends EventEmitter<ConnectionInputContr
     }
 
     /**
-     * Returns whether Windows currently reports its native cursor as visible.
+     * Returns the latest host cursor visibility reported by the agent.
+     *
+     * The value defaults to `true` until the first host-state message arrives
+     * and may therefore be stale while the input channel is disconnected.
      */
     public get hostCursorVisible(): boolean {
         return this.hostCursorVisibleValue;

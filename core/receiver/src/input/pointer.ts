@@ -37,7 +37,9 @@ export class PointerLockController {
 
     /**
      * Requests pointer lock with unadjusted movement, then retries with the
-     * legacy call shape when the browser does not support the options object.
+     * no-options call shape if the first request rejects, including on browsers
+     * that do not accept the options object. A permission or user-activation
+     * rejection may reject the fallback as well.
      */
     public async requestPointerLock(): Promise<void> {
         const request = (

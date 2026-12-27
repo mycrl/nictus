@@ -13,11 +13,9 @@ use ffmpeg_sys_next::{
 };
 
 use crate::{
-    codec::{
-        AVOptions, PacketRef, VideoEncoderError, VideoEncoderOptions, VideoFrame,
-        VideoFramePayload, VideoFrameType,
-    },
+    codec::{AVOptions, PacketRef, VideoEncoderError, VideoEncoderOptions},
     convert::video::{SoftwareConverter, SoftwareConverterError},
+    media::{VideoFrame, VideoFramePayload, VideoFrameType},
 };
 
 /// Software encoder state for one I420 or texture-backed stream.
@@ -32,16 +30,17 @@ pub struct Encoder {
     frame: *mut AVFrame,
 }
 
-// The backend is moved between worker threads, never shared concurrently.
-// Raw FFmpeg pointers are owned by this value and all mutable operations are
-// serialized by the caller's `&mut Encoder`.
+// SAFETY: the backend is moved between worker threads but never shared
+// concurrently. It exclusively owns its FFmpeg pointers, and every operation
+// that accesses them requires `&mut self`.
 unsafe impl Send for Encoder {}
 
 impl Encoder {
     /// Creates a software encoder around an already-resolved FFmpeg codec.
     ///
-    /// The caller must validate the options and codec pointer before calling
-    /// this constructor. This is an internal constructor because
+    /// The caller must pass compatible, already-validated options and a codec
+    /// descriptor resolved from the FFmpeg build linked into this crate. This
+    /// is an internal constructor because
     /// [`VideoEncoder`](crate::VideoEncoder) owns the public validation and
     /// backend selection flow.
     pub fn new(
@@ -102,9 +101,9 @@ impl Encoder {
     ///
     /// I420 input is copied into the reusable FFmpeg frame because the
     /// encoder's packet queue may retain the frame after this method returns.
-    /// A D3D11 input is downloaded once by the HAL before conversion. The CPU
-    /// scaler is created lazily on the first texture-backed frame, so an
-    /// I420-only stream does not pay for an unused `SwsContext`.
+    /// A D3D11 input is downloaded once into CPU-readable NV12 before software
+    /// conversion. The CPU scaler is created lazily on the first texture-backed
+    /// frame, so an I420-only stream does not allocate an unused `SwsContext`.
     /// The reusable FFmpeg frame is cleared after every call, including
     /// validation and conversion failures. This keeps a failed frame from
     /// retaining its CPU allocation until a later submission.
@@ -193,7 +192,11 @@ impl Encoder {
         }
     }
 
-    /// Polls one encoded packet from FFmpeg without allocating a packet.
+    /// Polls one encoded packet using the FFmpeg packet allocated at startup.
+    ///
+    /// The returned [`PacketRef`] borrows that reusable packet until it is
+    /// dropped. Callers must drain ready packets before submitting more input
+    /// so FFmpeg can reuse its internal queues.
     pub fn next_packet(&mut self) -> Result<Poll<PacketRef<'_>>, VideoEncoderError> {
         match unsafe { avcodec_receive_packet(self.context, self.packet) } {
             0 => Ok(Poll::Ready(PacketRef::from_raw(self.packet))),
@@ -206,7 +209,12 @@ impl Encoder {
         }
     }
 
-    /// Updates the FFmpeg rate-control fields without reopening the codec.
+    /// Updates bitrate, VBV, framerate, and GOP fields without reopening the
+    /// codec.
+    ///
+    /// The values are written directly to the existing FFmpeg codec context.
+    /// Codec-specific behavior and when the new values take effect are
+    /// determined by FFmpeg and the selected encoder.
     pub fn set_rates(
         &mut self,
         bitrate: u32,
@@ -224,7 +232,10 @@ impl Encoder {
         Ok(())
     }
 
-    /// Signals end-of-input to the software encoder.
+    /// Submits end-of-input to the software encoder.
+    ///
+    /// An already-flushed encoder and a temporarily full input queue are both
+    /// treated as success; callers still drain available packets first.
     pub fn flush(&mut self) -> Result<(), VideoEncoderError> {
         match unsafe { avcodec_send_frame(self.context, null_mut()) } {
             0 | AVERROR_EOF => Ok(()),

@@ -8,10 +8,9 @@ use std::{
 use crate::{
     codec::VideoCodecId,
     input::{ButtonState, InputMessage, Key, KeyState, KeyboardEvent, MouseButton, MouseEvent},
-    rtc::VideoResolution,
     session::{
-        IceCandidate, IceServer, MediaSessionState, SessionDescription, SessionDescriptionType,
-        SessionInfo, Signal, VideoSettings,
+        IceCandidate, IceServer, MediaSessionConfig, MediaSessionState, SessionDescription,
+        SessionDescriptionType, Signal, VideoResolution, VideoStreamConfig,
     },
 };
 
@@ -374,7 +373,8 @@ pub struct NictusCoreInputEvent {
     pub y: u16,
     /// Wheel delta.
     pub wheel: i32,
-    /// Milliseconds since the Unix epoch when the event was received.
+    /// Milliseconds since the Unix epoch recorded when this C event was
+    /// produced from the Rust input message.
     pub timestamp_ms: i64,
 }
 
@@ -477,13 +477,20 @@ impl From<MouseEvent> for NictusCoreInputEvent {
 }
 
 /// One borrowed event delivered to the application observer.
+///
+/// The value and every pointer it carries are valid only for the duration of
+/// the observer callback. Applications that retain `message`, SDP text,
+/// candidate strings, or media identifiers must copy them before returning.
+/// `slot_id` identifies the engine texture slot whose GPU consumers have all
+/// released their references.
 #[repr(C)]
 pub struct NictusCoreEvent {
     /// Event discriminator.
     pub kind: NictusCoreEventKind,
     /// Event status.
     pub status: NictusCoreStatus,
-    /// Shared texture slot for [`NictusCoreEventKind::TextureReleased`].
+    /// Engine texture slot whose GPU consumer released it, for
+    /// [`NictusCoreEventKind::TextureReleased`].
     pub slot_id: u64,
     /// Optional borrowed NUL-terminated diagnostic string.
     pub message: *const c_char,
@@ -507,6 +514,10 @@ pub struct NictusCoreObserver {
     /// Application-owned callback context.
     pub context: *mut c_void,
     /// Callback invoked by asynchronous session events.
+    ///
+    /// It may run on SDK worker threads and receives a borrowed
+    /// [`NictusCoreEvent`]. The callback must not unwind across the FFI
+    /// boundary and must return promptly.
     pub on_event: Option<EventCallback>,
 }
 
@@ -526,17 +537,12 @@ const _: () = {
     assert!(std::mem::size_of::<NictusCoreEvent>() == 160);
 };
 
-pub(super) struct RawSessionConfig {
-    pub session: SessionInfo,
-    pub audio_enabled: bool,
-}
-
-impl TryFrom<NictusCoreRawSessionConfig> for RawSessionConfig {
+impl TryFrom<NictusCoreRawSessionConfig> for MediaSessionConfig {
     type Error = NictusCoreStatus;
 
     fn try_from(config: NictusCoreRawSessionConfig) -> Result<Self, Self::Error> {
         let info = config.session;
-        let settings = VideoSettings {
+        let video = VideoStreamConfig {
             codec: info.settings.codec.try_into()?,
             resolution: VideoResolution {
                 width: info.settings.resolution.width,
@@ -588,14 +594,11 @@ impl TryFrom<NictusCoreRawSessionConfig> for RawSessionConfig {
             }
         }
 
-        Ok(Self {
-            session: SessionInfo {
-                id: read_c_string(info.id)?,
-                settings,
-                ice_servers,
-            },
-            audio_enabled: config.audio_enabled != 0,
-        })
+        let mut session = MediaSessionConfig::new(read_c_string(info.id)?, video);
+        session.audio_enabled = config.audio_enabled != 0;
+        session.ice_servers = ice_servers;
+
+        Ok(session)
     }
 }
 

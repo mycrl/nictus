@@ -46,13 +46,21 @@ use windows_future::AsyncActionCompletedHandler;
 
 use crate::{
     capture::{CaptureError, Result},
-    graphics::{Texture, texture_slots::TextureSlots},
+    graphics::Graphics,
+    media::{
+        Texture, TextureFormat,
+        texture_pool::{DEFAULT_VIDEO_TEXTURE_POOL_CAPACITY, TexturePool},
+    },
 };
 
 const EARLY_FRAME_TOLERANCE: Duration = Duration::from_micros(500);
 const MAX_OUTPUT_FPS: f64 = 1_000.0;
 
-/// Stable handle for one monitor returned by [`list_monitors`].
+/// Opaque handle for one monitor returned by [`list_monitors`].
+///
+/// The handle identifies the monitor in the current desktop configuration. A
+/// display topology change can invalidate handles obtained before that change;
+/// enumerate the monitors again before reconnecting or recreating capture.
 #[derive(Clone, Copy, Debug)]
 pub struct MonitorId {
     monitor: Monitor,
@@ -72,7 +80,10 @@ impl PartialEq for MonitorId {
 
 impl Eq for MonitorId {}
 
-/// Stable handle for one top-level window.
+/// Opaque handle for one top-level window.
+///
+/// Equality compares the underlying Win32 `HWND`. The handle does not keep the
+/// window alive, so a window can be destroyed before capture starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowId {
     window: Window,
@@ -80,6 +91,9 @@ pub struct WindowId {
 
 impl WindowId {
     /// Creates a window identifier from a Win32 `HWND`.
+    ///
+    /// The identifier only stores the handle. The caller remains responsible
+    /// for supplying a live top-level window when starting capture.
     pub const fn from_raw_hwnd(raw: *mut std::ffi::c_void) -> Self {
         Self {
             window: Window::from_raw_hwnd(raw),
@@ -109,6 +123,9 @@ pub struct WindowInfo {
 
 /// Returns the largest capturable top-level window owned by one of the
 /// supplied processes.
+///
+/// Enumeration ignores windows with zero width or height. If two windows have
+/// the same largest area, the first one returned by Windows is selected.
 pub fn find_window_for_processes(process_ids: &[u32]) -> Result<Option<WindowInfo>> {
     if process_ids.is_empty() {
         return Ok(None);
@@ -220,30 +237,40 @@ pub fn list_monitors() -> Result<Vec<MonitorInfo>> {
         .collect()
 }
 
-/// One captured video frame backed by a slot-pool lease.
+/// One captured video frame backed by a [`TexturePool`] lease.
+///
+/// The frame is valid for the duration of
+/// [`VideoFrameSink::on_frame`]. Clone the [`Arc<Texture>`] returned by
+/// [`texture`](Self::texture) to keep the GPU image alive after the callback;
+/// each retained lease prevents that pool texture from being reused.
 pub struct VideoCapturedFrame {
     texture: Arc<Texture>,
     timestamp: Duration,
 }
 
 impl VideoCapturedFrame {
-    /// Returns the converted target texture.
+    /// Returns a shared lease on the converted NV12 target texture.
+    ///
+    /// The texture belongs to the capture session's internal [`TexturePool`]
+    /// and is returned to it after the final [`Arc`] clone is dropped.
     pub fn texture(&self) -> &Arc<Texture> {
         &self.texture
     }
 
-    /// Returns the target width in pixels.
+    /// Returns the target texture width in pixels.
     pub fn width(&self) -> u32 {
         self.texture.width()
     }
 
-    /// Returns the target height in pixels.
+    /// Returns the target texture height in pixels.
     pub fn height(&self) -> u32 {
         self.texture.height()
     }
 
-    /// Returns the capture timestamp relative to the Windows Graphics Capture
-    /// clock.
+    /// Returns the timestamp supplied on the Windows Graphics Capture frame.
+    ///
+    /// This is a non-negative duration on the WGC system-relative clock. It is
+    /// not relative to the first captured frame and is not a Unix timestamp.
     pub fn timestamp(&self) -> Duration {
         self.timestamp
     }
@@ -251,10 +278,12 @@ impl VideoCapturedFrame {
 
 /// Receives captured frames directly from the Windows capture thread.
 ///
-/// `on_frame` is called after rate limiting and direct GPU conversion into a
-/// slot texture. It must return quickly and must not block.
+/// `on_frame` is called after rate limiting and GPU conversion into a pooled
+/// NV12 texture. It runs on the capture worker thread, must return quickly,
+/// and must not block. A panic is caught by the worker and stops the capture
+/// session.
 pub trait VideoFrameSink: Send + Sync + 'static {
-    /// Handles one independently owned captured frame.
+    /// Handles one captured frame for the duration of the call.
     fn on_frame(&self, frame: &VideoCapturedFrame);
 }
 
@@ -267,9 +296,13 @@ where
     }
 }
 
-/// Options for a display capture session.
+/// Output format and behavior for a display capture session.
 #[derive(Clone, Copy, Debug)]
 pub struct VideoCaptureOptions {
+    /// Captured texture width in pixels.
+    pub output_width: u32,
+    /// Captured texture height in pixels.
+    pub output_height: u32,
     /// Maximum callback rate.
     pub output_fps: f64,
     /// Include the Windows cursor in captured frames.
@@ -278,26 +311,34 @@ pub struct VideoCaptureOptions {
     pub draw_border: bool,
 }
 
-impl Default for VideoCaptureOptions {
-    fn default() -> Self {
+impl VideoCaptureOptions {
+    /// Creates options for one output format with cursor capture and the
+    /// capture border disabled.
+    ///
+    /// Dimensions and FPS are validated by [`VideoCapture::new`] and
+    /// [`VideoCapture::set_output_fps`], not by this constructor.
+    pub fn new(output_width: u32, output_height: u32, output_fps: f64) -> Self {
         Self {
-            output_fps: 60.0,
+            output_width,
+            output_height,
+            output_fps,
             cursor: false,
             draw_border: false,
         }
     }
 }
 
-/// A display capture session using one reusable texture-slot pool.
+/// A display capture session with an internally managed NV12 texture pool.
 ///
 /// ```no_run
 /// use std::sync::Arc;
 ///
 /// use nictus_core::{
 ///     capture::video::{
-///         CaptureInfo, VideoCapture, VideoCapturedFrame, VideoFrameSink, list_monitors,
+///         CaptureInfo, VideoCapture, VideoCaptureOptions, VideoCapturedFrame,
+///         VideoFrameSink, list_monitors,
 ///     },
-///     graphics::{Graphics, TextureFormat, texture_slots::TextureSlots},
+///     graphics::Graphics,
 /// };
 ///
 /// struct Sink;
@@ -310,16 +351,14 @@ impl Default for VideoCaptureOptions {
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let graphics = Arc::new(Graphics::new()?);
-/// let slots = Arc::new(TextureSlots::new(
-///     graphics,
-///     1920,
-///     1080,
-///     TextureFormat::NV12,
-///     8,
-/// )?);
 /// let monitor = list_monitors()?.into_iter().next().ok_or("no monitor")?;
-/// let mut capture =
-///     VideoCapture::new(CaptureInfo::Monitor(monitor), slots, Arc::new(Sink), 60.0)?;
+/// let options = VideoCaptureOptions::new(1920, 1080, 60.0);
+/// let mut capture = VideoCapture::new(
+///     CaptureInfo::Monitor(monitor),
+///     graphics,
+///     options,
+///     Arc::new(Sink),
+/// )?;
 /// capture.start()?;
 /// capture.set_output_fps(30.0)?;
 /// capture.stop()?;
@@ -328,7 +367,7 @@ impl Default for VideoCaptureOptions {
 /// ```
 pub struct VideoCapture {
     target: CaptureInfo,
-    slots: Arc<TextureSlots>,
+    pool: Arc<TexturePool>,
     sink: Arc<dyn VideoFrameSink>,
     rate: Arc<VideoRateControl>,
     cursor: bool,
@@ -346,42 +385,34 @@ pub enum CaptureInfo {
 }
 
 impl VideoCapture {
-    /// Creates a paused capture session for one monitor or window.
+    /// Creates a paused capture session and its private NV12 texture pool.
+    ///
+    /// The output dimensions must be non-zero and even, and `output_fps` must
+    /// be finite, positive, and at most 1000. No frames are captured until
+    /// [`start`](Self::start) succeeds.
     pub fn new<S>(
         target: CaptureInfo,
-        slots: Arc<TextureSlots>,
-        sink: S,
-        output_fps: f64,
-    ) -> Result<Self>
-    where
-        S: VideoFrameSink,
-    {
-        Self::new_with_options(
-            target,
-            slots,
-            sink,
-            VideoCaptureOptions {
-                output_fps,
-                ..VideoCaptureOptions::default()
-            },
-        )
-    }
-
-    /// Creates a paused capture session with explicit capture options.
-    pub fn new_with_options<S>(
-        target: CaptureInfo,
-        slots: Arc<TextureSlots>,
-        sink: S,
+        graphics: Arc<Graphics>,
         options: VideoCaptureOptions,
+        sink: S,
     ) -> Result<Self>
     where
         S: VideoFrameSink,
     {
+        let rate = Arc::new(VideoRateControl::new(options.output_fps)?);
+        let pool = Arc::new(TexturePool::new(
+            graphics,
+            options.output_width,
+            options.output_height,
+            TextureFormat::NV12,
+            DEFAULT_VIDEO_TEXTURE_POOL_CAPACITY,
+        )?);
+
         Ok(Self {
             target,
-            slots,
+            pool,
             sink: Arc::new(sink),
-            rate: Arc::new(VideoRateControl::new(options.output_fps)?),
+            rate,
             cursor: options.cursor,
             draw_border: options.draw_border,
             control: None,
@@ -389,6 +420,9 @@ impl VideoCapture {
     }
 
     /// Starts capture on a dedicated Windows Graphics Capture thread.
+    ///
+    /// Returns [`CaptureError::AlreadyRunning`] if the worker is still live.
+    /// A worker that previously terminated is cleaned up and replaced.
     pub fn start(&mut self) -> Result<()> {
         if self.is_running() {
             return Err(CaptureError::AlreadyRunning);
@@ -396,29 +430,28 @@ impl VideoCapture {
 
         self.stop()?;
 
-        let flags = VideoHandlerFlags {
-            sink: self.sink.clone(),
-            rate: self.rate.clone(),
-            slots: self.slots.clone(),
-        };
-
-        let worker = VideoCaptureWorker {
-            target: self.target.clone(),
-            slots: self.slots.clone(),
-            flags,
-            cursor: self.cursor,
-            draw_border: self.draw_border,
-        };
-
-        self.control = Some(worker.start()?);
+        self.control = Some(
+            VideoCaptureWorker {
+                target: self.target.clone(),
+                pool: self.pool.clone(),
+                cursor: self.cursor,
+                draw_border: self.draw_border,
+                flags: VideoHandlerFlags {
+                    sink: self.sink.clone(),
+                    rate: self.rate.clone(),
+                    pool: self.pool.clone(),
+                },
+            }
+            .start()?,
+        );
 
         tracing::info!(
             target: "capture",
             capture_target = ?self.target,
             output_fps = self.output_fps(),
-            output_width = self.slots.width(),
-            output_height = self.slots.height(),
-            slot_count = self.slots.capacity(),
+            output_width = self.pool.width(),
+            output_height = self.pool.height(),
+            texture_count = self.pool.capacity(),
             cursor = self.cursor,
             draw_border = self.draw_border,
             "Windows Graphics Capture started"
@@ -428,6 +461,8 @@ impl VideoCapture {
     }
 
     /// Stops capture and waits for the capture thread to exit.
+    ///
+    /// Calling this method while capture is paused or stopped is a no-op.
     pub fn stop(&mut self) -> Result<()> {
         let Some(control) = self.control.take() else {
             return Ok(());
@@ -450,7 +485,7 @@ impl VideoCapture {
     /// Changes the maximum output FPS for the running session.
     ///
     /// The next captured frame can be delivered immediately. Excess frames are
-    /// dropped before texture-slot conversion and the sink.
+    /// dropped before texture-pool conversion and the sink.
     pub fn set_output_fps(&self, output_fps: f64) -> Result<()> {
         self.rate.set_fps(output_fps)?;
 
@@ -485,13 +520,13 @@ impl Drop for VideoCapture {
 struct VideoHandlerFlags {
     sink: Arc<dyn VideoFrameSink>,
     rate: Arc<VideoRateControl>,
-    slots: Arc<TextureSlots>,
+    pool: Arc<TexturePool>,
 }
 
 struct VideoCaptureHandler {
     sink: Arc<dyn VideoFrameSink>,
     rate: Arc<VideoRateControl>,
-    slots: Arc<TextureSlots>,
+    pool: Arc<TexturePool>,
     limiter: VideoFrameLimiter,
     captured_frames: u64,
     dropped_frames: u64,
@@ -517,7 +552,7 @@ impl GraphicsCaptureApiHandler for VideoCaptureHandler {
 
         let timestamp = duration_from_ticks(frame.timestamp()?.Duration);
         let Some(texture) = self
-            .slots
+            .pool
             .prepare(frame.as_raw_texture())
             .map_err(VideoCaptureHandlerError::Texture)?
         else {
@@ -528,9 +563,9 @@ impl GraphicsCaptureApiHandler for VideoCaptureHandler {
                     target: "capture",
                     captured = self.captured_frames,
                     dropped = self.dropped_frames,
-                    available = self.slots.available(),
-                    capacity = self.slots.capacity(),
-                    "capture frame dropped because no texture slot is available"
+                    available = self.pool.available(),
+                    capacity = self.pool.capacity(),
+                    "capture frame dropped because no texture is available"
                 );
             }
 
@@ -543,9 +578,9 @@ impl GraphicsCaptureApiHandler for VideoCaptureHandler {
                 target: "capture",
                 captured = self.captured_frames,
                 dropped = self.dropped_frames,
-                available = self.slots.available(),
-                capacity = self.slots.capacity(),
-                "capture texture-slot status"
+                available = self.pool.available(),
+                capacity = self.pool.capacity(),
+                "capture texture-pool status"
             );
 
             self.last_report = Instant::now();
@@ -568,7 +603,7 @@ impl VideoCaptureHandler {
         Self {
             sink: flags.sink,
             rate: flags.rate,
-            slots: flags.slots,
+            pool: flags.pool,
             limiter: VideoFrameLimiter::default(),
             captured_frames: 0,
             dropped_frames: 0,
@@ -591,7 +626,7 @@ enum VideoCaptureHandlerError {
 
 struct VideoCaptureWorker {
     target: CaptureInfo,
-    slots: Arc<TextureSlots>,
+    pool: Arc<TexturePool>,
     flags: VideoHandlerFlags,
     cursor: bool,
     draw_border: bool,
@@ -682,8 +717,8 @@ impl VideoCaptureWorker {
         };
 
         let mut capture = GraphicsCaptureApi::new(
-            self.slots.graphics().device().clone(),
-            self.slots.graphics().context().clone(),
+            self.pool.graphics().device().clone(),
+            self.pool.graphics().context().clone(),
             item,
             callback.clone(),
             if self.cursor {

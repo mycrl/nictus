@@ -8,7 +8,6 @@ use std::{
 use parking_lot::Mutex;
 
 use crate::{
-    codec::{VideoFrame, VideoFramePayload, VideoFrameType},
     cxx::{
         ICodecCodecSupport, ICodecEncodedImage, ICodecEncoderInfo, ICodecRateControlParameters,
         ICodecSdpVideoFormat, ICodecStatus, ICodecStatusInternal, ICodecStatusInvalidArgument,
@@ -20,6 +19,7 @@ use crate::{
         ICodecVideoEncoderOptions, ICodecVideoFormatList, ICodecVideoFrameType,
         ICodecVideoFrameTypeKey, IVideoFrame, RTCVideoFrameBufferType,
     },
+    media::{VideoFrame, VideoFramePayload, VideoFrameType},
     rtc::{
         codec::{
             CodecResult, ICodecError, IEncodedImage, IRateControlParameters, ISdpVideoFormat,

@@ -1,10 +1,9 @@
-//! Shared media frames and low-latency video encoding for D3D11 textures and
-//! system memory.
+//! Low-latency video encoding for D3D11 textures and system-memory frames.
 //!
-//! Hardware encoding accepts NV12 [`Texture`] surfaces from [`crate::graphics`].
+//! Hardware encoding accepts NV12 [`crate::media::Texture`] surfaces.
 //! Software encoding accepts three shared YUV420P/I420 plane buffers with
 //! explicit row strides or downloads a D3D11 texture into I420 through
-//! [`crate::graphics`]. This module never performs direct D3D11 COM operations.
+//! [`crate::media`]. This module never performs direct D3D11 COM operations.
 //!
 //! Runtime probing opens a short-lived encoder context for each candidate.
 //! Hardware compatibility is therefore validated on the shared `Graphics`
@@ -13,7 +12,7 @@
 //!
 //! [`VideoCodec::Nvidia`] and [`VideoCodec::Qsv`] consume NV12 D3D11 textures
 //! directly. [`VideoCodec::Fallback`] accepts I420 system-memory frames or
-//! downloads a texture through HAL. The hardware and software classes
+//! downloads a texture through the D3D11 conversion path. The hardware and software classes
 //! intentionally do not fall back into one another; use
 //! [`RuntimeCodecProbe`], or the SDK's `VideoCodecCatalog`, to choose an
 //! available implementation.
@@ -25,12 +24,10 @@
 //!     codec::{
 //!         VideoCodec,
 //!         VideoCodecId,
-//!         VideoFrame,
-//!         VideoFramePayload,
-//!         VideoFrameType,
 //!         encoder::{VideoEncoder, VideoEncoderOptions},
 //!     },
-//!     graphics::{Graphics, Texture},
+//!     graphics::Graphics,
+//!     media::{Texture, VideoFrame, VideoFramePayload, VideoFrameType},
 //! };
 //!
 //! fn encode_one(
@@ -93,18 +90,75 @@ use ffmpeg_sys_next::{
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    codec::encoder::{VideoEncoder, VideoEncoderError, VideoEncoderOptions},
-    graphics::Texture,
-};
+use crate::codec::encoder::{VideoEncoder, VideoEncoderError, VideoEncoderOptions};
 
-pub const ENCODER_AV1_NVENC: &'static str = "av1_nvenc";
-pub const ENCODER_AV1_QSV: &'static str = "av1_qsv";
-pub const ENCODER_HEVC_NVENC: &'static str = "hevc_nvenc";
-pub const ENCODER_HEVC_QSV: &'static str = "hevc_qsv";
-pub const ENCODER_AVC_NVENC: &'static str = "h264_nvenc";
-pub const ENCODER_AVC_QSV: &'static str = "h264_qsv";
-pub const ENCODER_AVC_X264: &'static str = "libx264";
+/// Canonical FFmpeg name for a supported encoder implementation.
+///
+/// The names map directly to the encoders registered by FFmpeg and are also
+/// used as stable serialized configuration values. Parsing is
+/// case-insensitive and ignores surrounding whitespace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+pub enum VideoEncoderName {
+    /// NVIDIA AV1 (`av1_nvenc`).
+    #[serde(rename = "av1_nvenc")]
+    Av1Nvenc,
+    /// Intel QSV AV1 (`av1_qsv`).
+    #[serde(rename = "av1_qsv")]
+    Av1Qsv,
+    /// NVIDIA HEVC (`hevc_nvenc`).
+    #[serde(rename = "hevc_nvenc")]
+    HevcNvenc,
+    /// Intel QSV HEVC (`hevc_qsv`).
+    #[serde(rename = "hevc_qsv")]
+    HevcQsv,
+    /// NVIDIA H.264/AVC (`h264_nvenc`).
+    #[serde(rename = "h264_nvenc")]
+    AvcNvenc,
+    /// Intel QSV H.264/AVC (`h264_qsv`).
+    #[serde(rename = "h264_qsv")]
+    AvcQsv,
+    /// FFmpeg's software H.264/AVC encoder (`libx264`).
+    #[serde(rename = "libx264")]
+    AvcX264,
+}
+
+impl VideoEncoderName {
+    /// Returns the exact FFmpeg encoder name.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Av1Nvenc => "av1_nvenc",
+            Self::Av1Qsv => "av1_qsv",
+            Self::HevcNvenc => "hevc_nvenc",
+            Self::HevcQsv => "hevc_qsv",
+            Self::AvcNvenc => "h264_nvenc",
+            Self::AvcQsv => "h264_qsv",
+            Self::AvcX264 => "libx264",
+        }
+    }
+}
+
+impl std::fmt::Display for VideoEncoderName {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl FromStr for VideoEncoderName {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(match value.trim().to_ascii_lowercase().as_str() {
+            "av1_nvenc" => Self::Av1Nvenc,
+            "av1_qsv" => Self::Av1Qsv,
+            "hevc_nvenc" => Self::HevcNvenc,
+            "hevc_qsv" => Self::HevcQsv,
+            "h264_nvenc" => Self::AvcNvenc,
+            "h264_qsv" => Self::AvcQsv,
+            "libx264" => Self::AvcX264,
+            _ => return Err(format!("unsupported video encoder name '{value}'")),
+        })
+    }
+}
 
 /// A video codec identity exposed by this module.
 ///
@@ -127,11 +181,20 @@ pub enum VideoCodecId {
 }
 
 impl VideoCodecId {
-    pub const fn supported_encoder_names(&self) -> &'static [&'static str] {
+    /// Returns the canonical encoder names that can produce this codec.
+    ///
+    /// Hardware implementations are listed before the AVC software fallback.
+    /// Availability still depends on the machine and the shared
+    /// [`crate::graphics::Graphics`] device.
+    pub const fn supported_encoder_names(&self) -> &'static [VideoEncoderName] {
         match self {
-            Self::AV1 => &[ENCODER_AV1_NVENC, ENCODER_AV1_QSV],
-            Self::HEVC => &[ENCODER_HEVC_NVENC, ENCODER_HEVC_QSV],
-            Self::AVC => &[ENCODER_AVC_NVENC, ENCODER_AVC_QSV, ENCODER_AVC_X264],
+            Self::AV1 => &[VideoEncoderName::Av1Nvenc, VideoEncoderName::Av1Qsv],
+            Self::HEVC => &[VideoEncoderName::HevcNvenc, VideoEncoderName::HevcQsv],
+            Self::AVC => &[
+                VideoEncoderName::AvcNvenc,
+                VideoEncoderName::AvcQsv,
+                VideoEncoderName::AvcX264,
+            ],
         }
     }
 }
@@ -144,203 +207,9 @@ impl FromStr for VideoCodecId {
             "av1" => Self::AV1,
             "avc" => Self::AVC,
             "hevc" => Self::HEVC,
-            _ => return Err(format!("unsupport the video codec ${value}")),
+            _ => return Err(format!("unsupported video codec '{value}'")),
         })
     }
-}
-
-/// Whether a frame must be encoded independently or may reference earlier
-/// frames.
-///
-/// A key frame is self-contained and is required when a new receiver joins or
-/// after a stream reset. A delta frame can reference earlier frames and is
-/// normally smaller. Hardware encoders may ignore a key-frame request when
-/// their codec context cannot satisfy it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VideoFrameType {
-    /// Force an IDR/key frame.
-    Key,
-    /// Allow the encoder to emit a predicted frame.
-    Delta,
-}
-
-/// Storage for one video frame.
-///
-/// Hardware textures use BGRA, RGBA, or NV12. Software frames use three
-/// YUV420P/I420 plane buffers. The payload owns shared storage; submitting a
-/// frame does not transfer the caller's allocation or require the caller to
-/// keep a raw pointer alive.
-///
-/// For a hardware frame, the texture must belong to the same
-/// [`crate::graphics::Graphics`] device supplied to [`VideoEncoder::new`]. The
-/// encoder validates that relationship before handing the texture to FFmpeg.
-#[derive(Clone)]
-pub enum VideoFramePayload {
-    /// A D3D11 texture that the encoder can consume directly or convert.
-    D3D11Texture {
-        /// Strong reference to the source texture.
-        ///
-        /// The encoder retains this reference through FFmpeg until the encoded
-        /// frame has been released. Callers can drop their own reference
-        /// immediately after [`VideoEncoder::encode`] returns; a frame rejected
-        /// with `Poll::Pending` has already been dropped by the encoder.
-        texture: Arc<Texture>,
-        /// Texture-array slice containing the image.
-        array_index: u32,
-    },
-    /// A software YUV420P/I420 image in system memory.
-    Software {
-        /// Independent Y, U, and V plane storage.
-        ///
-        /// Each plane must contain at least `stride * rows` bytes. The Y plane
-        /// has `height` rows; the U and V planes each have `height / 2` rows.
-        buffers: [Arc<[u8]>; 3],
-        /// Byte stride of the Y, U, and V planes.
-        ///
-        /// The Y stride must be at least `width`; each chroma stride must be at
-        /// least `width / 2`.
-        strides: [u32; 3],
-    },
-}
-
-/// One video frame submitted to an encoder.
-///
-/// Payload storage remains owned by the frame. Hardware submissions retain an
-/// additional texture reference until every encoder consumer releases it.
-///
-/// ```
-/// use std::sync::Arc;
-///
-/// use nictus_core::{
-///     codec::{VideoFrame, VideoFrameType},
-///     graphics::Texture,
-/// };
-///
-/// fn frame(texture: Arc<Texture>) -> VideoFrame {
-///     VideoFrame::d3d11(VideoFrameType::Delta, texture, 0, 1920, 1080, 16_667, 1_500)
-/// }
-/// ```
-pub struct VideoFrame {
-    /// Requested frame type.
-    pub ty: VideoFrameType,
-    /// Frame width in pixels.
-    pub width: u32,
-    /// Frame height in pixels.
-    pub height: u32,
-    /// Presentation timestamp in microseconds.
-    pub timestamp_us: u64,
-    /// RTP timestamp using the 90 kHz video clock.
-    pub rtp_timestamp: u32,
-    /// Frame payload.
-    pub payload: VideoFramePayload,
-}
-
-impl VideoFrame {
-    /// Creates a D3D11-backed frame.
-    ///
-    /// Hardware encoders require NV12 at the configured output size. The
-    /// software fallback can also download other supported texture formats.
-    ///
-    /// `timestamp_us` is an absolute Unix timestamp; it is used to derive the
-    /// 90 kHz FFmpeg PTS. `rtp_timestamp` is carried separately for RTP
-    /// consumers and is not recalculated here.
-    ///
-    /// ```no_run
-    /// # use std::sync::Arc;
-    /// # use nictus_core::graphics::Texture;
-    /// # use nictus_core::codec::{VideoFrame, VideoFrameType};
-    /// # fn frame(texture: Arc<Texture>) -> VideoFrame {
-    /// VideoFrame::d3d11(
-    ///     VideoFrameType::Delta,
-    ///     texture,
-    ///     0,
-    ///     1920,
-    ///     1080,
-    ///     1_700_000_000_000_000,
-    ///     90_000,
-    /// )
-    /// # }
-    /// ```
-    pub fn d3d11(
-        ty: VideoFrameType,
-        texture: Arc<Texture>,
-        array_index: u32,
-        width: u32,
-        height: u32,
-        timestamp_us: u64,
-        rtp_timestamp: u32,
-    ) -> Self {
-        Self {
-            ty,
-            width,
-            height,
-            timestamp_us,
-            rtp_timestamp,
-            payload: VideoFramePayload::D3D11Texture {
-                texture,
-                array_index,
-            },
-        }
-    }
-
-    /// Creates a YUV420P/I420 frame from three independent plane buffers.
-    ///
-    /// The encoder validates every plane's stride and buffer length when the
-    /// frame is submitted. Each buffer must contain at least `stride * rows`
-    /// bytes, where the chroma plane row count is `height / 2`.
-    ///
-    /// ```no_run
-    /// # use std::sync::Arc;
-    /// # use nictus_core::codec::{VideoFrame, VideoFrameType};
-    /// let buffers = [
-    ///     Arc::<[u8]>::from(vec![0; 1920 * 1080]),
-    ///     Arc::<[u8]>::from(vec![0; 960 * 540]),
-    ///     Arc::<[u8]>::from(vec![0; 960 * 540]),
-    /// ];
-    /// let frame = VideoFrame::i420(
-    ///     VideoFrameType::Key,
-    ///     buffers,
-    ///     [1920, 960, 960],
-    ///     1920,
-    ///     1080,
-    ///     1_700_000_000_000_000,
-    ///     90_000,
-    /// );
-    /// # let _ = frame;
-    /// ```
-    pub fn i420(
-        ty: VideoFrameType,
-        buffers: [Arc<[u8]>; 3],
-        strides: [u32; 3],
-        width: u32,
-        height: u32,
-        timestamp_us: u64,
-        rtp_timestamp: u32,
-    ) -> Self {
-        Self {
-            ty,
-            width,
-            height,
-            timestamp_us,
-            rtp_timestamp,
-            payload: VideoFramePayload::Software { buffers, strides },
-        }
-    }
-}
-
-/// One PCM frame of signed 16-bit samples, interleaved by channel.
-#[derive(Clone, Debug)]
-pub struct AudioFrame {
-    /// Number of samples in each channel.
-    pub frames: usize,
-    /// Number of interleaved channels.
-    pub channels: usize,
-    /// Sample rate in hertz.
-    pub sample_rate: i32,
-    /// Capture time in milliseconds.
-    pub timestamp_ms: i64,
-    /// Interleaved samples.
-    pub samples: Vec<i16>,
 }
 
 /// One FFmpeg codec implementation and its hardware family.
@@ -371,28 +240,28 @@ impl VideoCodec {
         }
     }
 
-    /// Returns the FFmpeg name for this implementation.
+    /// Returns the FFmpeg encoder name for this implementation.
     ///
     /// ```
     /// use nictus_core::codec::{VideoCodec, VideoCodecId};
     ///
     /// let codec = VideoCodec::Nvidia(VideoCodecId::AVC);
     ///
-    /// assert_eq!(codec.codec_name(), "h264_nvenc");
+    /// assert_eq!(codec.encoder_name().to_string(), "h264_nvenc");
     /// ```
-    pub const fn codec_name(&self) -> &'static str {
+    pub const fn encoder_name(&self) -> VideoEncoderName {
         match self {
             Self::Nvidia(id) => match id {
-                VideoCodecId::AV1 => ENCODER_AV1_NVENC,
-                VideoCodecId::HEVC => ENCODER_HEVC_NVENC,
-                VideoCodecId::AVC => ENCODER_AVC_NVENC,
+                VideoCodecId::AV1 => VideoEncoderName::Av1Nvenc,
+                VideoCodecId::HEVC => VideoEncoderName::HevcNvenc,
+                VideoCodecId::AVC => VideoEncoderName::AvcNvenc,
             },
             Self::Qsv(id) => match id {
-                VideoCodecId::AV1 => ENCODER_AV1_QSV,
-                VideoCodecId::HEVC => ENCODER_HEVC_QSV,
-                VideoCodecId::AVC => ENCODER_AVC_QSV,
+                VideoCodecId::AV1 => VideoEncoderName::Av1Qsv,
+                VideoCodecId::HEVC => VideoEncoderName::HevcQsv,
+                VideoCodecId::AVC => VideoEncoderName::AvcQsv,
             },
-            Self::Fallback => ENCODER_AVC_X264,
+            Self::Fallback => VideoEncoderName::AvcX264,
         }
     }
 }
@@ -689,7 +558,9 @@ mod logger {
 ///
 /// The callback may run concurrently from FFmpeg worker threads. Logging must
 /// therefore remain thread-safe, and callers must not assume that the callback
-/// is tied to the lifetime of an individual codec instance.
+/// is tied to the lifetime of an individual codec instance. Each formatted
+/// message is limited to 1023 bytes before being forwarded to `tracing`;
+/// longer FFmpeg diagnostics are truncated.
 ///
 /// ```no_run
 /// nictus_core::codec::set_log_handler();
