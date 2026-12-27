@@ -183,6 +183,7 @@ extern "C"
         NictusCoreVideoCodec codec;
         NictusCoreVideoResolution resolution;
         uint32_t fps;
+        /** Initial target and maximum bitrate; minimum is min(500, bitrate_kbps). */
         uint32_t bitrate_kbps;
     } NictusCoreVideoSettings;
 

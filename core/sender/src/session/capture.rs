@@ -31,7 +31,7 @@ use crate::{
     media::{AudioFrame, AudioFrameView, VideoFrame, VideoFramePayload, VideoFrameType},
     session::{
         MediaPublisher, MediaSession, MediaSessionConfig, MediaSessionError, MediaSessionSignaling,
-        Signal, VideoStreamConfig,
+        VideoStreamConfig,
     },
 };
 
@@ -147,43 +147,6 @@ impl CaptureMediaSession {
     /// ```
     pub fn publisher(&self) -> MediaPublisher {
         self.media.publisher()
-    }
-
-    /// Starts negotiation when this SDK instance is the offerer.
-    ///
-    /// ```no_run
-    /// use nictus_core::session::capture::{CaptureMediaSession, CaptureMediaSessionError};
-    ///
-    /// async fn negotiate(session: &mut CaptureMediaSession) -> Result<(), CaptureMediaSessionError> {
-    ///     session.start().await?;
-    ///     Ok(())
-    /// }
-    /// ```
-    pub async fn start(&mut self) -> Result<()> {
-        self.media.start().await.map_err(Into::into)
-    }
-
-    /// Handles one signaling message received from the application.
-    ///
-    /// ```no_run
-    /// use nictus_core::{
-    ///     session::capture::{CaptureMediaSession, CaptureMediaSessionError},
-    ///     session::{IceCandidate, Signal},
-    /// };
-    ///
-    /// async fn apply(session: &mut CaptureMediaSession) -> Result<(), CaptureMediaSessionError> {
-    ///     session
-    ///         .on_signal(Signal::IceCandidate(IceCandidate {
-    ///             candidate: "candidate:1 1 udp 1 127.0.0.1 5000 typ host".to_owned(),
-    ///             sdp_mid: "0".to_owned(),
-    ///             sdp_mline_index: 0,
-    ///         }))
-    ///         .await?;
-    ///     Ok(())
-    /// }
-    /// ```
-    pub async fn on_signal(&mut self, signal: Signal) -> Result<()> {
-        self.media.on_signal(signal).await.map_err(Into::into)
     }
 
     pub(crate) fn attach(

@@ -422,10 +422,21 @@ impl Nictus {
     ///     codec::VideoCodecId,
     ///     Nictus,
     ///     session::{
-    ///         IceServer, MediaSessionConfig, MediaSessionError, NoopMediaSessionSignaling,
+    ///         IceServer, MediaSessionConfig, MediaSessionError, MediaSessionSignaling, Signal,
     ///         VideoResolution, VideoStreamConfig,
     ///     },
     /// };
+    ///
+    /// struct Signaling;
+    ///
+    /// #[async_trait::async_trait]
+    /// impl MediaSessionSignaling for Signaling {
+    ///     fn on_signal(&self, _signal: Signal) {}
+    ///
+    ///     async fn recv_signal(&self) -> Option<Signal> {
+    ///         std::future::pending().await
+    ///     }
+    /// }
     ///
     /// async fn run(nictus: &Nictus) -> Result<(), MediaSessionError> {
     ///     let mut config = MediaSessionConfig::new(
@@ -437,17 +448,19 @@ impl Nictus {
     ///                 height: 720,
     ///             },
     ///             fps: 60,
+    ///             min_bitrate_kbps: 1_000,
     ///             bitrate_kbps: 8_000,
+    ///             max_bitrate_kbps: 12_000,
     ///         },
     ///     );
     ///     config.ice_servers = vec![IceServer {
     ///         urls: vec!["stun:stun.example.com:3478".to_owned()],
     ///         ..Default::default()
     ///     }];
-    ///     let mut session = nictus
-    ///         .create_media_session(config, NoopMediaSessionSignaling)
+    ///     config.active_offer = true;
+    ///     let session = nictus
+    ///         .create_media_session(config, Signaling)
     ///         .await?;
-    ///     session.start().await?;
     ///     Ok(())
     /// }
     /// ```
@@ -479,9 +492,21 @@ impl Nictus {
     ///     session::capture::{CaptureMediaSessionConfig, CaptureMediaSessionError},
     ///     Nictus,
     ///     session::{
-    ///         MediaSessionConfig, NoopMediaSessionSignaling, VideoResolution, VideoStreamConfig,
+    ///         MediaSessionConfig, MediaSessionSignaling, Signal, VideoResolution,
+    ///         VideoStreamConfig,
     ///     },
     /// };
+    ///
+    /// struct Signaling;
+    ///
+    /// #[async_trait::async_trait]
+    /// impl MediaSessionSignaling for Signaling {
+    ///     fn on_signal(&self, _signal: Signal) {}
+    ///
+    ///     async fn recv_signal(&self) -> Option<Signal> {
+    ///         std::future::pending().await
+    ///     }
+    /// }
     ///
     /// async fn run(
     ///     nictus: &Nictus,
@@ -500,17 +525,18 @@ impl Nictus {
     ///                 height: 1080,
     ///             },
     ///             fps: 60,
+    ///             min_bitrate_kbps: 1_000,
     ///             bitrate_kbps: 12_000,
+    ///             max_bitrate_kbps: 16_000,
     ///         },
     ///     );
-    ///     let mut session = nictus
+    ///     let session = nictus
     ///         .create_capture_media_session(
     ///             config,
     ///             capture,
-    ///             NoopMediaSessionSignaling,
+    ///             Signaling,
     ///         )
     ///         .await?;
-    ///     session.start().await?;
     ///     Ok(())
     /// }
     /// ```

@@ -269,7 +269,9 @@ pub struct NictusCoreVideoSettings {
     pub resolution: NictusCoreVideoResolution,
     /// Maximum output frame rate.
     pub fps: u32,
-    /// Maximum target bitrate in kilobits per second.
+    /// Initial target and maximum bitrate in kilobits per second.
+    ///
+    /// The minimum bitrate is `min(500, bitrate_kbps)`.
     pub bitrate_kbps: u32,
 }
 
@@ -549,7 +551,9 @@ impl TryFrom<NictusCoreRawSessionConfig> for MediaSessionConfig {
                 height: info.settings.resolution.height,
             },
             fps: info.settings.fps,
+            min_bitrate_kbps: info.settings.bitrate_kbps.min(500),
             bitrate_kbps: info.settings.bitrate_kbps,
+            max_bitrate_kbps: info.settings.bitrate_kbps,
         };
 
         if info.ice_servers_size > usize::MAX as u64 {

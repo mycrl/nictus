@@ -1,16 +1,15 @@
 //! One source-agnostic Nictus media session.
 //!
 //! The session owns WebRTC tracks and the signaling state machine.
-//! Applications provide a [`MediaSessionSignaling`] implementation, exchange
-//! the descriptions and candidates produced by [`MediaSession`], and submit
-//! frames through [`MediaPublisher`]. Monitor and window capture is provided
-//! by [`crate::session::capture`].
+//! Applications provide a [`MediaSessionSignaling`] implementation that both
+//! delivers local signals and yields remote signals, and submit frames through
+//! [`MediaPublisher`]. Monitor and window capture is provided by
+//! [`crate::session::capture`].
 
 pub mod capture;
 pub mod encoder;
 
 use std::{
-    mem,
     result::Result as StdResult,
     str::FromStr,
     sync::{
@@ -19,6 +18,7 @@ use std::{
     },
 };
 
+use async_trait::async_trait;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
@@ -47,8 +47,6 @@ use crate::{
     },
     session::encoder::{NictusVideoEncoderFactory, VideoCodecCatalog},
 };
-
-const MIN_VIDEO_BITRATE_BPS: u32 = 500_000;
 
 /// One STUN or TURN server used during ICE.
 pub type IceServer = RTCIceServer;
@@ -98,8 +96,26 @@ pub struct VideoStreamConfig {
     pub resolution: VideoResolution,
     /// Maximum output frame rate.
     pub fps: u32,
-    /// Maximum target bitrate in kilobits per second.
+    /// Minimum video bitrate in kilobits per second.
+    pub min_bitrate_kbps: u32,
+    /// Initial target bitrate in kilobits per second.
+    ///
+    /// This value is used as WebRTC's initial estimate and encoder bitrate
+    /// before congestion control adjusts the rate within the configured range.
     pub bitrate_kbps: u32,
+    /// Maximum video bitrate in kilobits per second.
+    pub max_bitrate_kbps: u32,
+}
+
+impl VideoStreamConfig {
+    fn bitrate_range_bps(&self) -> Option<(u32, u32, u32)> {
+        let min = self.min_bitrate_kbps.checked_mul(1_000)?;
+        let start = self.bitrate_kbps.checked_mul(1_000)?;
+        let max = self.max_bitrate_kbps.checked_mul(1_000)?;
+
+        (min > 0 && min <= start && start <= max && max <= i32::MAX as u32)
+            .then_some((min, start, max))
+    }
 }
 
 /// Which part of an offer/answer exchange a description represents.
@@ -162,8 +178,10 @@ pub enum MediaSessionError {
     #[error("video FPS must be greater than zero")]
     InvalidFps,
 
-    /// The output bitrate is zero.
-    #[error("video bitrate must be greater than zero")]
+    /// The video bitrate range is empty or exceeds WebRTC's bitrate limit.
+    #[error(
+        "video bitrates must be non-zero, satisfy min <= bitrate <= max, and fit WebRTC's bitrate range"
+    )]
     InvalidBitrate,
 
     /// The selected encoder implementation does not match the session codec.
@@ -197,6 +215,10 @@ pub struct MediaSessionConfig {
     pub id: String,
     /// Selected video stream configuration.
     pub video: VideoStreamConfig,
+    /// Whether this peer creates and sends the initial WebRTC offer.
+    ///
+    /// When `false`, the session waits for a remote offer and answers it.
+    pub active_offer: bool,
     /// Whether to create and advertise an outgoing audio track.
     pub audio_enabled: bool,
     /// ICE servers supplied by the application.
@@ -212,8 +234,6 @@ pub struct MediaSessionConfig {
     /// The SDK default prioritizes frame dropping over queue growth and enables
     /// faster bandwidth probing after congestion clears.
     pub field_trials: Option<RTCFieldTrials>,
-    /// Optional send-side bandwidth constraints.
-    pub bitrate_settings: Option<RTCBitrateSettings>,
     /// Exact encoder implementation, or automatic selection when `None`.
     pub encoder_implementation: Option<EncoderImplementation>,
 }
@@ -237,7 +257,9 @@ impl MediaSessionConfig {
     ///             height: 1080,
     ///         },
     ///         fps: 60,
+    ///         min_bitrate_kbps: 1_000,
     ///         bitrate_kbps: 8_000,
+    ///         max_bitrate_kbps: 12_000,
     ///     },
     /// );
     /// config.audio_enabled = true;
@@ -247,12 +269,12 @@ impl MediaSessionConfig {
         Self {
             id: id.into(),
             video,
+            active_offer: false,
             audio_enabled: false,
             ice_servers: Vec::new(),
             ice_candidate_pool_size: 4,
             pacer_burst_interval_ms: None,
             field_trials: Some(Self::default_field_trials()),
-            bitrate_settings: None,
             encoder_implementation: None,
         }
     }
@@ -287,7 +309,7 @@ impl MediaSessionConfig {
             return Err(MediaSessionError::InvalidFps);
         }
 
-        if self.video.bitrate_kbps == 0 {
+        if self.video.bitrate_range_bps().is_none() {
             return Err(MediaSessionError::InvalidBitrate);
         }
 
@@ -362,30 +384,40 @@ impl From<PeerConnectionState> for MediaSessionState {
 /// Implementations must be thread-safe because signaling, state, and error
 /// notifications can originate from asynchronous SDK work. Callbacks should
 /// hand off work to the application runtime instead of blocking.
+#[async_trait]
 pub trait MediaSessionSignaling: Send + Sync + 'static {
     /// Receives a signaling message generated by the SDK.
     ///
     /// Deliver this message through the application's signaling transport. When
-    /// the SDK answers a remote offer, the callback receives
-    /// [`Signal::Answer`]. Local ICE candidates produce
+    /// the session creates an offer or answers a remote offer, the callback
+    /// receives the corresponding description. Local ICE candidates produce
     /// [`Signal::IceCandidate`]. Callers must not block this callback.
-    ///
-    /// This is the output direction. Remote messages go to
-    /// [`MediaSession::on_signal`], not back to this callback.
     ///
     /// ```no_run
     /// use nictus_core::session::{MediaSessionSignaling, Signal};
     ///
     /// struct Signaling;
     ///
+    /// #[async_trait::async_trait]
     /// impl MediaSessionSignaling for Signaling {
     ///     fn on_signal(&self, signal: Signal) {
     ///         // Forward the signal through an application-owned channel.
     ///         println!("{signal:?}");
     ///     }
+    ///
+    ///     async fn recv_signal(&self) -> Option<Signal> {
+    ///         std::future::pending().await
+    ///     }
     /// }
     /// ```
     fn on_signal(&self, signal: Signal);
+
+    /// Waits for the next remote signaling message.
+    ///
+    /// The session polls this method in the background and applies offers,
+    /// answers, and ICE candidates as they arrive. Return `None` when the
+    /// application's signaling input is closed.
+    async fn recv_signal(&self) -> Option<Signal>;
 
     /// Receives media-stream state changes.
     #[allow(unused_variables)]
@@ -394,14 +426,6 @@ pub trait MediaSessionSignaling: Send + Sync + 'static {
     /// Receives asynchronous media or connection failures.
     #[allow(unused_variables)]
     fn on_error(&self, message: &str) {}
-}
-
-/// Signaling implementation that ignores all callbacks.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct NoopMediaSessionSignaling;
-
-impl MediaSessionSignaling for NoopMediaSessionSignaling {
-    fn on_signal(&self, _signal: Signal) {}
 }
 
 type InputHandler = dyn Fn(InputMessage) + Send + Sync;
@@ -602,12 +626,16 @@ pub struct MediaSession {
     host_cursor: HostCursorPublisher,
     input_handler: Arc<Mutex<Option<Arc<InputHandler>>>>,
     graphics: Arc<Graphics>,
-    peer: RTCPeerConnection,
-    remote_description: bool,
-    pending_candidates: Vec<IceCandidate>,
+    peer: Arc<RTCPeerConnection>,
+    signaling_worker: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl MediaSession {
+    /// Returns the underlying WebRTC peer connection.
+    pub fn peer(&self) -> &RTCPeerConnection {
+        &self.peer
+    }
+
     /// Returns the configuration used to create this stream.
     ///
     /// ```no_run
@@ -721,127 +749,14 @@ impl MediaSession {
     {
         *self.input_handler.lock() = Some(Arc::new(handler));
     }
-
-    /// Starts negotiation when this SDK instance is the offerer.
-    ///
-    /// The generated offer is delivered through
-    /// [`MediaSessionSignaling::on_signal`].
-    ///
-    /// ```no_run
-    /// use nictus_core::session::{MediaSession, MediaSessionError};
-    ///
-    /// async fn negotiate(session: &mut MediaSession) -> Result<(), MediaSessionError> {
-    ///     session.start().await?;
-    ///     Ok(())
-    /// }
-    /// ```
-    pub async fn start(&mut self) -> Result<()> {
-        let offer = self.peer.create_offer().await?;
-        self.peer.set_local_description(offer.clone()).await?;
-        self.signaling.on_signal(Signal::Offer(offer));
-
-        tracing::info!(
-            target: "rtc",
-            session_id = %self.config.id,
-            "WebRTC offer created and delivered"
-        );
-
-        Ok(())
-    }
-
-    /// Handles one signaling message received from the application.
-    ///
-    /// It applies answers and ICE candidates, or creates and applies an answer
-    /// when the application supplied an offer.
-    ///
-    /// ICE candidates that arrive before a remote offer or answer are queued
-    /// and applied after that description succeeds. Only one remote description
-    /// is accepted for the lifetime of this session.
-    ///
-    /// This is the input direction. Messages produced while handling the input
-    /// are delivered through [`MediaSessionSignaling::on_signal`].
-    ///
-    /// ```no_run
-    /// use nictus_core::session::{IceCandidate, MediaSession, MediaSessionError, Signal};
-    ///
-    /// async fn apply(session: &mut MediaSession) -> Result<(), MediaSessionError> {
-    ///     session
-    ///         .on_signal(Signal::IceCandidate(IceCandidate {
-    ///             candidate: "candidate:1 1 udp 1 127.0.0.1 5000 typ host".to_owned(),
-    ///             sdp_mid: "0".to_owned(),
-    ///             sdp_mline_index: 0,
-    ///         }))
-    ///         .await?;
-    ///     Ok(())
-    /// }
-    /// ```
-    pub async fn on_signal(&mut self, signal: Signal) -> Result<()> {
-        match signal {
-            Signal::Offer(offer) => {
-                if self.remote_description {
-                    return Err(MediaSessionError::RemoteDescriptionAlreadySet);
-                }
-
-                self.apply_remote_description(offer).await?;
-                let answer = self.peer.create_answer().await?;
-                self.peer.set_local_description(answer.clone()).await?;
-                self.signaling.on_signal(Signal::Answer(answer));
-
-                tracing::info!(
-                    target: "rtc",
-                    session_id = %self.config.id,
-                    "remote WebRTC offer applied and answer delivered"
-                );
-            }
-            Signal::Answer(answer) => {
-                if self.remote_description {
-                    return Err(MediaSessionError::RemoteDescriptionAlreadySet);
-                }
-
-                self.apply_remote_description(answer).await?;
-
-                tracing::info!(
-                    target: "rtc",
-                    session_id = %self.config.id,
-                    "remote WebRTC answer applied"
-                );
-            }
-            Signal::IceCandidate(candidate) => {
-                if self.remote_description {
-                    self.peer().add_ice_candidate(candidate).await?;
-                } else {
-                    self.pending_candidates.push(candidate);
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    async fn apply_remote_description(&mut self, description: SessionDescription) -> Result<()> {
-        if description.sdp.is_empty() {
-            return Err(MediaSessionError::EmptySdp);
-        }
-
-        self.peer.set_remote_description(description).await?;
-
-        self.remote_description = true;
-
-        for candidate in mem::take(&mut self.pending_candidates) {
-            self.peer().add_ice_candidate(candidate).await?;
-        }
-
-        Ok(())
-    }
-
-    fn peer(&self) -> &RTCPeerConnection {
-        &self.peer
-    }
 }
 
 impl Drop for MediaSession {
     fn drop(&mut self) {
         self.publisher.active.store(false, Ordering::Release);
+        if let Some(task) = self.signaling_worker.take() {
+            task.abort();
+        }
 
         tracing::info!(
             target: "nictus",
@@ -907,9 +822,9 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
 /// Creates one source-agnostic media session.
 ///
 /// Media submitted before WebRTC reports the peer connection as connected is
-/// discarded. Remote signals are passed to [`MediaSession::on_signal`]. Signals
-/// produced while handling them are
-/// delivered through [`MediaSessionSignaling::on_signal`].
+/// discarded. Remote signals are read through
+/// [`MediaSessionSignaling::recv_signal`], and local signals are delivered
+/// through [`MediaSessionSignaling::on_signal`].
 ///
 /// Applications that own frame production use this path through
 /// [`Nictus::create_media_session`](crate::Nictus::create_media_session).
@@ -932,17 +847,22 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
 ///
 /// struct Signaling;
 ///
+/// #[async_trait::async_trait]
 /// impl MediaSessionSignaling for Signaling {
 ///     fn on_signal(&self, signal: Signal) {
 ///         // Deliver this through the application's signaling transport.
 ///         println!("{signal:?}");
+///     }
+///
+///     async fn recv_signal(&self) -> Option<Signal> {
+///         std::future::pending().await
 ///     }
 /// }
 ///
 /// # async fn run() -> Result<(), MediaSessionError> {
 /// nictus_core::initialize();
 /// let nictus = Nictus::new()?;
-/// let config = MediaSessionConfig::new(
+/// let mut config = MediaSessionConfig::new(
 ///     "custom-source",
 ///     VideoStreamConfig {
 ///         codec: VideoCodecId::AVC,
@@ -951,17 +871,17 @@ impl RTCPeerConnectionObserver for MediaSessionObserver {
 ///             height: 1080,
 ///         },
 ///         fps: 60,
+///         min_bitrate_kbps: 1_000,
 ///         bitrate_kbps: 8_000,
+///         max_bitrate_kbps: 12_000,
 ///     },
 /// );
+/// config.active_offer = true;
 /// let mut media_session = nictus
 ///     .create_media_session(config, Signaling)
 ///     .await?;
 /// let publisher = media_session.publisher();
 /// // Publish a `nictus_core::media::VideoFrame` with `publisher.publish_video`.
-/// // Call `media_session.start().await?` instead when this side is the offerer.
-/// // Forward every remote signal to the SDK:
-/// // media_session.on_signal(signal).await?;
 /// drop(media_session);
 /// # Ok(())
 /// # }
@@ -974,12 +894,19 @@ pub async fn create_media_session<H>(
 where
     H: MediaSessionSignaling + 'static,
 {
+    let session_id = config.id.clone();
+
     config.validate()?;
     config.select_encoder(&graphics)?;
 
+    let (min_bitrate_bps, start_bitrate_bps, max_bitrate_bps) = config
+        .video
+        .bitrate_range_bps()
+        .ok_or(MediaSessionError::InvalidBitrate)?;
+
     tracing::info!(
         target: "nictus",
-        session_id = %config.id,
+        session_id = %session_id,
         config = ?config,
         video = ?config.video,
         ice_servers = config.ice_servers.len(),
@@ -994,11 +921,6 @@ where
         .transpose()?
         .map(Arc::new);
 
-    let ice_candidate_pool_size = config.ice_candidate_pool_size;
-    let pacer_burst_interval_ms = config.pacer_burst_interval_ms;
-    let field_trials = config.field_trials.clone();
-    let bitrate_settings = config.bitrate_settings;
-    let encoder_implementation = config.encoder_implementation;
     let media_active = Arc::new(AtomicBool::new(false));
     let publisher = MediaPublisher::new(
         video_track.clone(),
@@ -1011,7 +933,7 @@ where
     let host_cursor = HostCursorPublisher::new(&input_channels);
 
     let observer = MediaSessionObserver {
-        session_id: Arc::from(config.id.as_str()),
+        session_id: Arc::from(session_id.as_str()),
         signaling: signaling.clone(),
         media_active,
         input_handler: input_handler.clone(),
@@ -1020,15 +942,15 @@ where
 
     let mut rtc_configuration = RTCConfigurationBuilder::default()
         .set_ice_servers(config.ice_servers.clone())
-        .set_ice_candidate_pool_size(ice_candidate_pool_size)
-        .set_pacer_burst_interval_ms(pacer_burst_interval_ms);
+        .set_ice_candidate_pool_size(config.ice_candidate_pool_size)
+        .set_pacer_burst_interval_ms(config.pacer_burst_interval_ms);
 
-    if let Some(field_trials) = field_trials {
-        rtc_configuration = rtc_configuration.set_field_trials(field_trials);
+    if let Some(ref field_trials) = config.field_trials {
+        rtc_configuration = rtc_configuration.set_field_trials(field_trials.clone());
     }
 
     let rtc = rtc_configuration.build();
-    let encoder_factory = encoder_implementation.map(|codec| {
+    let encoder_factory = config.encoder_implementation.map(|codec| {
         Box::new(NictusVideoEncoderFactory::new(
             codec,
             config.video.codec,
@@ -1036,18 +958,20 @@ where
         )) as Box<dyn IVideoEncoderFactory>
     });
 
-    let peer = RTCPeerConnection::new(
+    let peer = Arc::new(RTCPeerConnection::new(
         &rtc,
         RTCVideoCodecFactories {
             encoder: encoder_factory,
             ..Default::default()
         },
         observer,
-    )?;
+    )?);
 
-    if let Some(settings) = bitrate_settings
-        && !peer.set_bitrate(settings)
-    {
+    if !peer.set_bitrate(RTCBitrateSettings {
+        min_bitrate_bps: Some(min_bitrate_bps),
+        start_bitrate_bps: Some(start_bitrate_bps),
+        max_bitrate_bps: Some(max_bitrate_bps),
+    }) {
         return Err(RTCError::SetBitrateFailed.into());
     }
 
@@ -1056,23 +980,55 @@ where
             .await?;
     }
 
-    let max_bitrate_bps = config.video.bitrate_kbps.saturating_mul(1000);
     peer.add_video_track(
         video_track.as_ref().clone(),
         "stream",
         VideoSenderParameters {
-            min_bitrate_bps: max_bitrate_bps.min(MIN_VIDEO_BITRATE_BPS),
             max_bitrate_bps,
             max_framerate: f64::from(config.video.fps),
+            min_bitrate_bps,
         },
     )
     .await?;
+
+    if config.active_offer {
+        let offer = peer.create_offer().await?;
+        peer.set_local_description(offer.clone()).await?;
+        signaling.on_signal(Signal::Offer(offer));
+
+        tracing::info!(
+            target: "rtc",
+            session_id = %session_id,
+            "WebRTC offer created and delivered"
+        );
+    }
+
+    let signaling_worker = {
+        let peer = peer.clone();
+        let signaling = signaling.clone();
+
+        Some(tokio::spawn(async move {
+            while let Some(signal) = signaling.recv_signal().await {
+                if let Err(error) = poll_signaling(&session_id, &peer, &signaling, signal).await {
+                    tracing::error!(
+                        target: "rtc",
+                        session_id = %session_id,
+                        %error,
+                        "failed to apply remote WebRTC signal"
+                    );
+
+                    signaling.on_error(&error.to_string());
+                }
+            }
+        }))
+    };
 
     tracing::info!(
         target: "nictus",
         session_id = %config.id,
         video = ?config.video,
-        encoder = ?encoder_implementation,
+        encoder = ?config.encoder_implementation,
+        active_offer = config.active_offer,
         "media session started"
     );
 
@@ -1084,7 +1040,41 @@ where
         input_handler,
         graphics,
         peer,
-        remote_description: false,
-        pending_candidates: Vec::new(),
+        signaling_worker,
     })
+}
+
+async fn poll_signaling(
+    session_id: &str,
+    peer: &RTCPeerConnection,
+    signaling: &Arc<dyn MediaSessionSignaling>,
+    signal: Signal,
+) -> Result<()> {
+    match signal {
+        Signal::Offer(offer) => {
+            peer.set_remote_description(offer).await?;
+
+            let answer = peer.create_answer().await?;
+            peer.set_local_description(answer.clone()).await?;
+            signaling.on_signal(Signal::Answer(answer));
+
+            tracing::info!(
+                target: "rtc",
+                session_id = %session_id,
+                "remote WebRTC offer applied and answer delivered"
+            );
+        }
+        Signal::Answer(answer) => {
+            peer.set_remote_description(answer).await?;
+
+            tracing::info!(
+                target: "rtc",
+                session_id = %session_id,
+                "remote WebRTC answer applied"
+            );
+        }
+        Signal::IceCandidate(candidate) => peer.add_ice_candidate(candidate).await?,
+    }
+
+    Ok(())
 }

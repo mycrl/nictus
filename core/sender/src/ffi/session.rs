@@ -13,7 +13,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 use windows::{
     Win32::{
         Foundation::HANDLE,
@@ -81,14 +81,20 @@ enum RawSessionCommand {
 
 struct RawSessionSignaling {
     observer: Arc<CoreObserver>,
+    signals: AsyncMutex<mpsc::UnboundedReceiver<Signal>>,
 }
 
+#[async_trait::async_trait]
 impl MediaSessionSignaling for RawSessionSignaling {
     fn on_signal(&self, signal: Signal) {
         self.observer.emit(
             EventPayload::new(NictusCoreEventKind::Signal, NictusCoreStatus::Ok)
                 .with_signal(signal),
         );
+    }
+
+    async fn recv_signal(&self) -> Option<Signal> {
+        self.signals.lock().await.recv().await
     }
 
     fn on_state_change(&self, state: crate::session::MediaSessionState) {
@@ -557,8 +563,10 @@ impl RawSessionWorker {
         };
 
         tokio_runtime.block_on(async move {
+            let (signal_tx, signal_rx) = mpsc::unbounded_channel();
             let signaling = RawSessionSignaling {
                 observer: observer.clone(),
+                signals: AsyncMutex::new(signal_rx),
             };
 
             let media = match runtime.nictus.create_media_session(config, signaling).await {
@@ -624,7 +632,7 @@ impl RawSessionWorker {
                             break;
                         };
 
-                        state.execute(command, &observer).await;
+                        state.execute(command, &observer, &signal_tx).await;
                     }
                     _ = cursor_heartbeat.tick() => {
                         state.publish_cursor_visibility();
@@ -670,21 +678,42 @@ impl RawSessionRuntime {
         })
     }
 
-    async fn execute(&mut self, command: RawSessionCommand, observer: &CoreObserver) {
+    async fn execute(
+        &mut self,
+        command: RawSessionCommand,
+        observer: &CoreObserver,
+        signals: &mpsc::UnboundedSender<Signal>,
+    ) {
         match command {
             RawSessionCommand::Start => {
-                if let Err(error) = self.media.start().await {
+                let offer = match self.media.peer().create_offer().await {
+                    Ok(offer) => offer,
+                    Err(error) => {
+                        observer.emit_error(
+                            NictusCoreStatus::InternalError,
+                            format!("failed to create raw media offer: {error}"),
+                        );
+
+                        return;
+                    }
+                };
+
+                if let Err(error) = self.media.peer().set_local_description(offer.clone()).await {
                     observer.emit_error(
                         NictusCoreStatus::InternalError,
-                        format!("failed to start raw media session: {error}"),
+                        format!("failed to apply raw media offer: {error}"),
                     );
+
+                    return;
                 }
+
+                self.media.signaling().on_signal(Signal::Offer(offer));
             }
             RawSessionCommand::Signal(signal) => {
-                if let Err(error) = self.media.on_signal(signal).await {
+                if signals.send(signal).is_err() {
                     observer.emit_error(
-                        NictusCoreStatus::InternalError,
-                        format!("failed to apply signal: {error}"),
+                        NictusCoreStatus::Closed,
+                        "failed to queue remote signal: session signaling is closed",
                     );
                 }
             }

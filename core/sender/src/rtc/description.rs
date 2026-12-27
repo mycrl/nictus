@@ -378,50 +378,50 @@ impl RTCPeerConnection {
         kind: SetDescriptionKind,
         desc: RTCSessionDescription,
     ) -> Result<(), SetDescriptionError> {
-        let sdp = CString::new(desc.sdp).map_err(SetDescriptionError::NulError)?;
-        let desc = crate::cxx::RTCSessionDescription {
-            type_: match desc.kind {
-                RTCSessionDescriptionType::Offer => {
-                    crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeOffer
-                }
-                RTCSessionDescriptionType::PrAnswer => {
-                    crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypePrAnswer
-                }
-                RTCSessionDescriptionType::Answer => {
-                    crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeAnswer
-                }
-                RTCSessionDescriptionType::Rollback => {
-                    crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeRollback
-                }
-            },
-            sdp: sdp.as_ptr().cast(),
-        };
-
         let (sender, receiver) = channel();
-        let ctx = Box::into_raw(Box::new(Some(sender)));
 
-        if kind == SetDescriptionKind::Local {
-            unsafe {
-                crate::cxx::rtc_set_local_description(
-                    self.as_ptr().cast_mut(),
-                    std::ptr::from_ref(&desc).cast_mut(),
-                    Some(set_description_callback),
-                    ctx.cast(),
-                )
+        {
+            let sdp = CString::new(desc.sdp).map_err(SetDescriptionError::NulError)?;
+            let desc = crate::cxx::RTCSessionDescription {
+                type_: match desc.kind {
+                    RTCSessionDescriptionType::Offer => {
+                        crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeOffer
+                    }
+                    RTCSessionDescriptionType::PrAnswer => {
+                        crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypePrAnswer
+                    }
+                    RTCSessionDescriptionType::Answer => {
+                        crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeAnswer
+                    }
+                    RTCSessionDescriptionType::Rollback => {
+                        crate::cxx::RTCSessionDescriptionType::RTCSessionDescriptionTypeRollback
+                    }
+                },
+                sdp: sdp.as_ptr().cast(),
             };
-        } else {
-            unsafe {
-                crate::cxx::rtc_set_remote_description(
-                    self.as_ptr().cast_mut(),
-                    std::ptr::from_ref(&desc).cast_mut(),
-                    Some(set_description_callback),
-                    ctx.cast(),
-                )
-            };
+
+            let ctx = Box::into_raw(Box::new(Some(sender)));
+
+            if kind == SetDescriptionKind::Local {
+                unsafe {
+                    crate::cxx::rtc_set_local_description(
+                        self.as_ptr().cast_mut(),
+                        std::ptr::from_ref(&desc).cast_mut(),
+                        Some(set_description_callback),
+                        ctx.cast(),
+                    )
+                };
+            } else {
+                unsafe {
+                    crate::cxx::rtc_set_remote_description(
+                        self.as_ptr().cast_mut(),
+                        std::ptr::from_ref(&desc).cast_mut(),
+                        Some(set_description_callback),
+                        ctx.cast(),
+                    )
+                };
+            }
         }
-
-        // The native boundary copies the SDP before returning.
-        drop(sdp);
 
         receiver
             .await
@@ -477,28 +477,30 @@ impl RTCPeerConnection {
         &self,
         candidate: RTCIceCandidate,
     ) -> Result<(), AddIceCandidateError> {
-        let sdp = CString::new(candidate.candidate).map_err(AddIceCandidateError::NulError)?;
-        let sdp_mid = CString::new(candidate.sdp_mid).map_err(AddIceCandidateError::NulError)?;
-        let candidate = crate::cxx::RTCIceCandidate {
-            candidate: sdp.as_ptr().cast(),
-            sdp_mid: sdp_mid.as_ptr().cast(),
-            sdp_mline_index: candidate.sdp_mline_index as i32,
-        };
-
         let (sender, receiver) = channel();
-        let ctx = Box::into_raw(Box::new(sender));
 
-        unsafe {
-            crate::cxx::rtc_add_ice_candidate(
-                self.as_ptr().cast_mut(),
-                std::ptr::from_ref(&candidate).cast_mut(),
-                Some(add_ice_candidate_callback),
-                ctx.cast(),
-            )
-        };
+        {
+            let sdp = CString::new(candidate.candidate).map_err(AddIceCandidateError::NulError)?;
+            let sdp_mid =
+                CString::new(candidate.sdp_mid).map_err(AddIceCandidateError::NulError)?;
 
-        drop(sdp);
-        drop(sdp_mid);
+            let candidate = crate::cxx::RTCIceCandidate {
+                candidate: sdp.as_ptr().cast(),
+                sdp_mid: sdp_mid.as_ptr().cast(),
+                sdp_mline_index: candidate.sdp_mline_index as i32,
+            };
+
+            let ctx = Box::into_raw(Box::new(sender));
+
+            unsafe {
+                crate::cxx::rtc_add_ice_candidate(
+                    self.as_ptr().cast_mut(),
+                    std::ptr::from_ref(&candidate).cast_mut(),
+                    Some(add_ice_candidate_callback),
+                    ctx.cast(),
+                )
+            };
+        }
 
         receiver
             .await

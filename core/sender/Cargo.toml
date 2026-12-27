@@ -7,6 +7,7 @@ edition = "2024"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+async-trait = "0.1.95"
 cpal = "0.18.2"
 ffmpeg-sys-next = "9.1.1"
 futures = { version = "0.3.34", features = ["alloc"] }
