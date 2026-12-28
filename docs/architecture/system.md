@@ -27,7 +27,7 @@ Nictus has four cooperating planes:
 | Browser SDK           | `core/receiver/src/index.ts`           |
 | Browser media session | `core/receiver/src/media/session.ts`   |
 | Gateway protocol      | `gateway/src/lib.rs`                   |
-| Agent application     | `app/agent/src/main.rs`, `app/agent/src/config.rs` |
+| Agent application     | `app/agent/src/main.rs`, `app/agent/src/configure.rs`, `app/agent/src/service/` |
 | Broker application    | `app/broker/src/transport.rs`                     |
 | Console application   | `app/console/src/services/gateway.ts`             |
 
@@ -37,9 +37,8 @@ Nictus has four cooperating planes:
 
 The reusable implementation lives in `core/sender` and `core/receiver`. The reference applications compose those SDKs:
 
-- `app/agent` loads a TOML configuration file, registers optional desktop
-  capture and a catalog of launchable games, reconnects, and runs at most one
-  active session.
+- `app/agent` loads a JSON configuration file, registers monitor and launchable
+  game sources, reconnects, and delegates monitor sessions to Core.
 - `app/broker` maintains online Agents, target-session occupancy, ICE
   configuration, and signaling bridges.
 - `app/console` owns the Agent-node/desktop-and-game-card UI, input attachment,
@@ -55,22 +54,29 @@ One `Nictus` instance owns one `Arc<Graphics>`. Desktop capture, GPU conversion,
 
 ### Transport-Neutral Core Types
 
-`core::session` defines its own `Signal`, `SessionInfo`, and `VideoSettings`. Core does not depend on Gateway or protorpc. Applications adapt Gateway values into core values and back.
+`core::session` defines its own `Signal`, `MediaSessionConfig`, and
+`VideoStreamConfig`, while frames and textures live in `core::media`. Core does
+not depend on Gateway or protorpc. Applications adapt Gateway values into core
+values and back.
 
 ## Implementation
 
-The Agent registers optional desktop capabilities and a catalog of games
-through one Gateway WebSocket. Each game declares its own video capabilities
-and either WGC window capture or an Unreal bridge. A desktop session captures
-the primary monitor without launching a process. A game session launches only
-the selected game and owns that process for the session lifetime. WGC games use
-an Agent-owned `Nictus` and capture only the game window; bridge games keep
-capture and media in the Unreal process. The Console selects one desktop or game
-card and requests a session with its advertised settings.
+The Agent registers configured monitor and game Sources through one Gateway
+WebSocket. Each Source declares its own supported codecs, resolutions, frame
+rates, and bitrates. A monitor session captures the selected display through an
+Agent-owned Core runtime without launching a process. A game session launches
+the selected executable, correlates its named-pipe bridge by PID, and keeps
+capture and media inside the game process. The named pipe carries only startup
+configuration and WebRTC signaling. The Console selects one monitor or game card
+and requests a session with its advertised settings.
 
 The Browser receiver normally acts as the WebRTC offerer. Its offer reaches the Agent through the Broker signaling bridge. `CaptureMediaSession::on_signal` applies the remote description, generates an answer, sets the local description, and emits the answer and local ICE candidates through the application's `MediaSessionSignaling` implementation.
 
-The native media path uses Windows Graphics Capture, reusable NV12 texture slots, D3D11 Video Processor format conversion, a WebRTC video adapter, and an injected FFmpeg encoder factory. The browser consumes the decoded track through `MediaStreamTrackProcessor` and presents it with WebGPU on an application-provided canvas.
+The native media path uses Windows Graphics Capture, a reusable NV12 texture
+pool, D3D11 Video Processor format conversion, a WebRTC video adapter, and an
+injected FFmpeg encoder factory. The browser consumes the decoded track through
+`MediaStreamTrackProcessor` and presents it with WebGPU on an application-provided
+canvas.
 
 System audio is captured from the Windows output loopback, resampled by FFmpeg, chunked as interleaved S16 PCM, and submitted to the WebRTC audio track.
 

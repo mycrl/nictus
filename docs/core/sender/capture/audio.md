@@ -91,8 +91,8 @@ Invalid sample data, conversion failure, or worker termination disables further 
 | Collaborator                        | Interaction                                              |
 | ----------------------------------- | -------------------------------------------------------- |
 | `AudioConverter`                    | Resamples, changes channel count, and emits fixed chunks |
-| `DesktopAudioSink`                  | Copies chunk samples into codec `AudioFrame`             |
-| `MediaSessionMedia`                 | Submits the PCM frame to the WebRTC audio track          |
+| `DesktopAudioSink`                  | Copies `AudioFrameView` into owned `media::AudioFrame`   |
+| `MediaPublisher`                    | Publishes the PCM frame to the WebRTC audio track        |
 | `list_audio_devices` / Agent config | Select a named or default endpoint                       |
 
 ## Invariants and Failure Handling

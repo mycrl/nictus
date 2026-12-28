@@ -17,7 +17,8 @@ pacing, texture-slot behavior, capture timestamps, or capture shutdown.
 - Create and control one WGC monitor or window capture session.
 - Run the WGC message loop and WinRT apartment on a dedicated thread.
 - Drop excess source or in-flight frames without building latency.
-- Convert the current WGC texture directly into a graphics slot.
+- Create and own the NV12 `TexturePool` used for capture output.
+- Convert the current WGC texture directly into a pool texture.
 - Invoke a non-blocking `VideoFrameSink`.
 
 ## Source Map
@@ -25,7 +26,7 @@ pacing, texture-slot behavior, capture timestamps, or capture shutdown.
 | Item                             | Path                                   |
 | -------------------------------- | -------------------------------------- |
 | Public capture target types      | `core/sender/src/capture/video.rs`     |
-| Texture-slot conversion          | `core/sender/src/graphics/texture_slots.rs` |
+| Texture-pool conversion          | `core/sender/src/media/texture_pool.rs` |
 | Hardware converter               | `core/sender/src/convert/video.rs`     |
 | Capture frame sink               | `core/sender/src/session/capture.rs`   |
 
@@ -48,7 +49,10 @@ The limiter:
 
 ### Drop the Newest Frame on Slot Exhaustion
 
-`TextureSlots::prepare` atomically reserves a slot before conversion. If no slot is available, the WGC handler drops the current/newest source frame. It does not wait, queue, or evict a texture still owned by encoding or WebRTC.
+`TexturePool::prepare` atomically reserves a slot before conversion. If no slot is available, the WGC handler drops the current/newest source frame. It does not wait, queue, or evict a texture still owned by encoding or WebRTC.
+
+`VideoCapture` creates this pool from the supplied shared `Graphics`, output
+dimensions, and NV12 format. Callers do not construct or pass a `TexturePool`.
 
 ## Implementation
 
@@ -69,12 +73,13 @@ metadata.
 owned by the supplied process identifiers and returns the largest matching
 window. `WindowId` wraps its `HWND`; `WindowInfo` adds title, process ID, and
 current dimensions. `CaptureInfo::Window(WindowInfo)` combines that identity
-with window metadata. Agent WGC sessions use the launched game's Job Object
+with window metadata. Callers that capture a process-owned window can use that
 process tree as the lookup set.
 
 ### Capture Startup
 
-`VideoCapture::start()`:
+`VideoCapture::new` validates the output frame rate and creates the private
+texture pool. `VideoCapture::start()`:
 
 1. Rejects an already running capture.
 2. Stops any previous control.
@@ -101,7 +106,7 @@ The WGC color format is BGRA8.
 WGC frame
   -> frame limiter
   -> read WGC timestamp
-  -> TextureSlots::prepare(raw texture)
+  -> TexturePool::prepare(raw texture)
   -> reserve one slot or drop
   -> D3D11 Video Processor convert to NV12
   -> VideoCapturedFrame
@@ -121,7 +126,7 @@ The sink call is wrapped in `catch_unwind`. A panic is reported as `VideoCapture
 | Collaborator                  | Interaction                                           |
 | ----------------------------- | ----------------------------------------------------- |
 | `capture::initialize_runtime` | Keeps process WinRT available                         |
-| `TextureSlots`                | Reserves and owns the output texture slot             |
+| `VideoCapture`                | Owns and populates its private `TexturePool`          |
 | `HardwareConverter`           | D3D11 Video Processor scaling and BGRA/RGBA-to-NV12 conversion |
 | `session::capture::CaptureVideoSink` | Assigns Unix/RTP timestamps and submits the frame |
 | librtc / FFmpeg               | Retains texture ownership through encoding            |
@@ -149,6 +154,6 @@ require user validation on Windows.
 
 ## Related Documents
 
-- [Texture slots and ownership](../graphics/textures.md)
+- [Textures and pools](../media/textures.md)
 - [Video conversion](../convert/video.md)
 - [Capture media session](../sdk/capture-session.md)

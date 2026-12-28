@@ -14,7 +14,7 @@
     },
     "workspaces": [
         "./app/console",
-        "./gateway",
+        "./crates/gateway",
         "./core/receiver"
     ],
     "devDependencies": {

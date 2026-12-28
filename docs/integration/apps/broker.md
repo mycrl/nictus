@@ -5,14 +5,14 @@
 ## Read This When
 
 Read this page before changing Broker startup arguments, HTTP/WebSocket routes,
-TLS, ICE servers, Agent timeouts, desktop/game occupancy, or session validation.
+TLS, ICE configuration, Agent timeouts, source validation, or session validation.
 
 ## Responsibilities
 
 - Serve Console static files and application routes.
 - Expose Console and Agent WebSocket endpoints.
-- Maintain in-memory Agent, target occupancy, session, and Console event state.
-- Validate desktop/game capabilities and session requests.
+- Maintain in-memory Agent, source, session, and Console event state.
+- Validate Source capabilities and session requests.
 - Bridge Gateway signaling between Console and Agent.
 - Remove disconnected or timed-out Agents.
 - Optionally terminate HTTPS/WSS.
@@ -25,7 +25,8 @@ TLS, ICE servers, Agent timeouts, desktop/game occupancy, or session validation.
 | Agent/session registry       | `app/broker/src/service.rs`   |
 | WebSocket connection manager | `app/broker/src/transport.rs` |
 | Axum-to-Gateway transport    | `app/broker/src/socket.rs`    |
-| Gateway services             | `gateway/src/broker.rs`       |
+| Gateway services             | `crates/gateway/src/broker.rs` |
+| Gateway protocol types       | `crates/gateway/src/lib.rs`    |
 | Container image              | `app/broker/Dockerfile`       |
 
 ## Design
@@ -34,15 +35,15 @@ TLS, ICE servers, Agent timeouts, desktop/game occupancy, or session validation.
 
 The Broker is configured from command-line arguments:
 
-| Argument          | Default          | Purpose                                     |
-| ----------------- | ---------------- | ------------------------------------------- |
-| `--bind`          | `127.0.0.1:8080` | HTTP/HTTPS listen address                   |
-| `--console-dir`   | Required         | Built Console directory                     |
-| `--ice-servers`   | `[]`             | JSON array shared by both peers             |
-| `--tls-cert`      | None             | PEM certificate chain; requires `--tls-key` |
-| `--tls-key`       | None             | PEM private key; requires `--tls-cert`      |
-| `--log-filter`    | `broker=info`    | Tracing filter                              |
-| `--agent-timeout` | `35`             | Seconds before an inactive Agent is removed |
+| Argument          | Default                     | Purpose                                     |
+| ----------------- | --------------------------- | ------------------------------------------- |
+| `--bind`          | `127.0.0.1:8080`            | HTTP/HTTPS listen address                   |
+| `--console-dir`   | Required                    | Built Console directory                     |
+| `--ice-server`    | None                        | JSON object shared by both peers             |
+| `--tls-cert`      | None                        | PEM certificate chain; requires `--tls-key` |
+| `--tls-key`       | None                        | PEM private key; requires `--tls-cert`      |
+| `--log-filter`    | `broker=info,protorpc=warn` | Tracing filter                              |
+| `--agent-timeout` | `35`                        | Seconds before an inactive Agent is removed |
 
 ### Basic Startup
 
@@ -87,33 +88,33 @@ docker run --rm --publish 8443:8443 \
   --tls-key /certs/broker-key.pem
 ```
 
-ICE servers are passed with the same `--ice-servers` JSON argument used by the
-native executable.
+ICE configuration is passed with the same `--ice-server` JSON argument used by
+the native executable.
 
 ### ICE Server Configuration
 
-`--ice-servers` accepts a JSON array using the Gateway `RTCIceServer` fields:
+`--ice-server` accepts one JSON object using the Gateway `RTCIceServer` fields.
+Multiple endpoints that share the same username and credential can be placed in
+its `urls` array:
 
 ```powershell
 broker `
   --console-dir ./dist/broker/console `
-  --ice-servers '[{"urls":["stun:stun.example.com:3478"]}]'
+  --ice-server '{"urls":["stun:stun.example.com:3478"]}'
 ```
 
 For TURN:
 
 ```json
-[
-    {
-        "urls": ["turn:turn.example.com:3478"],
-        "username": "user",
-        "credential": "secret"
-    }
-]
+{
+    "urls": ["turn:turn.example.com:3478"],
+    "username": "user",
+    "credential": "secret"
+}
 ```
 
-The same list is placed in each session record and becomes the peer
-configuration for both Console and Agent.
+The same configuration is placed in the Broker-to-Agent session request header
+and the Broker-to-Console response header.
 
 ### TLS
 
@@ -144,7 +145,8 @@ certificate warning.
 | Route                   | Purpose                          |
 | ----------------------- | -------------------------------- |
 | `GET /`                 | Console entry                    |
-| `GET /stream/{session}` | Console stream application route |
+| `GET /stream`           | Console stream application route |
+| `GET /stream/{session}` | Console nested stream route      |
 | `/assets/*`             | Built Console assets             |
 | `/api/console/stream`   | Console Gateway WebSocket        |
 | `/api/agent/stream`     | Agent Gateway WebSocket          |
@@ -161,32 +163,51 @@ shutdown.
 
 `Service` owns one `RwLock<Registry>` containing:
 
-- Agents by assigned UUID.
+- Agents by their Agent-generated identifiers.
 - Consoles by numeric connection ID.
 - Sessions by assigned UUID.
 
 Agent liveness is updated by heartbeats. A five-second maintenance loop removes
-Agents whose `last_seen` exceeds `--agent-timeout`.
+Agents whose `last_seen` exceeds `--agent-timeout`. WebSocket Ping/Pong control
+frames are also sent periodically by the Broker and are handled by the
+WebSocket layer, independently from Gateway binary messages. Disconnect and
+timeout removal broadcast an `unspecified` Agent state so Consoles refresh their
+Agent list.
+
+The Registry also owns each Agent's live session status. Opening a session
+reserves the Agent and broadcasts `AgentState.status_code = occupied`; finishing
+or failing that session restores `status_code = available`. An Agent
+registration starts as `available`; disconnect and timeout events publish
+`unspecified`. Host system-state heartbeats only update `systemStatus`, so an
+Agent heartbeat cannot overwrite Broker-managed `status_code`.
 
 ### Session Validation
 
-The Broker rejects a session when:
+The Console sends `agentId`, `sourceId`, `codec`, `resolution`, `frameRate`,
+`minBitrateKbps`, `bitrateKbps`, and `maxBitrateKbps` in the `OpenSession`
+request header. The Broker rejects a session when:
 
-- FPS, bitrate, width, or height is zero.
+- Any identifier is empty, the frame rate is zero, a bitrate is zero, the range
+  does not satisfy `min <= target <= max`, or a resolution dimension is zero.
 - The Agent is unknown or has no attached transport.
-- Desktop is not advertised by the Agent, or the selected game is not in its
-  inventory.
+- The selected Source is not exposed by the Agent.
+- The codec, resolution, frame rate, or target bitrate is not listed in that
+  Source's advertised capabilities.
 - The Agent already has an active session.
-- Codec, resolution, or FPS is outside the selected target's capabilities.
 
-Valid sessions receive the Broker ICE list and are bridged to the Agent Gateway
-stream.
+Agent registration is rejected unless every advertised Source has a non-empty
+codec list and non-empty lists of positive resolutions, frame rates, and
+bitrates.
 
-An Agent may advertise desktop and multiple games, but the Broker permits only
-one active session per Agent. Desktop and games share that slot; another target
-cannot start until the active session closes. When a session is reserved or
-released, the Broker adds or clears `Agent.activeSession`, including its
-selected `SessionTarget`, and broadcasts `agentUpdated`.
+Valid sessions receive the Broker ICE configuration in both session headers.
+The signaling stream itself carries only SDP and ICE events.
+
+An Agent may advertise multiple Sources, but the Broker permits only one active
+session per Agent. Another Source cannot start until the active session stream
+closes. Active session details are Broker-internal and are not exposed through
+a `ListSessions` RPC; Consoles receive only `AgentState.status_code`.
+The availability check and reservation are performed under the same registry
+write lock, so two simultaneous Console requests cannot both acquire the Agent.
 
 ### Media Boundary
 
@@ -205,9 +226,9 @@ control-plane events use HTTP/WebSocket.
 
 - TLS certificate and key must be supplied together.
 - The reference Broker allows one active session per Agent.
-- Switching between desktop and games requires closing the current session
-  first.
-- Session requests cannot bypass advertised capabilities.
+- Switching between Sources requires closing the current session first.
+- Session requests cannot bypass a Source's advertised codec, resolution,
+  frame-rate, and bitrate lists.
 - Agent disconnect or timeout removes associated sessions.
 - Media remains peer-to-peer.
 

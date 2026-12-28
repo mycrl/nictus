@@ -123,4 +123,4 @@ Texture ownership changes require hardware video validation by the user and nati
 
 - [ABI, peer, and signaling](abi-peer.md)
 - [Codec C bridge](codec-bridge.md)
-- [Textures and slots](../graphics/textures.md)
+- [Textures and pools](../media/textures.md)

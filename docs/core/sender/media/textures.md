@@ -1,6 +1,6 @@
-# Textures and Slots
+# Textures and Pools
 
-> Graphics texture leases decouple a WGC frame callback from downstream encoding; a reusable slot pool bounds in-flight frames and drops new work when full instead of increasing latency.
+> Media texture leases decouple a WGC frame callback from downstream encoding; a reusable `TexturePool` bounds in-flight frames and drops new work when full instead of increasing latency.
 
 ## Read This When
 
@@ -18,8 +18,8 @@ Read this page before changing texture formats, conversion targets, slot counts,
 
 | Item                           | Path                                   |
 | ------------------------------ | -------------------------------------- |
-| Texture and frame buffer types | `core/sender/src/graphics/mod.rs`           |
-| Slot pool                      | `core/sender/src/graphics/texture_slots.rs` |
+| Texture and frame buffer types | `core/sender/src/media/texture.rs`           |
+| Texture pool                   | `core/sender/src/media/texture_pool.rs`       |
 | D3D11 Video Processor converter| `core/sender/src/convert/video.rs`          |
 | WGC producer                   | `core/sender/src/capture/video.rs`     |
 
@@ -39,7 +39,7 @@ The slot stays occupied until the final `Arc<Texture>` and therefore the final `
 
 ### Bounded In-Flight Frames
 
-`DEFAULT_VIDEO_SLOT_COUNT` is 8. `TextureSlots::prepare` performs an atomic compare-and-exchange on each slot before conversion:
+`DEFAULT_VIDEO_TEXTURE_POOL_CAPACITY` is 8. `TexturePool::prepare` performs an atomic compare-and-exchange on each internal slot before conversion:
 
 ```text
 false -> true  = reservation succeeds
@@ -50,13 +50,18 @@ The caller drops the source frame on `Ok(None)`. It never waits or evicts a live
 
 ### Reusable Conversion Target
 
-The slot pool preallocates single-mip, single-sample, default-usage textures with render-target and shader-resource bind flags. For capture it normally creates NV12 targets at the configured session resolution.
+`TexturePool` preallocates single-mip, single-sample, default-usage textures with
+render-target and shader-resource bind flags. For capture it normally creates
+NV12 targets at the configured session resolution.
+
+`VideoCapture` owns this pool. Its public constructor accepts output dimensions
+and the shared `Graphics`, then creates the pool internally.
 
 ## Implementation
 
 ### Slot Creation
 
-`TextureSlots::new` validates non-zero dimensions and slot count. NV12 requires even width and height.
+`TexturePool::new` validates non-zero dimensions and slot count. NV12 requires even width and height.
 
 It creates one `HardwareConverter` and shares that converter among slots. The
 converter mutex serializes D3D11 Video Processor conversion while allowing the
@@ -89,7 +94,7 @@ For WebRTC native frames, Rust transfers an `Arc<Texture>` owner through the C A
 
 | Collaborator            | Ownership relationship                               |
 | ----------------------- | ---------------------------------------------------- |
-| WGC                     | Borrows its own raw frame, then creates a slot lease |
+| WGC                     | Borrows its own raw frame, then acquires a `Texture` |
 | Desktop sink            | Receives `Arc<Texture>` in the captured frame        |
 | WebRTC media conversion | Converts texture lease to opaque native owner        |
 | FFmpeg hardware frame   | Retains texture through an FFmpeg buffer owner       |
@@ -118,7 +123,7 @@ Texture lifetime and hardware video behavior require runtime validation by the u
 
 ## Related Documents
 
-- [Graphics](graphics.md)
+- [Graphics](../graphics/graphics.md)
 - [Video capture](../capture/video.md)
 - [Encoder backends](../codec/encoder-backends.md)
 - [WebRTC media conversion](../rtc/tracks-media.md)

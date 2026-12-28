@@ -1,14 +1,21 @@
-mod broker;
-mod config;
-mod game;
-mod session;
+//! Nictus Agent executable.
+//!
+//! The process loads its JSON configuration, initializes logging and Core, then
+//! maintains one Gateway connection to the Broker. `Service` registers the
+//! configured monitor and game sources, serves session requests, and owns each
+//! media session until the Console closes it or the transport fails.
 
-use anyhow::Result;
-use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
+mod configure;
+mod service;
+
+use anyhow::{Result, anyhow};
+use clap::Parser;
+use tracing::level_filters::LevelFilter;
+use tracing_subscriber::{Layer, filter::Targets, layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::{
-    broker::BrokerService,
-    config::{Config, ConfigCommand, LogOutput},
+    configure::{Config, LogTarget},
+    service::Service,
 };
 
 /// Requests the high-performance NVIDIA GPU through the NVIDIA Optimus driver
@@ -27,39 +34,53 @@ pub static NvOptimusEnablement: u32 = 1;
 #[used]
 pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 
+#[derive(Debug, Parser)]
+struct Args {
+    /// Path to the JSON Agent configuration file.
+    #[clap(long, default_value = "./agent.json")]
+    config: String,
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    let command = ConfigCommand::parse();
-    let config = Config::load(&command.path)?;
+    let args = Args::parse();
+    let config = Config::load(&args.config).await?;
 
     if config.log.enabled {
-        match config.log.output {
-            LogOutput::Stdio => tracing_subscriber::registry()
+        let filter = Targets::new()
+            .with_default(config.log.level)
+            .with_target("protorpc", config.log.level.min(LevelFilter::WARN));
+
+        match config.log.target {
+            LogTarget::Stdio => tracing_subscriber::registry()
                 .with(
                     tracing_subscriber::fmt::layer()
                         .with_ansi(true)
                         .with_writer(std::io::stderr)
-                        .with_filter(config.log.filter),
+                        .with_filter(filter),
                 )
                 .init(),
-            LogOutput::Eventlog => tracing_subscriber::registry()
-                .with(tracing_layer_win_eventlog::EventLogLayer::new(&format!(
-                    "NictusAgent-{}",
-                    config.name
-                ))?)
+            LogTarget::Eventlog => tracing_subscriber::registry()
+                .with(
+                    tracing_layer_win_eventlog::EventLogLayer::new(&format!(
+                        "NictusAgent-{}",
+                        config.name
+                    ))?
+                    .with_filter(filter),
+                )
                 .init(),
         }
     }
 
+    if !nictus_core::initialize() {
+        return Err(anyhow!("failed to initialize core"));
+    }
+
     tracing::info!(
         agent = %config.name,
-        config = %command.path.display(),
+        config = %args.config,
         "Nictus agent starting"
     );
 
-    let result = BrokerService::run(config).await;
-
-    nictus_core::shutdown();
-
-    result
+    Service::new(config)?.run().await
 }

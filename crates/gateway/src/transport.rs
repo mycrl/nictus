@@ -13,6 +13,7 @@ use futures_util::{
 };
 
 use protorpc::{
+    async_trait,
     result::IoResult,
     routers::Routes,
     transport::{IOStream, Transport as RpcTransport},
@@ -21,7 +22,7 @@ use protorpc::{
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     sync::{
-        mpsc::{Receiver, Sender, UnboundedSender, channel, unbounded_channel},
+        mpsc::{Receiver, UnboundedSender, channel, unbounded_channel},
         watch,
     },
 };
@@ -33,8 +34,8 @@ use tokio_yamux::{Config as YamuxConfig, Control, Session as YamuxSession};
 /// Each received item becomes a contiguous byte range in the gateway input
 /// stream. Each item passed to [`Transport::send`] must be transmitted in call
 /// order without splitting, dropping, or reordering it.
-#[cfg(not(target_arch = "wasm32"))]
-#[protorpc::async_trait]
+#[cfg_attr(target_family = "wasm", async_trait(?Send))]
+#[cfg_attr(not(target_family = "wasm"), async_trait)]
 pub trait Transport: Send + Sync + 'static {
     /// Receives the next binary frame, or `None` after EOF.
     async fn receive(&self) -> io::Result<Option<Vec<u8>>>;
@@ -43,67 +44,20 @@ pub trait Transport: Send + Sync + 'static {
     async fn send(&self, data: Vec<u8>) -> io::Result<()>;
 }
 
-/// Physical binary transport supplied by the application.
-///
-/// WebAssembly transports run on the JavaScript event loop and therefore do
-/// not require `Send`.
-#[cfg(target_arch = "wasm32")]
-#[protorpc::async_trait(?Send)]
-pub trait Transport: 'static {
-    /// Receives the next binary frame, or `None` after EOF.
-    async fn receive(&self) -> io::Result<Option<Vec<u8>>>;
-
-    /// Sends one binary frame.
-    async fn send(&self, data: Vec<u8>) -> io::Result<()>;
-}
-
-/// Opaque protorpc transport returned by a gateway connection.
-#[derive(Clone)]
-pub struct AgentTransport {
-    inner: Arc<dyn RpcTransport>,
-}
-
-impl AgentTransport {
-    fn new<T>(transport: T) -> Self
-    where
-        T: RpcTransport + 'static,
-    {
-        Self {
-            inner: Arc::new(transport),
-        }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[protorpc::async_trait]
-impl RpcTransport for AgentTransport {
-    async fn create_stream(&self, id: u128) -> IoResult<IOStream> {
-        self.inner.create_stream(id).await
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-#[protorpc::async_trait(?Send)]
-impl RpcTransport for AgentTransport {
-    async fn create_stream(&self, id: u128) -> IoResult<IOStream> {
-        self.inner.create_stream(id).await
-    }
-}
-
 /// One gateway-owned yamux connection.
-pub struct GatewayConnection {
+pub struct Endpoint {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     routes: Arc<Routes>,
-    transport: AgentTransport,
+    transport: YamuxTransport,
     driver: AbortHandle,
     done: watch::Receiver<bool>,
 }
 
-impl GatewayConnection {
+impl Endpoint {
     /// Starts a client-side yamux connection over one physical transport.
     ///
     /// This constructor must be called from an active Tokio runtime.
-    pub fn client<T>(transport: T) -> io::Result<Self>
+    pub fn client<T>(transport: T) -> Self
     where
         T: Transport,
     {
@@ -113,31 +67,31 @@ impl GatewayConnection {
     /// Starts a server-side yamux connection over one physical transport.
     ///
     /// This constructor must be called from an active Tokio runtime.
-    pub fn server<T>(transport: T) -> io::Result<Self>
+    pub fn server<T>(transport: T) -> Self
     where
         T: Transport,
     {
         Self::new(transport, true)
     }
 
-    fn new<T>(transport: T, server: bool) -> io::Result<Self>
+    fn new<T>(transport: T, server: bool) -> Self
     where
         T: Transport,
     {
-        let io = TransportIo::new(Arc::new(transport))?;
+        let stream = TransportStream::new(Arc::new(transport));
         let mut session = if server {
-            YamuxSession::new_server(io, YamuxConfig::default())
+            YamuxSession::new_server(stream, YamuxConfig::default())
         } else {
-            YamuxSession::new_client(io, YamuxConfig::default())
+            YamuxSession::new_client(stream, YamuxConfig::default())
         };
 
-        let rpc = YamuxTransport::new(session.control());
+        let transport = YamuxTransport::new(session.control());
         let routes = Arc::new(Routes::new());
         let driver_routes = routes.clone();
         let (driver, registration) = AbortHandle::new_pair();
         let (done, done_receiver) = watch::channel(false);
 
-        spawn_task(async move {
+        crate::spawn(async move {
             let _ = Abortable::new(
                 async move {
                     while let Some(stream) = session.next().await {
@@ -156,19 +110,20 @@ impl GatewayConnection {
                 registration,
             )
             .await;
+
             done.send_replace(true);
         });
 
-        Ok(Self {
+        Self {
             routes,
-            transport: AgentTransport::new(rpc),
+            transport,
             driver,
             done: done_receiver,
-        })
+        }
     }
 
     /// Returns the opaque multiplexed transport used by gateway services.
-    pub fn transport(&self) -> AgentTransport {
+    pub fn transport(&self) -> YamuxTransport {
         self.transport.clone()
     }
 
@@ -199,14 +154,15 @@ impl GatewayConnection {
     }
 }
 
-impl Drop for GatewayConnection {
+impl Drop for Endpoint {
     fn drop(&mut self) {
         self.driver.abort();
     }
 }
 
+/// Yamux-backed protorpc transport.
 #[derive(Clone)]
-struct YamuxTransport {
+pub struct YamuxTransport {
     control: Control,
 }
 
@@ -216,8 +172,8 @@ impl YamuxTransport {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[protorpc::async_trait]
+#[cfg_attr(target_family = "wasm", async_trait(?Send))]
+#[cfg_attr(not(target_family = "wasm"), async_trait)]
 impl RpcTransport for YamuxTransport {
     async fn create_stream(&self, _id: u128) -> IoResult<IOStream> {
         let stream = self
@@ -231,22 +187,7 @@ impl RpcTransport for YamuxTransport {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-#[protorpc::async_trait(?Send)]
-impl RpcTransport for YamuxTransport {
-    async fn create_stream(&self, _id: u128) -> IoResult<IOStream> {
-        let stream = self
-            .control
-            .clone()
-            .open_stream()
-            .await
-            .map_err(|error| io::Error::other(error.to_string()))?;
-
-        Ok(stream.into())
-    }
-}
-
-struct TransportIo {
+struct TransportStream {
     input: Receiver<Vec<u8>>,
     output: UnboundedSender<Vec<u8>>,
     buffer: Vec<u8>,
@@ -255,8 +196,8 @@ struct TransportIo {
     write_task: AbortHandle,
 }
 
-impl TransportIo {
-    fn new<T>(transport: Arc<T>) -> io::Result<Self>
+impl TransportStream {
+    fn new<T>(transport: Arc<T>) -> Self
     where
         T: Transport,
     {
@@ -267,11 +208,23 @@ impl TransportIo {
         let read_transport = transport.clone();
         let write_transport = transport;
 
-        spawn_task(async move {
-            let _ = Abortable::new(pump_input(read_transport, input), read_registration).await;
+        crate::spawn(async move {
+            let _ = Abortable::new(
+                async move {
+                    while let Some(data) = read_transport.receive().await? {
+                        if !data.is_empty() && input.send(data).await.is_err() {
+                            return Ok(());
+                        }
+                    }
+
+                    Ok::<(), io::Error>(())
+                },
+                read_registration,
+            )
+            .await;
         });
 
-        spawn_task(async move {
+        crate::spawn(async move {
             let _ = Abortable::new(
                 async move {
                     while let Some(data) = output_receiver.recv().await {
@@ -285,25 +238,25 @@ impl TransportIo {
             .await;
         });
 
-        Ok(Self {
+        Self {
             input: input_receiver,
             output,
             buffer: Vec::new(),
             offset: 0,
             read_task,
             write_task,
-        })
+        }
     }
 }
 
-impl Drop for TransportIo {
+impl Drop for TransportStream {
     fn drop(&mut self) {
         self.read_task.abort();
         self.write_task.abort();
     }
 }
 
-impl AsyncRead for TransportIo {
+impl AsyncRead for TransportStream {
     fn poll_read(
         mut self: Pin<&mut Self>,
         context: &mut Context<'_>,
@@ -311,7 +264,9 @@ impl AsyncRead for TransportIo {
     ) -> Poll<io::Result<()>> {
         if self.offset < self.buffer.len() {
             let count = (self.buffer.len() - self.offset).min(buffer.remaining());
+
             buffer.put_slice(&self.buffer[self.offset..self.offset + count]);
+
             self.offset += count;
 
             return Poll::Ready(Ok(()));
@@ -330,7 +285,7 @@ impl AsyncRead for TransportIo {
     }
 }
 
-impl AsyncWrite for TransportIo {
+impl AsyncWrite for TransportStream {
     fn poll_write(
         self: Pin<&mut Self>,
         _context: &mut Context<'_>,
@@ -350,37 +305,4 @@ impl AsyncWrite for TransportIo {
     fn poll_shutdown(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<io::Result<()>> {
         Poll::Ready(Ok(()))
     }
-}
-
-async fn pump_input<T>(transport: Arc<T>, output: Sender<Vec<u8>>) -> io::Result<()>
-where
-    T: Transport,
-{
-    while let Some(data) = transport.receive().await? {
-        if data.is_empty() {
-            continue;
-        }
-
-        if output.send(data).await.is_err() {
-            return Ok(());
-        }
-    }
-
-    Ok(())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn spawn_task<F>(future: F)
-where
-    F: std::future::Future<Output = ()> + Send + 'static,
-{
-    tokio::spawn(future);
-}
-
-#[cfg(target_arch = "wasm32")]
-fn spawn_task<F>(future: F)
-where
-    F: std::future::Future<Output = ()> + 'static,
-{
-    wasm_bindgen_futures::spawn_local(future);
 }

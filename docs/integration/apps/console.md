@@ -8,9 +8,9 @@ Read this page before changing Console routes, stream URL parameters, Gateway re
 
 ## Responsibilities
 
-- Display live Agent nodes with optional desktop and game cards.
-- Respect the selected desktop or game target's codec, resolution, and
-  frame-rate capabilities.
+- Display live Agent nodes and their configured monitor/game Sources.
+- Respect the selected Source's capabilities, including its codec,
+  resolution, frame rate, and bitrate choices.
 - Navigate to a stream session with explicit settings.
 - Create Gateway and `@nictus/core` runtime objects.
 - Supply the canvas required by the SDK.
@@ -36,7 +36,7 @@ The Console has no persistent server-side configuration file. Configuration is
 split between:
 
 - The Broker origin that served the application.
-- Agent and per-game capabilities returned by Gateway.
+- Agent Sources and capability lists returned by Gateway.
 - Stream URL query parameters.
 - In-page controls.
 
@@ -53,26 +53,32 @@ No separate Console signaling endpoint is required.
 
 ### Stream URL Parameters
 
-| Parameter | Values or meaning                |
-| --------- | -------------------------------- |
-| `agent`   | Selected Agent ID                |
-| `target`  | `desktop` or `game`              |
-| `game`    | Required when `target=game`      |
-| `codec`   | `h264`, `hevc`, or `av1`         |
-| `width`   | Positive output width            |
-| `height`  | Positive output height           |
-| `fps`     | Positive frame rate              |
-| `bitrate` | Positive bitrate ceiling in kbps |
+| Parameter | Values or meaning          |
+| --------- | -------------------------- |
+| `agent`   | Selected Agent ID          |
+| `source`  | Selected Capture Source ID |
+| `bitrate` | Selected target in kbps    |
+| `codec`   | `avc`, `hevc`, or `av1`    |
+| `width`   | Positive output width      |
+| `height`  | Positive output height     |
+| `fps`     | Positive frame rate        |
 
 Example:
 
 ```text
-/stream?agent=<id>&target=desktop&codec=h264&width=1920&height=1080&fps=60&bitrate=3000
-/stream?agent=<id>&target=game&game=<id>&codec=av1&width=1920&height=1080&fps=60&bitrate=8000
+/stream?agent=<id>&source=desktop&bitrate=4000&codec=avc&width=1920&height=1080&fps=60
+/stream?agent=<id>&source=game-a&bitrate=8000&codec=av1&width=1920&height=1080&fps=60
 ```
 
-The Agent page generates this URL only from the selected desktop or game
-target's advertised capabilities. A desktop URL must not include `game`.
+The Agent page generates this URL from the selected codec, resolution, frame
+rate, and target bitrate advertised by a Source.
+
+The Stream page treats the selected bitrate as the target and derives the
+encoder range before opening the session. The minimum is one third of the
+target, clamped to 1–4 Mbps and capped by the target. The maximum is also the
+target, so congestion control may adapt downward but never exceed the selected
+quality budget. The resulting `minBitrateKbps`, `bitrateKbps`, and
+`maxBitrateKbps` are sent unchanged through Gateway, Broker, and Agent to Core.
 
 ### Runtime Settings
 
@@ -115,19 +121,23 @@ and does not depend on shader-specific behavior.
 - Reconnects with bounded exponential backoff.
 - Replaces stale Gateway and session-service instances if the transport closes.
 
-Local outbound WebSocket bytes are queued until the socket opens.
+Local outbound WebSocket bytes are queued until the socket opens. The Broker
+sends WebSocket Ping control frames for keepalive; browsers answer those frames
+with Pong automatically, outside the Gateway binary stream.
 
 ### Agent Discovery
 
-The Agents page consumes `AgentList`, `AgentOnline`, `AgentUpdated`, and
-`AgentOffline` events. Each Agent node renders an optional desktop card followed
-by its game cards. Game cards show an integration badge; desktop is marked as
-the desktop target. Both expose output settings and a stream action.
+The Agents page fetches the Agent list on load and refreshes it every five
+seconds. The subscription carries current state snapshots and later
+`AgentEvent` changes. Each Agent node renders its `Source` cards; each Source
+card selects a codec, resolution, frame rate, and target bitrate from the
+values advertised for that Source.
 
-`Agent.activeSession` drives occupancy. When desktop or one game is active, that
-card is marked running and every other card on the same Agent is disabled until
-the session closes. The Broker broadcasts `AgentUpdated` whenever occupancy
-changes, so multiple open Consoles converge on the same state.
+Each `AgentEvent` carries `systemStatus` and the Broker-owned `statusCode` enum.
+An Agent with `statusCode = occupied` displays an in-use badge and disables its
+Source launch controls. The status code is advisory UI state: if two Consoles
+race before either receives the event, the Broker still admits only one
+`OpenSession` request and the other Console receives an error.
 
 ### Stream Creation
 
@@ -166,11 +176,10 @@ Lock state through media events.
 ## Invariants and Failure Handling
 
 - Discovery and stream choices use real Agent capabilities.
-- Settings come from the selected desktop capabilities or
-  `AgentGame.capabilities`.
+- Settings come from the selected `Source.capabilities`, including a bitrate
+  listed by that profile.
 - The Console does not invent codecs, resolutions, frame rates, or statistics.
-- An Agent node permits one running desktop or game card; the Broker enforces
-  the same invariant independently of the UI.
+- The Broker permits one active session per Agent independently of the UI.
 - The application owns output DOM lifecycle; the SDK owns media binding.
 - Input remains disabled until explicitly enabled by the user.
 - Session creation failure removes generated output elements.

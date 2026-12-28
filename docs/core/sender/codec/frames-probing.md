@@ -17,7 +17,8 @@ Read this page before changing media frame storage, timing fields, codec identif
 
 | Item                  | Path                               |
 | --------------------- | ---------------------------------- |
-| Frame and codec types | `core/sender/src/codec/mod.rs`     |
+| Public frame types    | `core/sender/src/media/`            |
+| Codec types           | `core/sender/src/codec/mod.rs`      |
 | Encoder facade        | `core/sender/src/codec/encoder.rs` |
 | Runtime probe cache   | `core/sender/src/codec/mod.rs`     |
 | Codec catalog         | `core/sender/src/session/encoder.rs` |
@@ -27,6 +28,9 @@ Read this page before changing media frame storage, timing fields, codec identif
 ### Codec Identity and Backend Identity
 
 `VideoCodecId` identifies the bitstream: AV1, AVC/H.264, or HEVC/H.265.
+
+`VideoEncoderName` is the canonical external encoder identifier serialized in
+configuration and mapped to the FFmpeg encoder name.
 
 `VideoCodec` identifies an implementation family:
 
@@ -61,9 +65,13 @@ The encoder adapter derives FFmpeg PTS from `timestamp_us * 90 / 1000`.
 
 ### Frame Construction
 
-`VideoFrame::d3d11` and `VideoFrame::i420` create payloads without transferring away the caller's shared storage. Submitting a frame passes the `VideoFrame` by value.
+`VideoFrame` is constructed directly with public fields. Its `D3D11Texture`
+and `Software` payloads retain shared storage without transferring it away from
+the caller. Submitting a frame passes the `VideoFrame` by value.
 
-`AudioFrame` stores frame count, channels, sample rate, millisecond timestamp, and interleaved `i16` samples.
+`media::AudioFrame` owns an interleaved S16 PCM submission frame.
+`media::AudioFrameView<'a>` borrows the fixed-size converter output passed
+through capture and conversion callbacks without copying its samples.
 
 ### Runtime Probe
 
@@ -98,7 +106,7 @@ The WebRTC adapter copies bytes into an `Arc` before returning them across the c
 
 | Collaborator     | Interaction                                         |
 | ---------------- | --------------------------------------------------- |
-| `graphics::Texture` | Supplies hardware frame storage and device identity |
+| `media::Texture`    | Supplies hardware frame storage and device identity |
 | Encoder backends | Consume one payload family and produce packets      |
 | WebRTC adapter   | Converts frame metadata and copies packet output    |
 | Session config   | Chooses an implementation from catalog results      |
@@ -127,4 +135,4 @@ Codec availability must be validated on the target GPU and FFmpeg build by the u
 
 - [Encoder backends](encoder-backends.md)
 - [WebRTC encoder adapter](webrtc-adapter.md)
-- [Textures](../graphics/textures.md)
+- [Textures and pools](../media/textures.md)

@@ -71,11 +71,11 @@ The build script can clone `depot_tools` automatically. It can also install
 
 When console input is enabled, the
 [usbip-win2](https://github.com/vadimgrn/usbip-win2) client and its signed UDE
-driver are required. Set `input = true` under `[capture.monitor]` in `agent.toml`
+driver are required. Set `"input": true` on a monitor source in `agent.json`
 before starting the Agent:
 
 ```powershell
-agent.exe --config D:\Nictus\agent.toml
+agent.exe --config D:\Nictus\agent.json
 ```
 
 Nictus starts a loopback USB/IP server and connects it with `usbip.exe`.
@@ -198,12 +198,13 @@ dist/
   manifest.json
 ```
 
-The Agent directory contains the standalone `agent.exe`, `agent.toml`, and the
+The Agent directory contains the standalone `agent.exe`, `agent.json`, and the
 runtime DLLs it loads directly from its directory. The Agent reads
-`agent.toml` beside its executable by default; `--config` selects another path.
+`./agent.json` from its working directory by default; `--config` selects another
+path.
 Distribution staging copies the template from
-[`app/agent/agent.toml`](../app/agent/agent.toml) and preserves an existing
-`dist/agent/agent.toml` on later builds. The Agent has no Windows service,
+[`app/agent/agent.json`](../app/agent/agent.json) and preserves an existing
+`dist/agent/agent.json` on later builds. The Agent has no Windows service,
 installer, or child worker executable.
 
 The Unreal directory contains the installable `NictusCore` Plugin plus its C

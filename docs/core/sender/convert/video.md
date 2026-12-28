@@ -19,8 +19,8 @@ Read this page before changing color formats, color spaces, scaling, D3D11 video
 | Item                                | Path                                         |
 | ----------------------------------- | -------------------------------------------- |
 | Hardware, download, and CPU helpers | `core/sender/src/convert/video.rs`           |
-| Shared D3D11 device and textures    | `core/sender/src/graphics/mod.rs`            |
-| Reusable texture slots              | `core/sender/src/graphics/texture_slots.rs`  |
+| Shared D3D11 device                 | `core/sender/src/graphics/mod.rs`            |
+| Media textures and reusable pools   | `core/sender/src/media/`                     |
 | Software encoder                    | `core/sender/src/codec/encoder/Fallback.rs`  |
 
 ## Design
@@ -121,8 +121,8 @@ Source and target textures must be non-zero, single-mip, single-sample,
 `D3D11_USAGE_DEFAULT` resources. NV12 target dimensions must be even. Texture
 slots provide both render-target and shader-resource bind flags.
 
-`TextureSlots::new` creates one `HardwareConverter` and shares it among all
-pooled slots. `TextureSlots::prepare` holds the converter mutex while converting
+`TexturePool::new` creates one `HardwareConverter` and shares it among all
+pooled textures. `TexturePool::prepare` holds the converter mutex while converting
 and then flushes the shared immediate context. `Texture::convert_to_raw`
 performs the same validation and conversion for a caller-owned target texture.
 
@@ -149,7 +149,7 @@ pointers.
 | ------------------ | ------------------------------------------------------------- |
 | `Graphics`         | Owns the shared D3D11 device, context, and adapter             |
 | WGC                | Supplies BGRA capture texture                                  |
-| `TextureSlots`     | Provides reusable NV12 targets and serializes converter access |
+| `TexturePool`      | Provides reusable NV12 targets and serializes converter access |
 | NVENC/QSV          | Consume the resulting NV12 texture directly                    |
 | Software encoder   | Downloads NV12 with `to_buffer`, then converts NV12 to I420    |
 | `TextureDownloader` | Provides the same download operation as a standalone helper  |
@@ -181,6 +181,6 @@ on a real encoder path.
 
 ## Related Documents
 
-- [Textures and slots](../graphics/textures.md)
+- [Textures and pools](../media/textures.md)
 - [Video capture](../capture/video.md)
 - [Encoder backends](../codec/encoder-backends.md)

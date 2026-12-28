@@ -14,13 +14,13 @@ This is a cross-module sequence map. It does not replace module pages for detail
 
 | Stage                          | Path                                                |
 | ------------------------------ | --------------------------------------------------- |
-| Agent configuration and startup | `app/agent/src/config.rs`, `app/agent/src/main.rs` |
-| Agent Broker registration      | `app/agent/src/broker.rs`                          |
+| Agent configuration and startup | `app/agent/src/configure.rs`, `app/agent/src/main.rs` |
+| Agent Broker registration      | `app/agent/src/service/mod.rs`                     |
 | Broker session validation      | `app/broker/src/service.rs`                        |
-| Gateway session bridge         | `gateway/src/broker.rs`, `gateway/src/agent.rs`    |
-| Agent game routing             | `app/agent/src/broker.rs`                          |
-| WGC desktop/game adaptation    | `app/agent/src/session.rs`                         |
-| Unreal game session            | `app/agent/src/game/`                              |
+| Gateway session bridge         | `crates/gateway/src/broker.rs`, `crates/gateway/src/agent.rs` |
+| Agent session routing          | `app/agent/src/service/session/mod.rs`             |
+| Monitor capture adaptation     | `app/agent/src/service/session/mod.rs`             |
+| Game bridge session            | `app/agent/src/service/session/child.rs`           |
 | Native capture session         | `core/sender/src/session/capture.rs`                |
 | Browser session facade         | `core/receiver/src/media/session.ts`                |
 | Browser signaling              | `core/receiver/src/session/signaling.ts`            |
@@ -46,38 +46,44 @@ The native `MediaSession::start()` API still supports a native offerer, but the 
 
 ### 1. Initialization
 
-The Agent reads its TOML configuration file and builds its target catalog.
-Enabled monitor capture becomes one desktop card, and each `games` entry becomes
-a game card marked either WGC or Unreal bridge. No game process is started
-during Agent initialization.
+The Agent reads its JSON configuration file and builds its Source catalog. Each
+`monitor` entry becomes one monitor Source, and each `game` entry becomes one
+game Source. Source identifiers are generated while the configuration is
+deserialized. No game process is started during Agent initialization.
 
 ### 2. Registration and Capabilities
 
-The Agent converts enabled codecs and deduplicated configured resolutions and
-frame rates into `VideoCapabilities`, attaches them to optional desktop
-capabilities and each advertised `AgentGame`, and registers both. The Broker
-allocates an Agent UUID and broadcasts `AgentOnline` after the Agent transport
-is attached.
+For each Source, the Agent sends its configured codec, resolution, frame-rate,
+and target-bitrate lists as one `Capabilities` record. It registers one `Agent`
+record containing its configured ID, name, and Sources. The Broker validates the
+record and attaches the Agent transport; it does not allocate or replace the
+Agent ID.
 
 ### 3. Session Creation
 
-The Console selects a desktop or game card and settings supported by that
-target. The Broker validates:
+The Console selects an Agent Source and one supported codec, resolution, frame
+rate, and bitrate. The Broker validates:
 
-- Non-zero FPS, bitrate, width, and height.
+- Non-empty Agent and Source identifiers plus a non-zero frame rate and bitrate.
 - A registered Agent with an attached transport.
-- Desktop is advertised for a desktop target, or the game is advertised for a
-  game target.
+- The selected Source is advertised by that Agent.
+- The codec, resolution, frame rate, and bitrate are present in the Source's
+  `Capabilities` lists.
 - No existing active session for that Agent.
-- Codec, resolution, and FPS are present in the selected target's capabilities.
 
-The Broker creates the immutable session record including the desktop or game
-target, adds `Agent.activeSession`, broadcasts `agentUpdated`, attaches the
-shared ICE server list, and sends an `Open` message through the Agent transport.
-Desktop sessions capture the primary monitor with Agent-owned Core media. WGC
-game sessions launch the game, find its top-level window, and capture that
-window. Bridge sessions launch the game and let the Unreal plugin own capture,
-media, audio, and input.
+The Console sends those parameters in the `OpenSession` request header. The
+Broker atomically reserves the Agent, sets `AgentState.status_code = occupied`,
+and broadcasts an `AgentEvent` so other Consoles disable that Agent. It creates an
+internal session key, adds its ICE configuration, and opens the same
+`AgentSession.OpenSession` RPC to the Agent with the complete request header.
+The Broker then returns its ICE configuration in the Console response header.
+When the session closes or fails to open, the Broker restores
+`AgentState.status_code = available` and broadcasts another `AgentEvent`. The
+bidirectional stream carries only SDP and ICE events. Monitor Sources capture
+the configured display with Agent-owned Core media. Game Sources launch the
+game, wait for its process to connect through the named-pipe bridge, and let the
+game process own capture, media, audio, and input. WebRTC signaling is relayed
+in both directions over that pipe.
 
 ### 4. Signaling
 
@@ -90,10 +96,10 @@ The Agent `SessionSignaling` adapter converts core signals to Gateway signals an
 ```text
 WGC BGRA frame
   -> VideoFrameLimiter
-  -> TextureSlots::reserve
+  -> TexturePool::prepare
   -> D3D11 Video Processor scale + BGRA/RGBA -> NV12
   -> VideoCapturedFrame
-  -> MediaSessionMedia::submit_video
+  -> MediaPublisher::publish_video
   -> librtc VideoAdapter
   -> injected FFmpeg encoder factory
   -> RTP / SRTP
@@ -102,11 +108,19 @@ WGC BGRA frame
   -> WebGPU canvas
 ```
 
-The original WGC frame is valid only during `on_frame_arrived`, so the capture layer converts it into a graphics texture lease before invoking the sink. If every slot is occupied, the newest frame is dropped; the path never waits or queues a stale frame.
+The original WGC frame is valid only during `on_frame_arrived`, so the capture
+layer converts it into a media texture lease before invoking the sink. If every
+pool entry is occupied, the newest frame is dropped; the path never waits or
+queues a stale frame.
 
 ### 6. Audio
 
-CPAL/WASAPI output loopback produces the device's native sample format. The real-time callback immediately copies each block into a bounded queue. A dedicated worker converts samples to interleaved `f32`, then FFmpeg `libswresample` resamples and chunks the stream into fixed S16 PCM blocks. Each block enters the WebRTC audio track through `MediaSessionMedia::submit_audio`.
+CPAL/WASAPI output loopback produces the device's native sample format. The
+real-time callback immediately copies each block into a bounded queue. A
+dedicated worker converts samples to interleaved `f32`, then FFmpeg
+`libswresample` resamples and chunks the stream into fixed S16 PCM blocks. Each
+borrowed `AudioFrameView` is copied into an owned `AudioFrame` and enters the
+WebRTC audio track through `MediaPublisher::publish_audio`.
 
 ### 7. Input
 
@@ -135,7 +149,7 @@ stop input
   -> nictus_core::shutdown()
 ```
 
-`CaptureMediaSession` field order, `Drop` implementations, and the Agent session thread scope preserve this order.
+`CaptureMediaSession` field order, `Drop` implementations, and the Agent-owned session guard preserve this order.
 
 ## Collaborators
 

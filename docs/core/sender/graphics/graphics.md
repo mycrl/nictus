@@ -19,7 +19,7 @@ Read this page before changing adapter enumeration, D3D11 flags, multithread beh
 | Item                     | Path                                   |
 | ------------------------ | -------------------------------------- |
 | Graphics and adapters    | `core/sender/src/graphics/mod.rs`           |
-| Texture slots            | `core/sender/src/graphics/texture_slots.rs` |
+| Media textures and pools | `core/sender/src/media/texture.rs` and `texture_pool.rs` |
 | Adapter selection policy | `core/sender/src/lib.rs`               |
 | D3D11 video converter    | `core/sender/src/convert/video.rs`     |
 
@@ -37,7 +37,7 @@ Capture and encoder work can reach the shared immediate context from different t
 
 This protects command submission. `HardwareConverter` casts this device and
 context to the D3D11 Video interfaces. Because the converter is intentionally
-not `Sync`, the owning `TextureSlots` pool serializes access through its
+not `Sync`, the owning `TexturePool` serializes access through its
 converter mutex.
 
 ### Adapter Metadata
@@ -91,7 +91,7 @@ Callers must not treat these pointers as borrowed handles.
 | Collaborator       | Access                                                |
 | ------------------ | ----------------------------------------------------- |
 | WGC                | Creates capture API on the shared device/context      |
-| `TextureSlots`     | Creates NV12 targets on the same device               |
+| `TexturePool`      | Creates NV12 targets on the same device               |
 | `HardwareConverter` | Uses the shared device for D3D11 Video Processor blits |
 | FFmpeg NVENC/QSV   | Receives retained device/context handles as required  |
 | Engine integration | Uses `new_for_adapter` to align with engine resources |
@@ -116,6 +116,6 @@ Adapter placement, engine texture sharing, and hardware-specific behavior requir
 
 ## Related Documents
 
-- [Textures and slots](textures.md)
+- [Textures and pools](../media/textures.md)
 - [Native instance and adapter selection](../sdk/instance-and-lifecycle.md)
 - [Encoder backends](../codec/encoder-backends.md)

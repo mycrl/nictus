@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["./gateway", "./app/agent", "./app/broker", "core/sender"]
+members = ["./crates/*", "./app/agent", "./app/broker", "core/sender"]
 
 [profile.release]
 debug-assertions = false
@@ -13,6 +13,7 @@ codegen-units = 1
 
 [workspace.dependencies]
 anyhow = "1.0"
+async-trait = "0.1.95"
 bindgen = "0.72.0"
 cc = "1.2"
 clap = { version = "4.5", features = ["derive"] }
@@ -31,5 +32,6 @@ tokio-yamux = "0.3.20"
 protorpc = { git = "https://github.com/mycrl/protorpc" }
 protorpc-build = { git = "https://github.com/mycrl/protorpc" }
 
-nictus-gateway = { path = "./gateway" }
+nictus-gateway = { path = "./crates/gateway" }
 nictus-core = { path = "./core/sender" }
+nictus-agent-bridge = { path = "./crates/agent-bridge" }

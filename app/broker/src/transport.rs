@@ -1,10 +1,14 @@
-//! Broker-owned WebSocket transport for gateway connections.
+//! Broker-owned WebSocket routing for Gateway connections.
+//!
+//! Axum owns the HTTP upgrade boundary. Each accepted socket is converted to
+//! an opaque Gateway transport and handed to the long-lived connection manager,
+//! which owns that connection until its Endpoint closes.
 
 use std::{
     future::Future,
     pin::Pin,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -16,10 +20,7 @@ use axum::{
 };
 
 use futures_util::{StreamExt, stream::FuturesUnordered};
-use nictus_gateway::{
-    GatewayConnection,
-    broker::{Service, serve_agent_control, serve_console_control},
-};
+use nictus_gateway::{Endpoint, broker};
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -27,12 +28,14 @@ use crate::socket::{self, WebSocketTransport};
 
 static NEXT_CONSOLE_ID: AtomicU64 = AtomicU64::new(1);
 
+/// One collection of accepted WebSocket transports for a single endpoint role.
 struct WebSocketConnections {
     output: UnboundedSender<WebSocketTransport>,
     input: Option<UnboundedReceiver<WebSocketTransport>>,
 }
 
 impl WebSocketConnections {
+    /// Creates the handoff channel between Axum handlers and the connection loop.
     fn new() -> Self {
         let (output, input) = unbounded_channel();
 
@@ -42,6 +45,7 @@ impl WebSocketConnections {
         }
     }
 
+    /// Builds the GET route that upgrades and enqueues one WebSocket.
     fn handler(&self) -> MethodRouter {
         let output = self.output.clone();
 
@@ -50,13 +54,14 @@ impl WebSocketConnections {
 
             async move {
                 upgrade.on_upgrade(move |socket| async move {
-                    let io = socket::accept(socket).await;
+                    let io = socket::accept(socket);
                     let _ = output.send(io);
                 })
             }
         })
     }
 
+    /// Takes ownership of the receive side when [`GatewayBroker::run`] starts.
     fn take(&mut self) -> UnboundedReceiver<WebSocketTransport> {
         self.input
             .take()
@@ -64,7 +69,11 @@ impl WebSocketConnections {
     }
 }
 
-/// Broker-owned HTTP and WebSocket server.
+/// Broker-owned Gateway router and connection manager.
+///
+/// [`create_router`](Self::create_router) exposes the WebSocket routes, while
+/// [`run`](Self::run) must own the returned server and drive accepted
+/// transports. The router can be cloned into Axum, but the manager runs once.
 pub struct GatewayBroker<S> {
     router: axum::Router,
     service: Arc<S>,
@@ -74,7 +83,7 @@ pub struct GatewayBroker<S> {
 
 impl<S> GatewayBroker<S>
 where
-    S: Service,
+    S: broker::Service,
 {
     /// Creates the HTTP router around one gateway service.
     pub fn new(service: S) -> Self {
@@ -122,11 +131,13 @@ where
 
         connections.run().await;
         maintenance.abort();
+        let _ = maintenance.await;
 
         Ok(())
     }
 }
 
+/// Multiplexes all accepted sockets into independent Gateway Endpoint tasks.
 struct ConnectionManager<S> {
     service: Arc<S>,
     agent_connections: UnboundedReceiver<WebSocketTransport>,
@@ -136,8 +147,9 @@ struct ConnectionManager<S> {
 
 impl<S> ConnectionManager<S>
 where
-    S: Service,
+    S: broker::Service,
 {
+    /// Accepts new transports and polls every active connection concurrently.
     async fn run(self) {
         let Self {
             service,
@@ -154,11 +166,7 @@ where
                     };
 
                     let service = service.clone();
-                    tasks.push(Box::pin(async move {
-                        if let Err(error) = serve_agent(io, service).await {
-                            tracing::debug!(%error, "agent WebSocket connection stopped");
-                        }
-                    }));
+                    tasks.push(Box::pin(serve_agent_connection(io, service)));
                 }
                 io = console_connections.recv() => {
                     let Some(io) = io else {
@@ -166,11 +174,7 @@ where
                     };
 
                     let service = service.clone();
-                    tasks.push(Box::pin(async move {
-                        if let Err(error) = serve_console(io, service).await {
-                            tracing::debug!(%error, "console WebSocket connection stopped");
-                        }
-                    }));
+                    tasks.push(Box::pin(serve_console_connection(io, service)));
                 }
                 _ = tasks.next(), if !tasks.is_empty() => {}
             }
@@ -178,56 +182,23 @@ where
     }
 }
 
-async fn serve_agent<S>(io: WebSocketTransport, service: Arc<S>) -> Result<()>
+async fn serve_agent_connection<S>(io: WebSocketTransport, service: Arc<S>)
 where
-    S: Service,
+    S: broker::Service,
 {
-    let connection = Arc::new(GatewayConnection::server(io)?);
-    let registered = Arc::new(Mutex::new(None::<String>));
-    let mut service_task = Box::pin(serve_agent_control(
-        &connection,
-        service.clone(),
-        registered.clone(),
-    ));
+    let connection = Endpoint::server(io);
 
-    tokio::select! {
-        _ = &mut service_task => {}
-        _ = connection.closed() => {}
-    }
-
-    connection.close();
-
-    let agent = registered
-        .lock()
-        .expect("registered agent lock poisoned")
-        .take();
-
-    if let Some(agent) = agent {
-        service.detach_agent(&agent).await;
-    }
-
-    Ok(())
+    // Gateway removes the registered Agent when this Endpoint closes.
+    broker::serve_agent_control(&connection, service).await;
 }
 
-async fn serve_console<S>(io: WebSocketTransport, service: Arc<S>) -> Result<()>
+async fn serve_console_connection<S>(io: WebSocketTransport, service: Arc<S>)
 where
-    S: Service,
+    S: broker::Service,
 {
-    let connection = Arc::new(GatewayConnection::server(io)?);
     let console_id = NEXT_CONSOLE_ID.fetch_add(1, Ordering::Relaxed);
-    let mut service_task = Box::pin(serve_console_control(
-        &connection,
-        service.clone(),
-        console_id,
-    ));
+    let connection = Endpoint::server(io);
 
-    tokio::select! {
-        _ = &mut service_task => {}
-        _ = connection.closed() => {}
-    }
-
-    connection.close();
-    service.detach_console(console_id).await;
-
-    Ok(())
+    // Gateway runs control and session services and detaches the Console on exit.
+    broker::serve_console(&connection, service, console_id).await;
 }

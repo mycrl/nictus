@@ -955,7 +955,7 @@ class Distribution extends BuildTask {
 
     async stage(hasAgent: boolean): Promise<void> {
         const agentOutput = path.join(this.paths.distRoot, "agent");
-        const agentConfig = path.join(agentOutput, "agent.toml");
+        const agentConfig = path.join(agentOutput, "agent.json");
         const brokerOutput = path.join(this.paths.distRoot, "broker");
         const consoleOutput = path.join(this.paths.distRoot, "console");
         const libraryOutput = path.join(this.paths.distRoot, "lib");
@@ -963,7 +963,7 @@ class Distribution extends BuildTask {
             ? await readFile(
                   existsSync(agentConfig)
                       ? agentConfig
-                      : path.join(this.paths.appsDir, "agent", "agent.toml"),
+                      : path.join(this.paths.appsDir, "agent", "agent.json"),
               )
             : undefined;
 
@@ -1165,6 +1165,7 @@ class BuildApplication extends BuildTask {
         await this.phase("Stage distribution", [
             ["call", () => this.distribution.stage(buildHost)],
         ]);
+
         console.log(`\nArtifacts: ${this.paths.distRoot}`);
     }
 

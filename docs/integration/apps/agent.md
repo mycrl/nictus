@@ -1,254 +1,265 @@
 # Agent
 
-> The Agent is one headless Windows executable that exposes desktop capture
-> and a catalog of launchable games, and runs at most one session at a time.
+> The Agent is a headless Windows executable that registers monitor and game
+> sources with the Broker and opens either a Core capture session or a bridged
+> game session on demand.
 
 ## Read This When
 
-Read this page before changing Agent configuration, game registration, WGC
-window capture, Unreal bridge routing, process supervision, or distribution
-staging.
+Read this page before changing Agent configuration, source registration,
+monitor sessions, game bridge launches, signaling relay behavior, or Agent
+distribution staging.
 
 ## Responsibilities
 
 `nictus-agent`:
 
-- Loads all runtime settings from one TOML file.
-- Optionally exposes primary-display capture as a desktop target.
-- Registers one Agent with its desktop/game target capabilities.
-- Launches a game only when a Console opens a session for that game.
-- Uses Agent-owned WGC window capture for ordinary games.
-- Uses the Unreal bridge for games explicitly marked as bridge-integrated.
-- Maintains a heartbeat and reconnects after Broker connection failures.
-- Runs each requested media Session on a dedicated thread and current-thread
-  Tokio runtime.
-- Kills the launched game when its Session closes or fails.
+- Loads runtime settings from one JSON file.
+- Registers configured monitor and game sources with their advertised
+  capabilities.
+- Captures a selected monitor directly through the shared Core `Nictus`
+  runtime.
+- Launches a selected game executable and connects to its named-pipe bridge.
+- Relays WebRTC signaling in both directions and logs child-reported state and
+  error notifications.
+- Prevents a launched game from surviving a failed bridge startup or closed
+  session, and closes the Gateway output when the game exits or its pipe fails.
+- Registers with the Broker before reporting heartbeats, then reconnects after
+  connection failures.
 
-Desktop capture is optional and controlled by `capture.monitor.enabled`. The
-Agent does not upload preview snapshots.
+The Agent does not provide its own window-capture fallback for games. A
+configured game is expected to own capture, media encoding, audio, and input
+through the bridge protocol. Monitor capture remains implemented inside the
+Agent.
 
 ## Source Map
 
-| Item                              | Path                        |
-| --------------------------------- | --------------------------- |
-| Executable entry                  | `app/agent/src/main.rs`     |
-| TOML configuration and defaults   | `app/agent/src/config.rs`   |
-| Example configuration             | `app/agent/agent.toml`      |
-| Broker registration and routing   | `app/agent/src/broker.rs`   |
-| WGC desktop/game session adapter  | `app/agent/src/session.rs`  |
-| Game catalog and integration mode | `app/agent/src/game/mod.rs` |
-| Bridge-backed game launch         | `app/agent/src/game/instance.rs` |
-| WGC bridge client                 | `app/agent/src/game/bridge.rs` |
-| Process, Job Object, and window activation | `app/agent/src/game/process.rs` |
-| Bridge Gateway session mapping    | `app/agent/src/game/session.rs` |
+| Item                              | Path                                     |
+| --------------------------------- | ---------------------------------------- |
+| Executable entry and logging      | `app/agent/src/main.rs`                  |
+| JSON configuration model          | `app/agent/src/configure.rs`             |
+| Example configuration             | `app/agent/agent.json`                   |
+| WebSocket transport               | `app/agent/src/service/socket.rs`        |
+| Registration and service lifetime | `app/agent/src/service/mod.rs`           |
+| Session creation and signaling    | `app/agent/src/service/session/mod.rs`   |
+| Game launch and pipe relay        | `app/agent/src/service/session/child.rs` |
+| Gateway/Core type conversion      | `app/agent/src/service/compatible.rs`    |
+| Named-pipe protocol               | `crates/agent-bridge/src/lib.rs`         |
 
 ## Design
 
-### Configuration File
+### Configuration
 
-The Agent reads `agent.toml` beside `agent.exe` by default; use `--config` or
-`-c` for another TOML file:
+The Agent reads `./agent.json` by default. Use `--config` for another path:
 
 ```powershell
 agent.exe
-agent.exe --config D:\Nictus\agent.toml
+agent.exe --config D:\Nictus\agent.json
 ```
 
-The repository includes a complete sample at `app/agent/agent.toml`:
+The repository includes a sample at `app/agent/agent.json`:
 
-```toml
-name = "Nictus Game Agent"
-
-codecs = [
-    { codec = "avc", encoder = "h264_nvenc" },
-    { codec = "hevc", encoder = "hevc_nvenc" },
-    { codec = "av1", encoder = "av1_nvenc" },
-]
-
-[log]
-enabled = true
-output = "stdio"
-filter = "info"
-
-[broker]
-url = "http://localhost:8080"
-# ca-certificate = "./certs/broker-ca.pem"
-heartbeat-interval = 10
-reconnect-interval = 5
-
-[graphics]
-adapter = "auto"
-
-[capture.monitor]
-enabled = true
-cursor = false
-draw-border = false
-resolutions = [
-    { width = 1920, height = 1080 },
-    { width = 1280, height = 720 },
-]
-frame-rates = [30, 60]
-audio = true
-# audio-device = "Speakers (Realtek(R) Audio)"
-input = true
-
-[[capture.games]]
-id = "game-a"
-name = "Game A"
-executable = 'C:\Games\GameA.exe'
-arguments = ["-fullscreen"]
-integration = "wgc"
-
-[[capture.games]]
-id = "game-b"
-name = "Game B"
-executable = 'C:\Games\GameB.exe'
-integration = "unrealBridge"
+```json
+{
+    "id": "test",
+    "name": "test agent",
+    "log": {
+        "enabled": true,
+        "target": "stdio",
+        "level": "info"
+    },
+    "broker": {
+        "url": "http://localhost:8080"
+    },
+    "graphics": {
+        "adapter": "auto"
+    },
+    "sources": [
+        {
+            "type": "monitor",
+            "cursor": false,
+            "drawBorder": false,
+            "capabilities": {
+                "codecs": ["av1"],
+                "resolutions": ["1920x1200"],
+                "frameRates": [60, 30],
+                "bitrateKbps": [3000, 5000, 8000]
+            }
+        },
+        {
+            "type": "game",
+            "name": "Test",
+            "executable": "C:/Games/GameA.exe",
+            "arguments": ["-fullscreen"],
+            "capabilities": {
+                "codecs": ["av1"],
+                "resolutions": ["1920x1200"],
+                "frameRates": [60, 30],
+                "bitrateKbps": [3000, 5000, 8000]
+            }
+        }
+    ],
+    "codecs": [
+        { "codec": "av1", "encoder": "av1_nvenc" },
+        { "codec": "hevc", "encoder": "hevc_nvenc" },
+        { "codec": "avc", "encoder": "h264_nvenc" }
+    ]
+}
 ```
 
-| Section                | Purpose                                                              |
-| ---------------------- | -------------------------------------------------------------------- |
-| `name`                 | Name shown for the Agent node.                                       |
-| `codecs`               | Advertised codecs and optional exact encoder names.                  |
-| `log`                  | `enabled`, `output` (`stdio`/`eventlog`), and `filter`.              |
-| `broker`               | Base URL, optional private CA, heartbeat, and reconnect interval.    |
-| `graphics`             | DXGI adapter selection for WGC media.                                |
-| `capture.monitor`      | Optional desktop target, cursor, border, resolutions/FPS, audio, and input. |
-| `capture.games`        | Launchable games, arguments, paths, and per-game integration mode.   |
+| Field          | Purpose                                                                    |
+| -------------- | -------------------------------------------------------------------------- |
+| `id`           | Stable Agent identifier used for Broker registration.                      |
+| `name`         | Human-readable Agent name shown by the Console.                            |
+| `log`          | Enables tracing, selects `stdio`/`eventlog`, and sets the maximum level.   |
+| `broker`       | Broker base URL and optional `caCertificate` PEM path.                     |
+| `graphics`     | Core adapter selector; `auto` lets Core choose.                            |
+| `sources`      | Monitor and game entries, each with its own capability lists.              |
+| `codecs`       | Global exact codec/encoder pairs exposed by this Agent.                    |
 
-`broker.url` uses `http`/`https`; the WebSocket endpoint derives `ws`/`wss`.
-`broker.ca-certificate` and every `capture.games[].executable` accept absolute
-paths or paths relative to the configuration file. Unknown fields and invalid
-values fail startup instead of being ignored.
+The Agent derives the `/api/agent/stream` WebSocket URL from `broker.url` and
+maps `http`/`https` to `ws`/`wss`. Logging is disabled when `log.enabled` is
+false. JSON parsing is strict about field types but ignores unknown fields;
+semantic constraints are checked when a source is registered or opened.
 
-The executable embeds a `requireAdministrator` manifest. Launching `agent.exe`
-from a normal shell prompts for UAC and starts it with administrator privileges;
-launching it from an already elevated shell does not prompt again.
+Monitor entry order follows the JSON array. A monitor without `name` selects
+the current primary display. A configured `name` must match the Windows
+monitor's GDI device name when the session is opened. Each source receives a
+new UUID while the configuration is deserialized, so its identifier remains
+stable across reconnects in one Agent process but changes after restart.
 
-`capture.monitor.enabled` defaults to `true`. Disable it for a game-only Agent.
-At least one desktop or game target must remain available, and both target
-types use the configured codecs, resolutions, and frame rates.
+Game `executable` and `arguments` are passed directly to process creation.
+`audio` defaults to false. Game entries may be mixed with monitor entries.
 
-### Game Integration Modes
+### Broker Connection
 
-Each game is advertised with one of two integration modes:
+The service creates one WebSocket transport, starts the Gateway session
+service, and registers the complete Agent record. It then sends an `Active`
+heartbeat every two seconds. A WebSocket Ping is emitted every twenty seconds
+as a control frame and never enters the Gateway binary stream.
 
-- `wgc`: default. The Agent launches the executable without bridge variables,
-  waits for a visible top-level window owned by its Job Object process tree,
-  focuses that window, and streams it through Agent-owned Core WGC capture.
-- `unrealBridge`: selected with `integration = "unrealBridge"` on one game
-  entry. The Agent creates a private Named Pipe, passes `NICTUS_BRIDGE_PIPE` and
-  `NICTUS_BRIDGE_TOKEN`, validates the plugin handshake, and forwards only
-  session control and WebRTC signaling. The Unreal plugin owns capture, D3D12
-  texture delivery, audio, input, and WebRTC.
+When the endpoint closes, the session service and heartbeat task are aborted
+together. The outer loop waits five seconds and creates a fresh connection
+while reusing the Core runtime and named-pipe listener.
 
-Game IDs are stable and unique within the Agent. The Agent advertises a complete
-`AgentGame` entry, including integration mode and video capabilities, through
-one Broker registration. No game process is started during registration.
+### Session Opening
 
-### Session Lifecycle
+The Broker permits one active session per Agent and sends the selected source
+ID, codec, resolution, frame rate, minimum/target/maximum bitrate, and optional
+ICE server. The Agent resolves the exact encoder from its global `codecs`
+configuration and builds a Core `MediaSessionConfig` with:
 
-- The Broker permits one active session per Agent; the Agent also keeps a local
-  one-permit semaphore.
-- A desktop Session captures the primary display directly and does not launch
-  a process. Games remain unavailable until that Session closes.
-- Opening a Session launches only the selected game and assigns it to a Win32
-  Job Object with `KILL_ON_JOB_CLOSE`.
-- WGC sessions capture only the selected top-level game window, not the whole
-  display. The Agent detects process exit and window closure while the session
-  runs.
-- Closing or failing a Session, losing the Broker connection, or terminating
-  the Agent releases capture and kills the launched game.
-- Another desktop or game target can be selected only after the previous
-  Session and game process have fully ended.
+- the three bitrate values supplied by the Console, without deriving or
+  clamping them again;
+- an ICE candidate pool size of four;
+- no initial local offer, because the Console is the WebRTC offerer.
+
+A monitor source creates a Core `CaptureMediaSession` directly. It uses the
+configured cursor, border, audio, and input flags and sends outbound signals
+through the Gateway session output stream.
+
+A game source calls `ChildLauncher::create_child`. The Agent launches the
+executable with `kill_on_drop`, waits up to 30 seconds for a bridge connection
+whose client PID equals the launched process, and waits up to another 30
+seconds for the startup result. Any failure drops the process handle and
+  terminates the game. After startup, the relay forwards Gateway signals to the
+  bridge, queues bridge-generated WebRTC signals for the Gateway session, and
+  logs bridge-generated state and error messages.
+
+The relay also awaits the game process. Process exit ends the relay, drops the
+Gateway signaling sender, and closes the RPC output stream; the Broker then
+finishes the session. Dropping the Agent-side session aborts the relay, which
+drops the process handle and requests termination.
+
+### Named-Pipe Bridge
+
+`nictus-agent-bridge` uses one process-wide pipe name:
+
+`\\.\pipe\nictus-agent-bridge`.
+
+`BridgeServer::new` creates the first instance exclusively, so only one Agent
+bridge listener can exist at a time. `accept` creates the replacement pipe
+instance before waiting for the next child. The Agent correlates each accepted
+connection with its launched process by PID.
+
+Every wire message is UTF-8 JSON preceded by a four-byte big-endian payload
+length. Before startup completes, the Agent sends a private session
+configuration and waits for a private success/failure result. After startup,
+`Message` carries WebRTC signals, media state changes, or error text. Separate
+reader and writer tasks share a close signal, and EOF or an I/O error in one
+direction stops the other.
+
+The accept loop logs an error and retries after 500 ms instead of terminating
+after the first accept failure.
 
 ## Implementation
 
 ### Registration
 
-The Agent creates `VideoCapabilities` from configured codecs, resolutions, and
-frame rates. Registration includes those capabilities for desktop when
-`capture.monitor.enabled` is true and for every configured game. It reconnects
-after transport errors using the configured interval.
+`BrokerService::connect` enumerates active displays so an unnamed monitor source
+can use the primary display's friendly name. It then registers the configured
+`id`, `name`, and all sources. A source with no monitor available fails
+registration instead of indexing an empty display list.
 
-### WGC Desktop Sessions
+Registration completes before the heartbeat loop starts. The Gateway session
+service task is spawned before registration so a session opened immediately
+after the registration response can be routed.
 
-A desktop Session selects the primary active display and creates the same
-Core capture-backed media Session used for games, with the monitor as the WGC
-target. It does not start a game process. Process and window liveness polling
-is skipped because no owned process or window exists.
+### Signaling Conversion
 
-### WGC Game Sessions
+`service::compatible` converts Gateway codec, resolution, ICE, SDP, ICE
+candidate, capability, and session-event DTOs to their Core equivalents. Core
+continues to own WebRTC and media state; Gateway owns the RPC-facing types.
 
-The WGC runtime lazily creates one shared `Nictus` instance. A dedicated
-session thread:
+### Logging
 
-1. Waits up to 30 seconds for a visible top-level window in the game process
-   tree.
-2. Fails and kills the process if the game exits or no window appears.
-3. Activates the window and creates a Core capture-backed media session using
-   that window as the WGC target.
-4. Maps Broker signals to Core signals and Core signals back to the Broker.
-5. Polls process and window liveness while the session is active.
-
-WGC video is captured in BGRA, converted through D3D11 Video Processor, encoded
-by Core, and sent peer-to-peer over WebRTC. Existing Core input and system audio
-paths are used. Audio is output-loopback rather than isolated to the game
-process.
-
-### Unreal Bridge Sessions
-
-The bridge path creates an owner-only Named Pipe server and launches the game
-with its one-time token. It validates `bridge.hello` and `bridge.describe`,
-checks the selected codec against both Agent configuration and plugin
-capabilities, then opens `session.open`. Console offers, answers, and ICE
-candidates cross the pipe as JSON-RPC; media never crosses the pipe.
+When logging is enabled, `stdio` logs go to standard error and `eventlog` uses
+the Windows Application event log with a source name derived from the Agent
+name. Both targets apply the configured `log.level` filter, except that
+`protorpc` is capped at `warn` so its informational lifecycle logs are not
+emitted. Protorpc warnings and errors remain visible when allowed by
+`log.level`.
 
 ## Collaborators
 
-| Collaborator   | Interaction                                                        |
-| -------------- | ------------------------------------------------------------------ |
-| Broker         | Registration, heartbeat, session signaling, occupancy updates      |
-| `nictus-core`  | WGC desktop/window capture, conversion, encoding, audio, input, WebRTC |
-| Unreal plugin  | Bridge handshake and game-owned Core media session                 |
-| Game executable | Launched once per selected session and terminated with that session |
-| Console        | Selects desktop or one game and its video settings                 |
+| Collaborator    | Interaction                                                      |
+| --------------- | ---------------------------------------------------------------- |
+| Broker          | Registration, heartbeat, session requests, and signaling stream  |
+| `nictus-core`   | Monitor WGC capture and Agent-owned media session                |
+| Game executable | Bridge-aware process that owns game capture and media session    |
+| `agent-bridge`  | Length-prefixed JSON transport over a Windows named pipe         |
+| Console         | Selects a registered source and supplies WebRTC signaling        |
 
 ## Invariants and Failure Handling
 
-- All Agent runtime settings come from one TOML configuration file.
-- At least desktop or one unique game must be configured.
-- Desktop capture is exposed only when `capture.monitor.enabled` is true.
-- Only one desktop or game target may own a Session at a time.
-- Desktop Sessions capture the primary monitor; WGC game Sessions capture only
-  the selected game window.
-- A bridge game must complete the authenticated handshake before signaling.
-- A launched game is always owned by a kill-on-close Job Object.
-- The ICE candidate pool size is fixed at 4 in the Agent.
-- A failed launch, missing window, closed window, process exit, Broker
-  disconnect, or Session close releases all capture and process resources.
-- The Agent requests administrator privileges during process startup so games
-  with elevated manifests can inherit them without per-game `runas`; per-game
-  elevation would break Job Object ownership and the bridge environment
-  contract.
-- Session interruption can leave the game terminated; it is not resumed
-  automatically.
+- All Agent settings come from one JSON file; monitor and game source IDs are
+  generated during deserialization and remain stable for that process.
+- The Broker enforces one active session per Agent.
+- Monitor sessions capture the primary display or the configured GDI device.
+- Game sessions do not fall back to Agent-owned WGC capture.
+- A launched game is owned by the relay with `kill_on_drop`, so timeout,
+  handshake failure, bridge failure, or Agent-side session close terminates it.
+- A process exit or bridge failure closes the Gateway output stream instead of
+  leaving a silently stalled session.
+- The pipe listener retries accept failures and marks the bridge connection as
+  closed on EOF in either the length prefix or payload.
+- No game process starts during registration.
+- No capture or USB/IP device is probed during compilation or static checks.
 
 ## Change Checklist
 
 ```powershell
-cargo check -p nictus-agent
-cargo clippy -p nictus-agent --all-targets --no-deps -- -D warnings
-node build.ts build --debug --skip-console
+cargo check -p nictus-agent-bridge -p nictus-agent
+cargo clippy -p nictus-agent-bridge -p nictus-agent --all-targets --no-deps -- -D warnings
 ```
 
-Window capture, input, audio, and plugin interoperability require validation on
-a Windows machine with an interactive desktop.
+Window capture, game plugin interoperability, audio, input, and process
+termination require validation on a Windows desktop.
 
 ## Related Documents
 
 - [Broker](broker.md)
 - [Console](console.md)
 - [Gateway](../gateway.md)
-- [Unreal Agent Bridge](../../core/sender/unreal-agent-bridge.md)
+- [Native sender overview](../../core/sender/overview.md)
 - [Architecture flows](../../architecture/flows.md)

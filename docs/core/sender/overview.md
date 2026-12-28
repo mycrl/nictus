@@ -28,7 +28,8 @@ The crate provides:
 | Session capture | `core/sender/src/session/capture.rs` | Monitor/window capture, system audio, and input attachment |
 | Session encoder | `core/sender/src/session/encoder.rs` | FFmpeg backends exposed through WebRTC codec interfaces |
 | Capture         | `core/sender/src/capture/`    | WGC, audio loopback, snapshots, runtime                 |
-| Graphics        | `core/sender/src/graphics/`   | Device, texture, conversion target, and slot leasing    |
+| Graphics        | `core/sender/src/graphics/`   | Adapter enumeration and shared D3D11 device/context     |
+| Media           | `core/sender/src/media/`      | Video/audio frames, textures, CPU buffers, and texture pools |
 | Convert         | `core/sender/src/convert/`    | D3D11 Video Processor and FFmpeg conversion             |
 | Codec           | `core/sender/src/codec/`      | Frame types, probe cache, encoder facade, backends      |
 | RTC        | `core/sender/src/rtc/`   | Rust WebRTC wrappers and C ABI                          |
@@ -46,8 +47,10 @@ lib
   -> session
     -> encoder
       -> codec
-        -> graphics
-          -> convert
+        -> media
+          -> graphics
+    -> convert
+      -> media
     -> rtc
       -> librtc / WebRTC C ABI
     -> capture
@@ -58,7 +61,9 @@ lib
 The dependency direction is intentionally shallow:
 
 - `capture` produces graphics textures and PCM chunks.
-- `graphics` owns D3D11 COM access, texture lifetime, and reusable slot leasing.
+- `graphics` owns D3D11 device and adapter access.
+- `media` owns public video/audio frames, texture lifetime, and reusable
+  texture pools.
 - `convert` uses the shared graphics device for D3D11 Video Processor blits and
   FFmpeg software conversion.
 - `codec` uses graphics textures but does not perform direct D3D11 COM
@@ -87,9 +92,9 @@ The normal capture-backed application path is:
    `create_capture_media_session`,
    passing `CaptureInfo::Monitor(monitor)` or `CaptureInfo::Window(window)`.
 5. Exchange SDP and ICE through the application's signaling transport.
-6. Produce graphics-backed video frames and S16 audio frames until shutdown.
+6. Produce media video frames and S16 audio frames until shutdown.
 
-Engines can bypass capture sessions and retain `MediaSession::media()`, then submit their own `VideoFrame` and `AudioFrame` values.
+Engines can bypass capture sessions and retain `MediaSession::publisher()`, then publish their own `VideoFrame` and `AudioFrame` values.
 
 The Unreal adapter uses the same source-agnostic path. It copies a D3D12 render
 target into a shared texture ring, while Core opens that resource through its
@@ -100,7 +105,7 @@ factory. The adapter never depends on Gateway or acts as an Agent.
 
 | Consumer           | Contract                                                                                                            |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `app/agent`        | Loads a TOML configuration, owns `Nictus`, adapts Gateway signals, and runs each session on its own runtime thread |
+| `app/agent`        | Loads JSON configuration, owns one `Nictus` for monitor capture, and relays game sessions through the named-pipe bridge |
 | Engine integration | Creates `Nictus`, optionally with a known adapter LUID, and submits native frames                                   |
 | Codec backend      | Receives graphics textures and returns encoded packets                                                              |
 | librtc             | Receives tracks, MediaStream frames, data channels, and observer callbacks                                          |

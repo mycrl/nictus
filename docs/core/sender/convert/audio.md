@@ -58,7 +58,8 @@ The converter:
 4. Writes converted frames into the FIFO.
 5. Emits each complete fixed-size S16 chunk.
 
-The Rust callback receives borrowed samples and must copy anything that must outlive the callback.
+The Rust callback receives a borrowed `media::AudioFrameView` and must copy
+anything that must outlive the callback.
 
 ### Timestamps
 
@@ -75,8 +76,8 @@ Each emitted chunk advances by the exact output chunk duration. The Rust wrapper
 | Collaborator        | Interaction                                            |
 | ------------------- | ------------------------------------------------------ |
 | CPAL/WASAPI worker  | Supplies normalized interleaved `f32` blocks           |
-| `AudioCapture`      | Configures converter and maps chunks to its sink frame |
-| Desktop audio sink  | Copies S16 samples into `codec::AudioFrame`            |
+| `AudioCapture`      | Configures converter and forwards `AudioFrameView`     |
+| Desktop audio sink  | Copies S16 samples into owned `media::AudioFrame`      |
 | WebRTC audio track  | Receives final PCM frame                               |
 
 ## Invariants and Failure Handling

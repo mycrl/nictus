@@ -18,7 +18,7 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 | WGC thread                   | `core/sender/src/capture/video.rs`                                           |
 | Capture worker               | `core/sender/src/session/capture.rs`                                         |
 | WebRTC object release        | `core/sender/src/rtc/connection.rs`                                     |
-| Agent session thread         | `app/agent/src/session.rs`                                                   |
+| Agent session signaling      | `app/agent/src/service/session/mod.rs`                                       |
 | Broker connection management | `app/broker/src/transport.rs`                                                |
 | Browser shutdown             | `core/receiver/src/media/session.ts`, `core/receiver/src/session/backend.ts` |
 
@@ -41,7 +41,7 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 ### Session Resources
 
 - Native `MediaSession` owns the peer connection, media tracks, signaling callback, and input channels.
-- `MediaSessionMedia` is a cloneable handle intended for the media producer thread.
+- `MediaPublisher` is a cloneable handle intended for the media producer thread.
 - `CaptureMediaSession` additionally owns input and capture workers.
 - Browser `MediaSession` owns the backend, media facade, and signaling callbacks.
 
@@ -56,7 +56,7 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 | `nictus-capture`         | Owns audio capture and video capture for one capture session and waits for stop        |
 | `nictus-input`           | Drains the bounded input queue and injects HID reports                                 |
 | `nictus-cursor`          | Polls cursor visibility every 100 ms and publishes on change or heartbeat              |
-| Agent `nictus-session-*` | One current-thread Tokio runtime per session, driving Gateway signaling                |
+| Agent Tokio runtime      | Drives Core monitor capture signaling and the detached game bridge relay               |
 | librtc-owned threads     | Observer, track sink, and completion callbacks                                         |
 
 `VideoCaptureWorker::start` creates the WGC thread. That thread initializes its apartment, dispatcher queue, capture item, and capture API, then publishes control handles or a startup error through a channel. The caller considers capture started only after that publication.
@@ -102,9 +102,9 @@ Repeated close calls return the same completion promise. A peer state of `failed
 ## Invariants and Failure Handling
 
 - A WGC texture is valid only during its callback.
-- `Texture` holds a slot reservation until the last `Arc` is released.
+- `Texture` holds its pool reservation until the last `Arc` is released.
 - A panicking frame sink is caught and converted to a capture-handler error.
-- `MediaSessionMedia` accepts frames only while the WebRTC state is `Connected`.
+- `MediaPublisher` accepts frames only while the WebRTC state is `Connected`.
 - Close paths are idempotent.
 - `initialize()` can return `false`; the application must not continue.
 - No new librtc object may be created after `shutdown()`.

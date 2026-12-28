@@ -125,4 +125,4 @@ GPU codec validation, bitstream compatibility, and FFmpeg behavior require user 
 
 - [Frames and probing](frames-probing.md)
 - [WebRTC encoder adapter](webrtc-adapter.md)
-- [Textures and slots](../graphics/textures.md)
+- [Textures and pools](../media/textures.md)

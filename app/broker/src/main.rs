@@ -1,3 +1,8 @@
+//! Broker process entry point.
+//!
+//! The process combines Console static files, Console and Agent WebSocket
+//! endpoints, and the in-memory Agent/session service in one Tokio runtime.
+
 mod service;
 mod socket;
 mod transport;
@@ -30,9 +35,9 @@ struct Args {
     #[arg(long)]
     console_dir: PathBuf,
 
-    /// ICE servers as a JSON array shared by agents and consoles.
-    #[arg(long, default_value = "[]", value_name = "JSON")]
-    ice_servers: String,
+    /// ICE server as a JSON object shared by agents and consoles.
+    #[arg(long, value_name = "JSON")]
+    ice_server: Option<String>,
 
     /// PEM-encoded TLS certificate chain. Enables HTTPS and WSS when supplied
     /// together with --tls-key.
@@ -45,7 +50,7 @@ struct Args {
     tls_key: Option<PathBuf>,
 
     /// Tracing filter.
-    #[arg(long, default_value = "broker=info")]
+    #[arg(long, default_value = "broker=info,protorpc=warn")]
     log_filter: String,
 
     /// Seconds before an inactive agent leaves discovery.
@@ -56,9 +61,13 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
-    let ice_servers: Vec<RTCIceServer> =
-        serde_json::from_str(&args.ice_servers).unwrap_or_else(|error| {
-            eprintln!("invalid --ice-servers JSON: {error}");
+    let ice_server = args
+        .ice_server
+        .as_deref()
+        .map(serde_json::from_str::<RTCIceServer>)
+        .transpose()
+        .unwrap_or_else(|error| {
+            eprintln!("invalid --ice-server JSON: {error}");
 
             std::process::exit(2);
         });
@@ -68,7 +77,7 @@ async fn main() -> Result<()> {
         .init();
 
     let gateway = GatewayBroker::new(Service::new(
-        ice_servers,
+        ice_server,
         Duration::from_secs(args.agent_timeout),
     ));
 
@@ -76,6 +85,7 @@ async fn main() -> Result<()> {
     let app = Router::new()
         .nest("/api", gateway.create_router())
         .route("/", get_service(index_service.clone()))
+        .route("/stream", get_service(index_service.clone()))
         .route("/stream/{*session}", get_service(index_service))
         .nest_service("/assets", ServeDir::new(args.console_dir.join("assets")));
 
@@ -95,6 +105,7 @@ async fn main() -> Result<()> {
     }
 }
 
+/// HTTP or HTTPS listener that owns the complete Axum application.
 struct BrokerServer {
     bind: SocketAddr,
     app: Router,
@@ -102,10 +113,12 @@ struct BrokerServer {
 }
 
 impl BrokerServer {
+    /// Creates a listener with an optional certificate and private-key pair.
     fn new(bind: SocketAddr, app: Router, tls: Option<TlsFiles>) -> Self {
         Self { bind, app, tls }
     }
 
+    /// Runs the application until the process receives Ctrl+C.
     async fn run(self) -> Result<()> {
         if let Some(tls) = self.tls {
             let config = RustlsConfig::from_pem_file(&tls.certificate, &tls.key)
@@ -143,6 +156,7 @@ impl BrokerServer {
     }
 }
 
+/// PEM certificate chain and private key accepted by `axum-server`.
 struct TlsFiles {
     certificate: PathBuf,
     key: PathBuf,

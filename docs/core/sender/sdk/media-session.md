@@ -10,12 +10,12 @@ Read this page before changing session negotiation, media-track setup, data-chan
 
 `MediaSession` owns:
 
-- Immutable `SessionInfo`.
+- Immutable `MediaSessionConfig`.
 - One video track and optional audio track.
 - WebRTC peer connection and observer.
 - SDP offer/answer state and pending ICE candidates.
 - An optional `input` data-channel handler.
-- Cloneable `MediaSessionMedia` and `MediaSessionInput` handles.
+- Cloneable `MediaPublisher` and `HostCursorPublisher` handles.
 
 It does not own capture. `Nictus::create_media_session` exposes this
 source-agnostic form; `Nictus::create_capture_media_session` attaches monitor
@@ -35,18 +35,20 @@ or window capture through `session::capture`.
 
 ### Configuration and Validation
 
-`SessionInfo` contains an opaque application ID, `VideoSettings`, and ICE servers. Core does not interpret the ID as a Broker or node identifier.
+`MediaSessionConfig` contains:
 
-`MediaSessionConfig` controls:
-
-- Incoming audio-track creation.
+- An opaque application ID.
+- A `VideoStreamConfig` containing codec, resolution, FPS, and the minimum,
+  initial target, and maximum bitrates.
+- ICE servers.
+- Whether to create an outgoing audio track.
 - ICE candidate pool size.
 - Pacer burst interval.
 - WebRTC field trials.
-- Optional send-side bitrate constraints.
 - Explicit or automatic encoder implementation.
 
-Before creating any native objects, core validates non-zero resolution, FPS, and bitrate, even dimensions, and encoder/codec compatibility.
+Before creating any native objects, core validates non-zero resolution and FPS,
+even dimensions, an ordered bitrate range, and encoder/codec compatibility.
 
 The default session field trials differ from `RTCFieldTrials::default()`: sessions use a 250 ms congestion-window queue limit and a 30 kbps minimum congestion-window bitrate, disable queue growth in favor of dropping frames, and enable ALR probing and rapid bandwidth recovery.
 
@@ -64,7 +66,7 @@ to accept D3D11 texture frames.
 
 ### Media Activation
 
-`MediaSessionMedia` holds `active: Arc<AtomicBool>`. The peer observer sets it true only for `MediaSessionState::Connected`. Frames submitted in every other state are discarded.
+`MediaPublisher` holds `active: Arc<AtomicBool>`. The peer observer sets it true only for `MediaSessionState::Connected`. Frames published in every other state are discarded.
 
 ## Implementation
 
@@ -72,17 +74,20 @@ to accept D3D11 texture frames.
 
 `session::create_media_session` performs these steps:
 
-1. Validate config and settings.
+1. Validate the session configuration.
 2. Select an encoder.
 3. Create `MediaStreamTrack<VideoTrack>`.
 4. Create `MediaStreamTrack<AudioTrack>` when audio is enabled.
-5. Build the media and public input handles.
+5. Build the public media and cursor publishers.
 6. Create an `RTCConfigurationBuilder` with ICE servers, pool size, pacer interval, and field trials.
 7. Create `NictusVideoEncoderFactory` for the selected implementation.
 8. Create the peer connection with that factory and `MediaSessionObserver`.
-9. Apply optional peer bitrate constraints.
+9. Apply the minimum, start, and maximum bitrates from `VideoStreamConfig` with
+   `RTCPeerConnection::set_bitrate` before adding tracks. WebRTC treats the start
+   rate as its initial estimator prior and encoder rate.
 10. Add the audio track, if present.
-11. Add the video track with min/max bitrate and maximum frame rate.
+11. Add the video track with the same minimum and maximum bitrate and the
+    configured maximum frame rate.
 
 ### Offer and Answer
 
@@ -103,13 +108,15 @@ When the peer observer receives a data channel:
 - Channels whose label is not `input` are ignored.
 - `SessionInputSink` decodes named-field MessagePack into `InputMessage`.
 - The currently installed application handler runs on the WebRTC callback thread and must return immediately.
-- The channel handle is retained so `MediaSessionInput` can publish host cursor state.
+- The channel handle is retained so `HostCursorPublisher` can publish host cursor state.
 
-### Frame Submission
+### Frame Publishing
 
-`MediaSessionMedia::submit_video` checks `is_active()` and then calls the local video track. `submit_audio` additionally requires an audio track.
+`MediaPublisher::publish_video` checks `is_active()` and then calls the local
+video track. `publish_audio` additionally requires an audio track.
 
-The cloneable handle lets capture threads submit without borrowing the owning `MediaSession`.
+The cloneable handle lets capture threads publish without borrowing the owning
+`MediaSession`.
 
 ## Collaborators
 
@@ -127,7 +134,7 @@ The cloneable handle lets capture threads submit without borrowing the owning `M
 - ICE candidates can arrive before the remote description and are drained after it is applied.
 - Invalid or closed input messages are logged and rejected without blocking the channel.
 - The input callback must not perform network or long-running work.
-- Frame submission does not block on connection establishment; it returns `false` when inactive.
+- Frame publication does not block on connection establishment; it returns `false` when inactive.
 - The `MediaSession` must outlive the final encoded frame/texture owner chain.
 - Dropping a session sets media inactive, but all WebRTC objects must be gone before process shutdown.
 

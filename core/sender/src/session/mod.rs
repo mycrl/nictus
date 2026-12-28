@@ -212,6 +212,8 @@ pub type Result<T> = StdResult<T, MediaSessionError>;
 
 /// Full configuration for one media session.
 #[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 pub struct MediaSessionConfig {
     /// Opaque application session identifier.
     pub id: String,
@@ -353,6 +355,7 @@ impl MediaSessionConfig {
 
 /// SDK lifecycle state independent of WebRTC-specific types.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub enum MediaSessionState {
     /// The peer connection has been created.
     New,

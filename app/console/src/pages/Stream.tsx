@@ -10,15 +10,14 @@ import {
     type StreamStats,
     type VideoEnhancementState,
 } from "@nictus/core";
-import type { SessionTarget, VideoCodec, VideoSettings } from "@nictus/gateway";
+import type { SessionParams, VideoCodec, VideoSettings } from "@nictus/gateway";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { StreamControls } from "../components/StreamControls";
 import { StreamStatsOverlay, type StatsMode } from "../components/StreamStats";
 import { gatewayClient } from "../services/gateway";
 
 interface StreamRequest {
-    agent: string;
-    target: SessionTarget;
+    params: SessionParams;
     settings: VideoSettings;
 }
 
@@ -78,11 +77,7 @@ export default function StreamPage() {
 
         void gatewayClient
             .openSession(
-                {
-                    agent: request.agent,
-                    target: request.target,
-                    settings: request.settings,
-                },
+                request.params,
                 provideOutput,
                 {
                     inputElement: output,
@@ -405,24 +400,16 @@ export default function StreamPage() {
 
 function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined {
     const agent = params.get("agent")?.trim();
-    const targetKind = params.get("target")?.trim();
-    const game = params.get("game")?.trim();
+    const source = params.get("source")?.trim();
     const codec = parseCodec(params.get("codec"));
     const width = parsePositiveInteger(params.get("width"));
     const height = parsePositiveInteger(params.get("height"));
     const fps = parsePositiveInteger(params.get("fps"));
     const bitrateKbps = parsePositiveInteger(params.get("bitrate"));
 
-    let target: SessionTarget | undefined;
-    if (targetKind === "desktop" && !game) {
-        target = { kind: "desktop" };
-    } else if (targetKind === "game" && game) {
-        target = { kind: "game", game };
-    }
-
     if (
         !agent ||
-        !target ||
+        !source ||
         !codec ||
         width === undefined ||
         height === undefined ||
@@ -432,9 +419,28 @@ function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined 
         return undefined;
     }
 
+    // Keep the selected bitrate as both the target and the ceiling while
+    // allowing congestion control to adapt downward to the quality floor.
+    const minBitrateKbps = Math.min(
+        bitrateKbps,
+        Math.min(4_000, Math.max(1_000, Math.ceil(bitrateKbps / 3))),
+    );
+    const maxBitrateKbps = bitrateKbps;
+
     return {
-        agent,
-        target,
+        params: {
+            agentId: agent,
+            sourceId: source,
+            codec,
+            resolution: {
+                width,
+                height,
+            },
+            frameRate: fps,
+            minBitrateKbps,
+            bitrateKbps,
+            maxBitrateKbps,
+        },
         settings: {
             codec,
             resolution: {
@@ -448,7 +454,7 @@ function parseStreamRequest(params: URLSearchParams): StreamRequest | undefined 
 }
 
 function parseCodec(value: string | null): VideoCodec | undefined {
-    return value === "h264" || value === "hevc" || value === "av1" ? value : undefined;
+    return value === "avc" || value === "hevc" || value === "av1" ? value : undefined;
 }
 
 function parsePositiveInteger(value: string | null): number | undefined {

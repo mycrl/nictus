@@ -1,0 +1,224 @@
+syntax = "proto3";
+
+package nictus.gateway;
+
+import "google/protobuf/empty.proto";
+
+// Video encoding format.
+enum CodecType {
+    // Unspecified codec.
+    CODEC_TYPE_UNSPECIFIED = 0;
+    // H.264 / AVC.
+    CODEC_TYPE_AVC = 1;
+    // H.265 / HEVC.
+    CODEC_TYPE_HEVC = 2;
+    // AV1.
+    CODEC_TYPE_AV1 = 3;
+}
+
+// Video frame dimensions.
+message Resolution {
+    // Width in pixels.
+    uint32 width = 1;
+    // Height in pixels.
+    uint32 height = 2;
+}
+
+// Supported capture and encoding options.
+message Capabilities {
+    // Video codec.
+    repeated CodecType codecs = 1;
+    // Frame resolution.
+    repeated Resolution resolutions = 2;
+    // Target frame rate in FPS.
+    repeated uint32 frame_rates = 3;
+    // Supported target bitrates in kilobits per second.
+    repeated uint32 bitrate_kbps = 4;
+}
+
+// Capture source category.
+enum SourceType {
+    // Unspecified source type.
+    SOURCE_TYPE_UNSPECIFIED = 0;
+    // Display or desktop capture.
+    SOURCE_TYPE_MONITOR = 1;
+    // Game window or process capture.
+    SOURCE_TYPE_GAME = 2;
+}
+
+// Streamable capture source exposed by an agent.
+message Source {
+    // Source identifier (e.g., display or window ID).
+    string id = 1;
+    // Human-readable display name.
+    string name = 2;
+    // Capture source category.
+    SourceType type = 3;
+    // Supported codecs, resolutions, frame rates, and bitrates.
+    Capabilities capabilities = 4;
+}
+
+// Registered remote host or capture node.
+message Agent {
+    // Unique agent identifier.
+    string id = 1;
+    // Host display name.
+    string name = 2;
+    // Available capture sources.
+    repeated Source sources = 3;
+}
+
+// Host OS or session-level primary state (mutually exclusive).
+enum SystemStatusCode {
+    // Unspecified or unknown state.
+    SYSTEM_STATUS_CODE_UNSPECIFIED = 0;
+    // Online and actively interactive.
+    SYSTEM_STATUS_CODE_ACTIVE = 1;
+    // Logged in with no input for an extended period.
+    SYSTEM_STATUS_CODE_IDLE = 2;
+    // Screen locked.
+    SYSTEM_STATUS_CODE_LOCKED = 3;
+    // User switched or current session inactive.
+    SYSTEM_STATUS_CODE_USER_SWITCHED = 4;
+    // Suspended to RAM (sleep).
+    SYSTEM_STATUS_CODE_SLEEPING = 5;
+    // Suspended to disk (hibernation).
+    SYSTEM_STATUS_CODE_HIBERNATING = 6;
+    // System is shutting down.
+    SYSTEM_STATUS_CODE_SHUTTING_DOWN = 7;
+}
+
+// Broker-assigned Agent session status.
+enum AgentStatusCode {
+    // Session status is unknown.
+    AGENT_STATUS_CODE_UNSPECIFIED = 0;
+    // The Agent has no assigned session and may accept one.
+    AGENT_STATUS_CODE_AVAILABLE = 1;
+    // The Agent currently owns an active session.
+    AGENT_STATUS_CODE_OCCUPIED = 2;
+}
+
+// Current Agent runtime state exposed to Consoles.
+message AgentState {
+    // Host operating system state.
+    SystemStatusCode system_state_code = 1;
+    // Session status assigned by the Broker.
+    AgentStatusCode status_code = 2;
+}
+
+// Agent registration request.
+message RegisterRequest {
+    // Node metadata and capture capabilities.
+    Agent agent = 1;
+}
+
+// Agent heartbeat request.
+message HeartbeatRequest {
+    // Latest host system state.
+    SystemStatusCode state = 1;
+}
+
+// Response containing currently visible agents.
+message ListAgentsResponse {
+    // Registered agents.
+    repeated Agent agents = 1;
+}
+
+// WebRTC SDP session description.
+message SdpDescription {
+    // SDP description kind as represented by the browser ("offer" or "answer").
+    string kind = 1;
+    // Raw SDP payload.
+    string sdp = 2;
+}
+
+// WebRTC ICE candidate.
+message IceCandidate {
+    // ICE candidate string.
+    string candidate = 1;
+    // Associated media section mid.
+    optional string sdp_mid = 2;
+    // Associated m-line index.
+    optional uint32 sdp_mline_index = 3;
+}
+
+// STUN/TURN server configuration.
+message IceServer {
+    // ICE server URLs (stun:, turn:, turns:).
+    repeated string urls = 1;
+    // Optional TURN username.
+    optional string username = 2;
+    // Optional TURN credential.
+    optional string credential = 3;
+}
+
+// Bidirectional signaling event exchanged during session setup.
+message SessionEvent {
+    oneof signal {
+        // SDP offer.
+        SdpDescription offer = 1;
+        // SDP answer.
+        SdpDescription answer = 2;
+        // Trickle ICE candidate.
+        IceCandidate ice_candidate = 3;
+    }
+}
+
+// Parameters for opening a session, serialized in the request header.
+message OpenSessionRequest {
+    // Target agent ID.
+    string agent_id = 1;
+    // Selected capture source ID.
+    string source_id = 2;
+    // Video codec.
+    CodecType codec = 3;
+    // Frame resolution.
+    Resolution resolution = 4;
+    // Target frame rate in FPS.
+    uint32 frame_rate = 5;
+    // Selected target bitrate in kilobits per second.
+    uint32 bitrate_kbps = 6;
+    // Gateway-to-agent only: allocated ICE server configuration.
+    optional IceServer ice_server = 7;
+    // Minimum encoder bitrate in kilobits per second.
+    uint32 min_bitrate_kbps = 8;
+    // Maximum encoder bitrate in kilobits per second.
+    uint32 max_bitrate_kbps = 9;
+}
+
+// Parameters returned when opening a session, serialized in the response header.
+message OpenSessionResponse {
+    // Gateway-to-console only: allocated ICE server configuration.
+    optional IceServer ice_server = 1;
+}
+
+// Agent state change notification.
+message AgentEvent {
+    // ID of the agent whose state changed.
+    string id = 1;
+    // Updated state snapshot.
+    AgentState state = 2;
+}
+
+// Agent-facing control plane RPCs.
+service AgentControl {
+    // Register node metadata and capabilities.
+    rpc Register(RegisterRequest) returns (google.protobuf.Empty);
+    // Report periodic heartbeat and state.
+    rpc Heartbeat(HeartbeatRequest) returns (google.protobuf.Empty);
+}
+
+// Console-facing control plane RPCs.
+service ConsoleControl {
+    // List currently available agents.
+    rpc ListAgents(google.protobuf.Empty) returns (ListAgentsResponse);
+    // Subscribe to agent state change events.
+    rpc SubscribeAgentEvent(google.protobuf.Empty) returns (stream AgentEvent);
+}
+
+// Bidirectional WebRTC signaling relay RPCs.
+service AgentSession {
+    // Header convention: OpenSessionRequest in x-nictus-session-request,
+    // OpenSessionResponse in x-nictus-session-response. The stream carries only SessionEvent.
+    rpc OpenSession(stream SessionEvent) returns (stream SessionEvent);
+}

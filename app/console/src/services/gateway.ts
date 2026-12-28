@@ -3,7 +3,6 @@ import {
     type ConsoleObserver,
     type Agent,
     type AgentEvent,
-    type SessionInfo,
     type SessionParams,
 } from "@nictus/gateway";
 
@@ -147,7 +146,6 @@ class WebSocketGatewayTransport implements ConsoleObserver {
 interface GatewayClientApi {
     onAgentsEvent(handler: (event: AgentEvent) => void): () => void;
     getAgents(): Promise<Agent[]>;
-    getSessions(): Promise<SessionInfo[]>;
     openSession(
         params: SessionParams,
         output: CanvasOutputProvider,
@@ -174,12 +172,7 @@ class GatewayRuntime implements GatewayClientApi {
     public onAgentsEvent(handler: (event: AgentEvent) => void): () => void {
         this.agentHandlers.add(handler);
 
-        if (this.gateway) {
-            void this.gateway
-                .getAgents()
-                .then((agents) => handler({ kind: "agentList", value: { agents } }))
-                .catch(() => this.scheduleReconnect());
-        } else {
+        if (!this.gateway) {
             void this.ensureGateway().catch(() => this.scheduleReconnect());
         }
 
@@ -188,10 +181,6 @@ class GatewayRuntime implements GatewayClientApi {
 
     public async getAgents(): Promise<Agent[]> {
         return (await this.ensureGateway()).getAgents();
-    }
-
-    public async getSessions(): Promise<SessionInfo[]> {
-        return (await this.ensureGateway()).getSessions();
     }
 
     public async openSession(

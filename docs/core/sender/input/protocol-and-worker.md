@@ -102,7 +102,9 @@ The periodic heartbeat lets a newly attached or temporarily interrupted data cha
 
 ### Session Publication
 
-`MediaSessionInput::publish_cursor_state` serializes the cursor message and sends it to every open `input` channel. It clones lightweight channel handles under the lock and performs native sends outside the lock.
+`HostCursorPublisher::publish_cursor_state` serializes the cursor message and
+sends it to every open `input` channel. It clones lightweight channel handles
+under the lock and performs native sends outside the lock.
 
 ## Collaborators
 
