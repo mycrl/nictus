@@ -16,15 +16,19 @@ use parking_lot::Mutex;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 use windows::{
     Win32::{
-        Foundation::HANDLE,
+        Foundation::{CloseHandle, GENERIC_ALL, HANDLE},
         Graphics::{
             Direct3D11::{
-                ID3D11Device1, ID3D11Device5, ID3D11DeviceContext4, ID3D11Fence, ID3D11Texture2D,
+                D3D11_FENCE_FLAG_SHARED, ID3D11Device1, ID3D11Device5, ID3D11DeviceContext4,
+                ID3D11Fence, ID3D11Texture2D,
             },
-            Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM},
+            Dxgi::Common::{
+                DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
+                DXGI_FORMAT_R10G10B10A2_UNORM,
+            },
         },
     },
-    core::Interface,
+    core::{Interface, PCWSTR},
 };
 
 use crate::{
@@ -54,7 +58,6 @@ pub struct NictusCoreRawSession {
 }
 
 enum RawSessionCommand {
-    Start,
     Signal(Signal),
     BindTexture {
         slot_id: u64,
@@ -68,6 +71,9 @@ enum RawSessionCommand {
     BindFence {
         handle: usize,
         reply: std_mpsc::SyncSender<NictusCoreStatus>,
+    },
+    SharedFence {
+        reply: std_mpsc::SyncSender<u64>,
     },
     SubmitVideo {
         slot_id: u64,
@@ -115,6 +121,39 @@ struct SharedTexture {
 
 struct SharedFence {
     fence: ID3D11Fence,
+    shared_handle: usize,
+}
+
+impl SharedFence {
+    fn create(graphics: &Arc<crate::graphics::Graphics>) -> Result<Self, windows::core::Error> {
+        let device = graphics.device().cast::<ID3D11Device5>()?;
+        let mut fence: Option<ID3D11Fence> = None;
+        unsafe {
+            device.CreateFence(0, D3D11_FENCE_FLAG_SHARED, &mut fence)?;
+        }
+
+        let fence = fence.ok_or_else(|| {
+            windows::core::Error::new(
+                windows::Win32::Foundation::E_FAIL,
+                "CreateFence returned no fence",
+            )
+        })?;
+
+        let handle = unsafe { fence.CreateSharedHandle(None, GENERIC_ALL.0, PCWSTR::null())? };
+
+        Ok(Self {
+            fence,
+            shared_handle: handle.0 as usize,
+        })
+    }
+}
+
+impl Drop for SharedFence {
+    fn drop(&mut self) {
+        if self.shared_handle != 0 {
+            let _ = unsafe { CloseHandle(HANDLE(self.shared_handle as *mut c_void)) };
+        }
+    }
 }
 
 struct RawSessionVideoTimestamps {
@@ -258,23 +297,6 @@ fn enqueue_command(
     }
 }
 
-/// Queues WebRTC offer generation for a session.
-///
-/// Completion and errors are reported asynchronously through the observer.
-/// Returns [`NictusCoreStatus::QueueFull`] when the command queue cannot accept
-/// another item, or [`NictusCoreStatus::Closed`] while closing.
-///
-/// # Safety
-///
-/// `session` must be null or a live handle created by
-/// [`nictus_core_raw_session_create`]. It must not be destroyed concurrently.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn nictus_core_raw_session_start(
-    session: *const NictusCoreRawSession,
-) -> NictusCoreStatus {
-    enqueue_command(session, RawSessionCommand::Start)
-}
-
 /// Queues one typed WebRTC signal for a session.
 ///
 /// The description and candidate pointers in `signal` are borrowed and copied
@@ -284,7 +306,7 @@ pub unsafe extern "C" fn nictus_core_raw_session_start(
 ///
 /// `signal` must point to a readable [`NictusCoreSignal`] whose non-null string
 /// pointers refer to valid NUL-terminated UTF-8 data. `session` must satisfy the
-/// handle requirements documented by [`nictus_core_raw_session_start`].
+/// handle requirements documented by [`nictus_core_raw_session_create`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_receive_signal(
     session: *const NictusCoreRawSession,
@@ -305,8 +327,8 @@ pub unsafe extern "C" fn nictus_core_raw_session_receive_signal(
 /// Opens one shared D3D11-compatible texture for a session.
 ///
 /// `shared_handle` must be a shareable NT handle for a single-slice, single-mip,
-/// single-sample BGRA8 or RGBA8 texture whose descriptor matches `format`,
-/// `width`, and `height`. `format` is the numeric DXGI format value.
+/// single-sample BGRA8, RGBA8, or RGB10A2 texture whose descriptor matches
+/// `format`, `width`, and `height`. `format` is the numeric DXGI format value.
 ///
 /// The command blocks until the worker opens and validates the texture. The
 /// function does not take ownership of the handle; the caller may close its
@@ -389,6 +411,48 @@ pub unsafe extern "C" fn nictus_core_raw_session_bind_fence(
     response.recv().unwrap_or(NictusCoreStatus::Closed)
 }
 
+/// Creates or returns the session's D3D11-owned shared fence handle.
+///
+/// The returned NT handle remains owned by the session and must not be closed
+/// by the caller. It can be passed to `ID3D12Device::OpenSharedHandle` so the
+/// engine can signal frame-ready values while Core signals release values from
+/// its D3D11 context.
+///
+/// # Safety
+///
+/// `session` must be null or a live handle, and `out_handle` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nictus_core_raw_session_shared_fence(
+    session: *const NictusCoreRawSession,
+    out_handle: *mut u64,
+) -> NictusCoreStatus {
+    if out_handle.is_null() {
+        return NictusCoreStatus::InvalidArgument;
+    }
+
+    unsafe {
+        *out_handle = 0;
+    }
+
+    let (reply, response) = std_mpsc::sync_channel(1);
+    let status = enqueue_command(session, RawSessionCommand::SharedFence { reply });
+    if status != NictusCoreStatus::Ok {
+        return status;
+    }
+
+    match response.recv() {
+        Ok(handle) if handle != 0 => {
+            unsafe {
+                *out_handle = handle;
+            }
+
+            NictusCoreStatus::Ok
+        }
+        Ok(_) => NictusCoreStatus::InvalidState,
+        Err(_) => NictusCoreStatus::Closed,
+    }
+}
+
 /// Queues one bound shared texture that the engine has finished writing.
 ///
 /// `release_fence_value` must be greater than `wait_fence_value`. The worker
@@ -401,7 +465,7 @@ pub unsafe extern "C" fn nictus_core_raw_session_bind_fence(
 /// # Safety
 ///
 /// `session` must satisfy the handle requirements documented by
-/// [`nictus_core_raw_session_start`]. `slot_id` must identify a texture that
+/// [`nictus_core_raw_session_create`]. `slot_id` must identify a texture that
 /// was successfully bound with [`nictus_core_raw_session_bind_texture`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_submit_video(
@@ -436,7 +500,7 @@ pub unsafe extern "C" fn nictus_core_raw_session_submit_video(
 /// # Safety
 ///
 /// `session` must satisfy the handle requirements documented by
-/// [`nictus_core_raw_session_start`]. `samples` must be non-null and point to
+/// [`nictus_core_raw_session_create`]. `samples` must be non-null and point to
 /// 960 readable `f32` values for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_submit_audio_f32(
@@ -477,7 +541,7 @@ pub unsafe extern "C" fn nictus_core_raw_session_submit_audio_f32(
 /// # Safety
 ///
 /// `session` must satisfy the handle requirements documented by
-/// [`nictus_core_raw_session_start`].
+/// [`nictus_core_raw_session_create`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn nictus_core_raw_session_set_host_cursor_visible(
     session: *const NictusCoreRawSession,
@@ -685,30 +749,6 @@ impl RawSessionRuntime {
         signals: &mpsc::UnboundedSender<Signal>,
     ) {
         match command {
-            RawSessionCommand::Start => {
-                let offer = match self.media.peer().create_offer().await {
-                    Ok(offer) => offer,
-                    Err(error) => {
-                        observer.emit_error(
-                            NictusCoreStatus::InternalError,
-                            format!("failed to create raw media offer: {error}"),
-                        );
-
-                        return;
-                    }
-                };
-
-                if let Err(error) = self.media.peer().set_local_description(offer.clone()).await {
-                    observer.emit_error(
-                        NictusCoreStatus::InternalError,
-                        format!("failed to apply raw media offer: {error}"),
-                    );
-
-                    return;
-                }
-
-                self.media.signaling().on_signal(Signal::Offer(offer));
-            }
             RawSessionCommand::Signal(signal) => {
                 if signals.send(signal).is_err() {
                     observer.emit_error(
@@ -768,6 +808,27 @@ impl RawSessionRuntime {
                         let _ = reply.send(NictusCoreStatus::InvalidArgument);
                     }
                 }
+            }
+            RawSessionCommand::SharedFence { reply } => {
+                let handle = match self.fence.as_ref().filter(|fence| fence.shared_handle != 0) {
+                    Some(fence) => fence.shared_handle as u64,
+                    None => match SharedFence::create(self.media.graphics()) {
+                        Ok(fence) => {
+                            let handle = fence.shared_handle as u64;
+                            self.fence = Some(fence);
+                            handle
+                        }
+                        Err(error) => {
+                            observer.emit_error(
+                                NictusCoreStatus::InvalidState,
+                                format!("failed to create shared fence: {error}"),
+                            );
+                            0
+                        }
+                    },
+                };
+
+                let _ = reply.send(handle);
             }
             RawSessionCommand::SubmitVideo {
                 slot_id,
@@ -955,10 +1016,11 @@ fn open_shared_texture(
 
     if description.Format != DXGI_FORMAT_B8G8R8A8_UNORM
         && description.Format != DXGI_FORMAT_R8G8B8A8_UNORM
+        && description.Format != DXGI_FORMAT_R10G10B10A2_UNORM
     {
         return Err(windows::core::Error::new(
             windows::Win32::Foundation::E_INVALIDARG,
-            "shared texture format must be BGRA8 or RGBA8",
+            "shared texture format must be BGRA8, RGBA8, or RGB10A2",
         ));
     }
 
@@ -983,5 +1045,8 @@ fn open_shared_fence(
         )
     })?;
 
-    Ok(SharedFence { fence })
+    Ok(SharedFence {
+        fence,
+        shared_handle: 0,
+    })
 }

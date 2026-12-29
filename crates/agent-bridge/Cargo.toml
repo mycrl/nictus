@@ -3,6 +3,9 @@ name = "nictus-agent-bridge"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 async-trait = { workspace = true }
 bytes = "1"
@@ -10,8 +13,6 @@ parking_lot = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
-tracing = { workspace = true }
-nictus-core = { workspace = true, features = ["serde"] }
 windows = { workspace = true, features = [
     "Win32",
     "Win32_System",

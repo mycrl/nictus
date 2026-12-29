@@ -35,7 +35,7 @@ use windows::{
                 DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
                 DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, DXGI_FORMAT,
                 DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_FORMAT_R8G8B8A8_UNORM,
-                DXGI_RATIONAL, DXGI_SAMPLE_DESC,
+                DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_RATIONAL, DXGI_SAMPLE_DESC,
             },
         },
     },
@@ -79,6 +79,7 @@ struct ProcessorState {
 /// Supported input formats:
 /// - `DXGI_FORMAT_B8G8R8A8_UNORM`
 /// - `DXGI_FORMAT_R8G8B8A8_UNORM`
+/// - `DXGI_FORMAT_R10G10B10A2_UNORM`
 ///
 /// Supported output formats:
 /// - `DXGI_FORMAT_B8G8R8A8_UNORM`
@@ -309,7 +310,9 @@ impl HardwareConverter {
             || target.Usage != D3D11_USAGE_DEFAULT
             || !matches!(
                 source.Format,
-                DXGI_FORMAT_B8G8R8A8_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM
+                DXGI_FORMAT_B8G8R8A8_UNORM
+                    | DXGI_FORMAT_R8G8B8A8_UNORM
+                    | DXGI_FORMAT_R10G10B10A2_UNORM
             )
             || !matches!(
                 target.Format,

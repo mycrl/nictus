@@ -14,7 +14,7 @@ use crate::{
     },
 };
 
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 pub const OPTION_USE_ADAPTER_LUID: u32 = 1;
 
 /// Result of a local SDK operation or asynchronous session event.
@@ -269,10 +269,12 @@ pub struct NictusCoreVideoSettings {
     pub resolution: NictusCoreVideoResolution,
     /// Maximum output frame rate.
     pub fps: u32,
-    /// Initial target and maximum bitrate in kilobits per second.
-    ///
-    /// The minimum bitrate is `min(500, bitrate_kbps)`.
+    /// Minimum video bitrate in kilobits per second.
+    pub min_bitrate_kbps: u32,
+    /// Initial target video bitrate in kilobits per second.
     pub bitrate_kbps: u32,
+    /// Maximum video bitrate in kilobits per second.
+    pub max_bitrate_kbps: u32,
 }
 
 /// One STUN or TURN server.
@@ -311,6 +313,8 @@ pub struct NictusCoreRawSessionConfig {
     pub session: NictusCoreSessionInfo,
     /// Non-zero creates and advertises an outgoing audio track.
     pub audio_enabled: u8,
+    /// Non-zero creates and emits the initial local WebRTC offer.
+    pub active_offer: u8,
 }
 
 /// One SDP offer or answer.
@@ -528,10 +532,10 @@ const _: () = {
     assert!(std::mem::size_of::<NictusCoreStatus>() == 4);
     assert!(std::mem::size_of::<NictusCoreOptions>() == 40);
     assert!(std::mem::size_of::<NictusCoreObserver>() == 24);
-    assert!(std::mem::size_of::<NictusCoreVideoSettings>() == 20);
+    assert!(std::mem::size_of::<NictusCoreVideoSettings>() == 28);
     assert!(std::mem::size_of::<NictusCoreIceServer>() == 32);
-    assert!(std::mem::size_of::<NictusCoreSessionInfo>() == 48);
-    assert!(std::mem::size_of::<NictusCoreRawSessionConfig>() == 56);
+    assert!(std::mem::size_of::<NictusCoreSessionInfo>() == 56);
+    assert!(std::mem::size_of::<NictusCoreRawSessionConfig>() == 64);
     assert!(std::mem::size_of::<NictusCoreSessionDescription>() == 16);
     assert!(std::mem::size_of::<NictusCoreIceCandidate>() == 24);
     assert!(std::mem::size_of::<NictusCoreSignal>() == 48);
@@ -551,9 +555,9 @@ impl TryFrom<NictusCoreRawSessionConfig> for MediaSessionConfig {
                 height: info.settings.resolution.height,
             },
             fps: info.settings.fps,
-            min_bitrate_kbps: info.settings.bitrate_kbps.min(500),
+            min_bitrate_kbps: info.settings.min_bitrate_kbps,
             bitrate_kbps: info.settings.bitrate_kbps,
-            max_bitrate_kbps: info.settings.bitrate_kbps,
+            max_bitrate_kbps: info.settings.max_bitrate_kbps,
         };
 
         if info.ice_servers_size > usize::MAX as u64 {
@@ -600,6 +604,7 @@ impl TryFrom<NictusCoreRawSessionConfig> for MediaSessionConfig {
 
         let mut session = MediaSessionConfig::new(read_c_string(info.id)?, video);
         session.audio_enabled = config.audio_enabled != 0;
+        session.active_offer = config.active_offer != 0;
         session.ice_servers = ice_servers;
 
         Ok(session)

@@ -295,6 +295,7 @@ impl nictus_gateway::broker::Service for Service {
             max_bitrate_kbps: params.max_bitrate_kbps,
             ice_server: self.ice_server.clone(),
         };
+
         let entry = registry
             .agents
             .get_mut(&params.agent_id)

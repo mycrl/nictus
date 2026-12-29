@@ -1,0 +1,26 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "0.3.0",
+    "FriendlyName": "Nictus Agent Bridge",
+    "Description": "Local Agent control-channel adapter for NictusCore.",
+    "Category": "Networking",
+    "CreatedBy": "Nictus",
+    "CanContainContent": false,
+    "Modules": [
+        {
+            "Name": "NictusAgentBridge",
+            "Type": "Runtime",
+            "LoadingPhase": "Default"
+        }
+    ],
+    "Plugins": [
+        {
+            "Name": "NictusCore",
+            "Enabled": true
+        }
+    ],
+    "SupportedTargetPlatforms": [
+        "Win64"
+    ]
+}

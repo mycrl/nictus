@@ -76,6 +76,16 @@ Holding local input state is unsafe when the browser stops delivering releases. 
 - Control disable.
 - Channel close.
 
+### Emergency Capture Release
+
+`Ctrl+Shift+M` is reserved by the browser receiver while Pointer Lock is active
+or the page is fullscreen. It prevents the chord from reaching the browser or
+remote application, releases every tracked remote key and mouse button, unlocks
+Keyboard Lock, exits Pointer Lock, and exits fullscreen.
+
+`Ctrl+Shift+Esc` is not used because Windows reserves it for opening Task
+Manager, so the browser cannot reliably receive it.
+
 ## Implementation
 
 ### Start

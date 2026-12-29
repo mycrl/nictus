@@ -830,7 +830,7 @@ class UnrealCorePlugin extends BuildTask {
     }
 
     async stage(): Promise<void> {
-        const pluginSource = path.join(this.paths.root, "plugins", "unreal");
+        const pluginSource = path.join(this.paths.root, "plugins", "unreal", "NictusCore");
         const pluginOutput = this.output;
         const thirdPartyRoot = path.join(pluginOutput, "ThirdParty", "Nictus");
         const includeOutput = path.join(thirdPartyRoot, "Include");
@@ -932,6 +932,119 @@ class UnrealCorePlugin extends BuildTask {
 }
 
 /**
+ * Stages the Unreal Agent bridge Plugin and its Rust C ABI artifacts.
+ */
+class UnrealAgentBridgePlugin extends BuildTask {
+    cargoProfile: CargoProfile;
+    output: string;
+
+    constructor(paths: BuildPaths, toolchain: Toolchain, cargoProfile: CargoProfile) {
+        super(paths, toolchain);
+
+        this.cargoProfile = cargoProfile;
+        this.output = path.join(paths.distRoot, "plugins", "unreal", "NictusAgentBridge");
+    }
+
+    async stage(): Promise<void> {
+        const pluginSource = path.join(this.paths.root, "plugins", "unreal", "NictusAgentBridge");
+        const pluginOutput = this.output;
+        const thirdPartyRoot = path.join(pluginOutput, "ThirdParty", "AgentBridge");
+        const includeOutput = path.join(thirdPartyRoot, "Include");
+        const libraryOutput = path.join(thirdPartyRoot, "Lib", "Win64");
+        const runtimeOutput = path.join(thirdPartyRoot, "Bin", "Win64");
+
+        await this.perform([
+            [
+                "copy",
+                [
+                    [
+                        path.join(pluginSource, "NictusAgentBridge.uplugin"),
+                        path.join(pluginOutput, "NictusAgentBridge.uplugin"),
+                    ],
+                    [path.join(pluginSource, "README.md"), path.join(pluginOutput, "README.md")],
+                    [path.join(this.paths.root, "LICENSE"), path.join(pluginOutput, "LICENSE")],
+                ],
+            ],
+            [
+                "copyDirectories",
+                [[path.join(pluginSource, "Source"), path.join(pluginOutput, "Source")]],
+            ],
+        ]);
+
+        const header = path.join(
+            this.paths.root,
+            "crates",
+            "agent-bridge",
+            "include",
+            "nictus_agent_bridge.h",
+        );
+
+        const exports = Array.from(
+            new Set(
+                Array.from(
+                    (await readFile(header, "utf8")).matchAll(
+                        /\bnictus_agent_bridge_[a-z0-9_]+(?=\s*\()/g,
+                    ),
+                    (match) => match[0],
+                ),
+            ),
+        );
+
+        if (exports.length === 0) {
+            throw new Error("agent bridge header contains no exported functions");
+        }
+
+        const targetOutput = path.join(this.paths.root, "target", this.cargoProfile);
+        const definition = path.join(targetOutput, "nictus-agent-bridge.def");
+        const library = path.join(targetOutput, "nictus-agent-bridge.lib");
+        const bundledDlltool = path.join(
+            process.env.ProgramFiles ?? "C:\\Program Files",
+            "LLVM",
+            "bin",
+            "llvm-dlltool.exe",
+        );
+
+        await this.perform([
+            [
+                "write",
+                definition,
+                [
+                    "LIBRARY nictus_agent_bridge.dll",
+                    "EXPORTS",
+                    ...exports.map((name) => `    ${name}`),
+                    "",
+                ].join("\n"),
+            ],
+            [
+                "exec",
+                existsSync(bundledDlltool) ? bundledDlltool : "llvm-dlltool",
+                [
+                    "-m",
+                    "i386:x86-64",
+                    "-D",
+                    "nictus_agent_bridge.dll",
+                    "-d",
+                    definition,
+                    "-l",
+                    library,
+                ],
+            ],
+            [
+                "copy",
+                [
+                    [header, path.join(includeOutput, "nictus_agent_bridge.h")],
+                    [library, path.join(libraryOutput, "nictus-agent-bridge.lib")],
+                    [
+                        path.join(targetOutput, "nictus_agent_bridge.dll"),
+                        path.join(runtimeOutput, "nictus_agent_bridge.dll"),
+                    ],
+                ],
+            ],
+        ]);
+    }
+}
+
+/**
  * Stages executables, runtimes, console assets, and licenses.
  */
 class Distribution extends BuildTask {
@@ -939,6 +1052,7 @@ class Distribution extends BuildTask {
     cargoProfile: CargoProfile;
     licenses: ThirdPartyLicenses;
     unrealCore: UnrealCorePlugin;
+    unrealAgentBridge: UnrealAgentBridgePlugin;
 
     constructor(
         paths: BuildPaths,
@@ -951,6 +1065,7 @@ class Distribution extends BuildTask {
         this.cargoProfile = cargoProfile;
         this.licenses = new ThirdPartyLicenses(paths, toolchain);
         this.unrealCore = new UnrealCorePlugin(paths, toolchain, cargoProfile);
+        this.unrealAgentBridge = new UnrealAgentBridgePlugin(paths, toolchain, cargoProfile);
     }
 
     async stage(hasAgent: boolean): Promise<void> {
@@ -1031,6 +1146,7 @@ class Distribution extends BuildTask {
             console: this.paths.relative(consoleOutput),
             libraries: this.paths.relative(libraryOutput),
             unrealCore: this.paths.relative(this.unrealCore.output),
+            unrealAgentBridge: this.paths.relative(this.unrealAgentBridge.output),
             licenses: this.paths.relative(this.licenses.output),
             runtimes: runtimeFiles.map(([name]) => name),
         };
@@ -1038,6 +1154,7 @@ class Distribution extends BuildTask {
         stage.push(
             ["call", () => this.licenses.stage()],
             ["call", () => this.unrealCore.stage()],
+            ["call", () => this.unrealAgentBridge.stage()],
             [
                 "write",
                 path.join(this.paths.distRoot, "manifest.json"),
@@ -1140,7 +1257,17 @@ class BuildApplication extends BuildTask {
         }
 
         if (!this.options.skipRust) {
-            const packages = ["-p", "nictus-gateway", "-p", "nictus-broker", "-p", "nictus-core"];
+            const packages = [
+                "-p",
+                "nictus-gateway",
+                "-p",
+                "nictus-broker",
+                "-p",
+                "nictus-core",
+                "-p",
+                "nictus-agent-bridge",
+            ];
+
             if (buildHost) {
                 packages.push("-p", "nictus-agent");
             }

@@ -5,15 +5,16 @@
 //! game's PID, performs the bridge startup handshake, and keeps the child
 //! process alive exactly as long as its [`Child`] session owns it.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, process::Stdio, sync::Arc, time::Duration};
 
 use anyhow::{Result, anyhow};
 use nictus_agent_bridge::{BridgeServer, Channel, ChildBridgeService, Message};
-use nictus_core::session::{MediaSessionConfig, MediaSessionSignaling};
+use nictus_core::session::{MediaSessionConfig, MediaSessionSignaling, MediaSessionState};
 use tokio::{process::Command, sync::Mutex};
 
 use super::Signaling;
 use crate::configure::Game;
+use crate::service::compatible::Convert;
 
 /// Launches bridge-aware games and owns accepted pipe connections until a
 /// matching session claims them.
@@ -72,13 +73,44 @@ impl ChildLauncher {
         source: &Game,
         signaling: Signaling,
     ) -> Result<Child> {
+        tracing::info!(
+            game = %source.name,
+            executable = %source.executable.display(),
+            "launching game source"
+        );
+
         let mut process = Command::new(&source.executable)
             .args(&source.arguments)
+            .current_dir(
+                source
+                    .executable
+                    .as_path()
+                    .parent()
+                    .ok_or_else(|| anyhow!("executable not a file path"))?,
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()?;
+
         let pid = process
             .id()
             .ok_or_else(|| anyhow!("not found child process id"))?;
+
+        if let Some(mut stdout) = process.stdout.take() {
+            tokio::spawn(async move {
+                let _ = tokio::io::copy(&mut stdout, &mut tokio::io::stdout()).await;
+            });
+        }
+
+        if let Some(mut stderr) = process.stderr.take() {
+            tokio::spawn(async move {
+                let _ = tokio::io::copy(&mut stderr, &mut tokio::io::stderr()).await;
+            });
+        }
+
+        tracing::info!(%pid, game = %source.name, "game process started");
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         let connection = loop {
@@ -104,10 +136,17 @@ impl ChildLauncher {
             tokio::time::sleep(Duration::from_millis(500)).await;
         };
 
-        let channel =
-            tokio::time::timeout(Duration::from_secs(30), connection.start_to_channel(config))
-                .await
-                .map_err(|_| anyhow!("timed out starting the game bridge session"))??;
+        tracing::info!(%pid, "game bridge connected");
+
+        let channel = tokio::time::timeout(
+            Duration::from_secs(30),
+            connection.start_to_channel(config.convert()),
+        )
+        .await
+        .map_err(|_| anyhow!("timed out starting the game bridge session"))?
+        .map_err(|error| anyhow!("game bridge handshake failed for pid {pid}: {error}"))?;
+
+        tracing::info!(%pid, "game media session started");
 
         Ok(Child::new(process, channel, signaling))
     }
@@ -136,13 +175,22 @@ impl Child {
                         match message {
                             Ok(message) => match message {
                                 Message::Signal(signal) => {
-                                    signaling.on_signal(signal);
+                                    signaling.on_signal(signal.convert());
                                 }
                                 Message::Error(error) => {
                                     signaling.on_error(&error);
                                 }
                                 Message::StateChange(state) => {
+                                    let state: MediaSessionState = state.convert();
+
                                     signaling.on_state_change(state);
+
+                                    if matches!(
+                                        state,
+                                        MediaSessionState::Failed | MediaSessionState::Closed
+                                    ) {
+                                        break;
+                                    }
                                 }
                             },
                             Err(error) => {
@@ -155,7 +203,7 @@ impl Child {
                     signal = signaling.recv_signal() => {
                         match signal {
                             Some(signal) => {
-                                if let Err(error) = channel.send(Message::Signal(signal)) {
+                                if let Err(error) = channel.send(Message::Signal(signal.convert())) {
                                     signaling.on_error(&format!(
                                         "failed to send signal to game bridge: {error}"
                                     ));

@@ -65,7 +65,7 @@ extern "C"
 #endif
 
 /** Binary ABI implemented by this header. */
-#define NICTUS_CORE_ABI_VERSION 4u
+#define NICTUS_CORE_ABI_VERSION 5u
 
 /** Select NictusCoreOptions.adapter_luid_low and adapter_luid_high. */
 #define NICTUS_CORE_OPTION_USE_ADAPTER_LUID 1u
@@ -183,8 +183,12 @@ extern "C"
         NictusCoreVideoCodec codec;
         NictusCoreVideoResolution resolution;
         uint32_t fps;
-        /** Initial target and maximum bitrate; minimum is min(500, bitrate_kbps). */
+        /** Minimum video bitrate in kilobits per second. */
+        uint32_t min_bitrate_kbps;
+        /** Initial target video bitrate in kilobits per second. */
         uint32_t bitrate_kbps;
+        /** Maximum video bitrate in kilobits per second. */
+        uint32_t max_bitrate_kbps;
     } NictusCoreVideoSettings;
 
     /** One STUN or TURN server. All strings are NUL-terminated UTF-8. */
@@ -210,6 +214,8 @@ extern "C"
     {
         NictusCoreSessionInfo session;
         uint8_t audio_enabled;
+        /** Non-zero creates and emits the initial local WebRTC offer. */
+        uint8_t active_offer;
     } NictusCoreRawSessionConfig;
 
     /** One SDP offer or answer. */
@@ -323,10 +329,6 @@ extern "C"
                                    const NictusCoreObserver *observer,
                                    struct NictusCoreRawSession **out_session);
 
-    /** Queues local WebRTC offer generation. */
-    NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
-    nictus_core_raw_session_start(const struct NictusCoreRawSession *session);
-
     /**
      * Queues one typed WebRTC signal.
      *
@@ -365,6 +367,17 @@ extern "C"
      */
     NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
     nictus_core_raw_session_bind_fence(const struct NictusCoreRawSession *session, uint64_t shared_handle);
+
+    /**
+     * Creates or returns the session's D3D11-owned shared fence handle.
+     *
+     * The returned NT handle stays owned by the session and must not be closed
+     * by the caller. An engine can pass it to ID3D12Device::OpenSharedHandle,
+     * signal frame-ready values from its D3D12 queue, and poll release values
+     * signaled by Core's D3D11 context.
+     */
+    NICTUS_CORE_API NictusCoreStatus NICTUS_CORE_CALL
+    nictus_core_raw_session_shared_fence(const struct NictusCoreRawSession *session, uint64_t *out_handle);
 
     /**
      * Queues one engine-completed shared texture.

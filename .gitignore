@@ -20,3 +20,6 @@ yarn.lock
 *.env
 Cargo.lock
 package-lock.json
+
+# Local sample projects are not part of the repository or distribution.
+/examples/

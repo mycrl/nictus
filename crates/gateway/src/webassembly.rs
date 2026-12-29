@@ -1,6 +1,6 @@
 //! WebAssembly console gateway over a JavaScript-owned transport bridge.
 
-use std::io;
+use std::{io, time::Duration};
 
 use futures_util::StreamExt;
 use js_sys::{Object, Reflect, Uint8Array};
@@ -9,6 +9,7 @@ use tokio::sync::{
     Mutex,
     mpsc::{UnboundedReceiver, unbounded_channel},
 };
+
 use tokio_stream::wrappers::UnboundedReceiverStream;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::*};
 use wasm_bindgen_futures::spawn_local;
@@ -60,6 +61,7 @@ impl Gateway {
             target: target.clone(),
             input: Mutex::new(input_receiver),
         });
+
         let client = proto::client::ConsoleControlClient::with_transport(connection.transport());
         let events = match client.subscribe_agent_event(Request::new(())).await {
             Ok(response) => response.payload,
@@ -77,9 +79,11 @@ impl Gateway {
                 let Ok(event) = event else {
                     return;
                 };
+
                 let Ok(event) = AgentEvent::try_from(event) else {
                     continue;
                 };
+
                 let Ok(detail) = serde_wasm_bindgen::to_value(&event) else {
                     continue;
                 };
@@ -128,6 +132,7 @@ impl Gateway {
             UnboundedReceiverStream::new(outgoing_receiver),
         )));
 
+        request.set_timeout(Duration::from_secs(60));
         request.metadata.insert(
             SESSION_REQUEST_HEADER.to_owned(),
             encode_header(&proto::OpenSessionRequest::from(params)).map_err(js_error)?,
@@ -143,6 +148,7 @@ impl Gateway {
             .map_err(js_error)?,
         )
         .map_err(js_error)?;
+
         let input_close = input_sender.clone();
         let listener = EventListener::new(
             &input,
@@ -188,9 +194,11 @@ impl Gateway {
                 let Ok(event) = event else {
                     break;
                 };
+
                 let Ok(signal) = SessionEvent::try_from(event) else {
                     continue;
                 };
+
                 let Ok(detail) = serde_wasm_bindgen::to_value(&signal) else {
                     continue;
                 };

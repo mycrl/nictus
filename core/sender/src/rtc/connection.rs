@@ -200,7 +200,7 @@ impl Default for RTCFieldTrials {
             congestion_window_queue_size_ms: Some(50),
             congestion_window_min_bitrate_bps: Some(300000),
             congestion_window_drop_frame: Some(true),
-            pacing_factor: Some(2.0),
+            pacing_factor: Some(1.5),
             alr_probing: Some(true),
             pacer_drain_queue: Some(true),
             pacer_fast_retransmissions: Some(true),

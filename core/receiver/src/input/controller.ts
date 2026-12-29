@@ -1,6 +1,7 @@
 import { encode } from "@msgpack/msgpack";
 
 import { EventEmitter, type EventSubscription } from "../events";
+import { Logger } from "../logging";
 import { KeyboardInputState } from "./keyboard";
 import { DEFAULT_KEYBOARD_LOCK_CODES, KeyboardLockController } from "./keyboard-lock";
 import { MouseInputState } from "./mouse";
@@ -67,6 +68,30 @@ export class InputController {
         this.windowListeners = new EventEmitter(window).on({
             keydown: {
                 listener: (event) => {
+                    if (
+                        event.ctrlKey &&
+                        event.shiftKey &&
+                        event.code === "KeyM" &&
+                        (document.pointerLockElement === this.element ||
+                            document.fullscreenElement !== null)
+                    ) {
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        this.releaseAll();
+                        this.keyboardLock.unlock();
+                        this.pointerLock.release();
+
+                        if (document.fullscreenElement !== null) {
+                            void document.exitFullscreen().catch(() => {});
+                        }
+
+                        Logger.info("input", "capture released by emergency shortcut", {
+                            shortcut: "Ctrl+Shift+M",
+                        });
+
+                        return;
+                    }
+
                     this.keyboard.keyDown(event);
                 },
                 capture: true,

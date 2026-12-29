@@ -20,8 +20,9 @@ distribution staging.
 - Captures a selected monitor directly through the shared Core `Nictus`
   runtime.
 - Launches a selected game executable and connects to its named-pipe bridge.
-- Relays WebRTC signaling in both directions and logs child-reported state and
-  error notifications.
+- Relays WebRTC signaling in both directions, logs child-reported state and
+  error notifications, and ends the relay on terminal `failed` or `closed`
+  state.
 - Prevents a launched game from surviving a failed bridge startup or closed
   session, and closes the Gateway output when the game exits or its pipe fails.
 - Registers with the Broker before reporting heartbeats, then reconnects after
@@ -45,6 +46,7 @@ Agent.
 | Game launch and pipe relay        | `app/agent/src/service/session/child.rs` |
 | Gateway/Core type conversion      | `app/agent/src/service/compatible.rs`    |
 | Named-pipe protocol               | `crates/agent-bridge/src/lib.rs`         |
+| Bridge protocol DTOs              | `crates/agent-bridge/src/protocol.rs`    |
 
 ## Design
 
@@ -164,7 +166,8 @@ whose client PID equals the launched process, and waits up to another 30
 seconds for the startup result. Any failure drops the process handle and
   terminates the game. After startup, the relay forwards Gateway signals to the
   bridge, queues bridge-generated WebRTC signals for the Gateway session, and
-  logs bridge-generated state and error messages.
+  logs bridge-generated state and error messages. A terminal `failed` or
+  `closed` state ends the relay and drops the child process handle.
 
 The relay also awaits the game process. Process exit ends the relay, drops the
 Gateway signaling sender, and closes the RPC output stream; the Broker then
@@ -207,9 +210,10 @@ after the registration response can be routed.
 
 ### Signaling Conversion
 
-`service::compatible` converts Gateway codec, resolution, ICE, SDP, ICE
-candidate, capability, and session-event DTOs to their Core equivalents. Core
-continues to own WebRTC and media state; Gateway owns the RPC-facing types.
+`service::compatible` converts both Gateway and bridge protocol DTOs to and
+from their Core equivalents. Core continues to own WebRTC and media state;
+Gateway owns the RPC-facing types, and `nictus-agent-bridge` owns its
+Core-independent pipe protocol types.
 
 ### Logging
 
@@ -241,6 +245,8 @@ emitted. Protorpc warnings and errors remain visible when allowed by
   handshake failure, bridge failure, or Agent-side session close terminates it.
 - A process exit or bridge failure closes the Gateway output stream instead of
   leaving a silently stalled session.
+- A game-reported terminal session state closes the relay instead of leaving
+  an unusable child process alive.
 - The pipe listener retries accept failures and marks the bridge connection as
   closed on EOF in either the length prefix or payload.
 - No game process starts during registration.

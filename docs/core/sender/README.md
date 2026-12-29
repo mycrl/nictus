@@ -16,4 +16,4 @@
 | [RTC index](rtc/README.md)  | librtc C ABI, peer connections, tracks, channels, and ownership bridges.           | WebRTC, librtc, C ABI        |
 | [Input index](input/README.md)        | Message protocol, bounded worker queue, cursor monitoring, and USB/IP HID.         | keyboard, mouse, HID         |
 | [Unreal plugin](unreal.md)            | Engine-owned D3D12 capture, C ABI, shared texture ring, and game-thread callbacks. | Unreal, plugin, D3D12, C ABI |
-| [Unreal Agent bridge](unreal-agent-bridge.md) | Named Pipe JSON-RPC, game launch handshake, and session signaling.          | Unreal, Agent, Named Pipe    |
+| [Unreal Agent bridge](unreal-agent-bridge.md) | Standalone bridge Plugin, Named Pipe handshake, and session signaling. | Unreal, Agent, Named Pipe |

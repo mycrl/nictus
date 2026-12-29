@@ -195,6 +195,9 @@ dist/
       NictusCore/
         Source/
         ThirdParty/Nictus/
+      NictusAgentBridge/
+        Source/
+        ThirdParty/AgentBridge/
   manifest.json
 ```
 
@@ -207,10 +210,16 @@ Distribution staging copies the template from
 `dist/agent/agent.json` on later builds. The Agent has no Windows service,
 installer, or child worker executable.
 
-The Unreal directory contains the installable `NictusCore` Plugin plus its C
-ABI headers, import library, `nictus-core.dll`, and required FFmpeg runtime
-DLLs. The build stages this package directly; it does not invoke Unreal Editor
-or compile an Unreal project.
+The Unreal directory contains two independently installable Plugins.
+`NictusCore` contains the Core C ABI, import library, `nictus-core.dll`, and
+required FFmpeg runtime DLLs. `NictusAgentBridge` depends on it and contains the
+Rust bridge C ABI, import library, and `nictus_agent_bridge.dll`. The build
+stages both packages directly; it does not invoke Unreal Editor or compile an
+Unreal project.
+
+Copy the installable directories into the target Unreal project's `Plugins`
+directory and rebuild that project with Unreal Build Tool. The repository build
+never modifies an Unreal project or invokes Unreal packaging.
 
 ## Common build options
 

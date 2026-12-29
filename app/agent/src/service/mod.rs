@@ -28,6 +28,7 @@ use self::{
     session::{Signaling, StreamSessionManager},
     socket::Socket,
 };
+
 use crate::configure::Config;
 
 /// Thin owner around the Gateway agent control client.
@@ -118,13 +119,24 @@ impl SessionHandler for OpenSessionHandler {
         options: SessionOptions,
         mut input: UnboundedReceiver<Signal>,
     ) -> Result<UnboundedReceiver<Signal>, Self::Error> {
+        let source_id = options.source_id.clone();
         let (input_sender, input_receiver) = unbounded_channel();
         let (output_sender, output_receiver) = unbounded_channel();
 
-        let mut session = self
+        let mut session = match self
             .manager
             .create_session(options, Signaling::new(output_sender, input_receiver))
-            .await?;
+            .await
+        {
+            Ok(session) => session,
+            Err(error) => {
+                tracing::warn!(%source_id, %error, "failed to open media session");
+
+                return Err(error);
+            }
+        };
+
+        tracing::info!(%source_id, "media session opened");
 
         tokio::spawn(async move {
             while let Some(signal) = input.recv().await {
@@ -197,6 +209,7 @@ impl Service {
                 return Err(error);
             }
         };
+
         let mut heartbeat = tokio::spawn(async move {
             loop {
                 sleep(Duration::from_secs(2)).await;

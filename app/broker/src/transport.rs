@@ -21,7 +21,6 @@ use axum::{
 
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use nictus_gateway::{Endpoint, broker};
-
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::socket::{self, WebSocketTransport};

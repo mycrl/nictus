@@ -38,6 +38,10 @@ The project focuses on making the latest frame visible as soon as possible rathe
 
 Use the native Rust SDK to build custom Windows game streaming agents, including callers that capture a monitor or window. Use the TypeScript SDK to build browser cloud-gaming clients with WebRTC media, remote input, and connection statistics. The included applications demonstrate one complete way to combine those pieces, but they are not required.
 
+**Quick entry:** [Integrating Nictus](docs/integration/getting-started.md)
+walks through direct Core integration, the browser receiver SDK, and the
+Unreal Engine `NictusCore`/`NictusAgentBridge` Plugins.
+
 See [docs/build.md](docs/build.md) for the complete Windows toolchain and build
 instructions.
 

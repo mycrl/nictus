@@ -10,13 +10,12 @@ pub mod video;
 use std::sync::OnceLock;
 
 use windows::Win32::{
-    Foundation::S_FALSE,
     Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
         CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
         GetMonitorInfoW, HMONITOR, MONITORINFO, ReleaseDC, SRCCOPY, SelectObject,
     },
-    System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize},
+    System::Com::CoIncrementMTAUsage,
 };
 
 use crate::capture::video::MonitorId;
@@ -67,19 +66,25 @@ pub enum CaptureError {
 /// Result type used by this crate.
 pub type Result<T> = std::result::Result<T, CaptureError>;
 
-/// Initializes the process-wide Windows Runtime apartment used by graphics
-/// capture.
+/// Keeps the process-wide multithreaded COM apartment available to capture
+/// workers.
 ///
 /// `windows-capture` initializes WinRT on every capture worker and releases its
-/// thread initialization when that worker exits. Keep one MTA reference alive
-/// for the process lifetime so capture threads can be created repeatedly.
+/// thread initialization when that worker exits. Keep one MTA usage reference
+/// alive for the process lifetime so capture threads can be created repeatedly.
+///
+/// This does not initialize COM on the calling thread, so applications whose
+/// UI or engine thread already uses an STA can initialize Nictus Core without
+/// changing that thread's apartment.
 pub fn initialize() -> Result<()> {
-    // SAFETY: `RoInitialize` has no pointer arguments and initializes the
-    // calling thread's WinRT apartment. `S_FALSE` means it was already set.
-    match RUNTIME_INITIALIZED.get_or_init(|| match unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {
-        Ok(()) => Ok(()),
-        Err(error) if error.code() == S_FALSE => Ok(()),
-        Err(error) => Err(error.to_string()),
+    // SAFETY: `CoIncrementMTAUsage` has no pointer arguments. The returned
+    // cookie is deliberately retained for the process lifetime rather than
+    // decremented, which keeps the MTA available after individual capture
+    // workers release their own apartment references.
+    match RUNTIME_INITIALIZED.get_or_init(|| {
+        unsafe { CoIncrementMTAUsage() }
+            .map(|_| ())
+            .map_err(|error| error.to_string())
     }) {
         Ok(()) => Ok(()),
         Err(error) => Err(CaptureError::WindowsRuntime(error.clone())),

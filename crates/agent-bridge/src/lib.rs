@@ -19,6 +19,9 @@
 //! stream, while the private socket wrapper exposes channel-like `send` and
 //! `recv` methods to the protocol state machine.
 
+mod ffi;
+pub mod protocol;
+
 use std::{
     fmt::Display,
     io::{Error, ErrorKind, Result},
@@ -28,16 +31,22 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::{Buf, BufMut, BytesMut};
-use nictus_core::session::{MediaSessionConfig, MediaSessionSignaling, MediaSessionState, Signal};
+use parking_lot::Mutex as ParkingMutex;
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, split},
     net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions},
     sync::{
-        Mutex,
+        Mutex as AsyncMutex,
         mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
         watch,
     },
+};
+
+pub use protocol::{
+    IceCandidate, IceServer, MediaSessionConfig, MediaSessionState, RTCFieldTrial, RTCFieldTrials,
+    RTCPlayoutDelayFieldTrial, SessionDescription, SessionDescriptionType, Signal, VideoCodec,
+    VideoCodecId, VideoResolution, VideoStreamConfig,
 };
 
 use windows::Win32::{Foundation::HANDLE, System::Pipes::GetNamedPipeClientProcessId};
@@ -54,6 +63,13 @@ type MessageSender = UnboundedSender<InnerMessage>;
 
 /// Queue of decoded messages waiting for the protocol caller to receive.
 type MessageReceiver = UnboundedReceiver<InnerMessage>;
+
+/// First transport failure observed by either background I/O task.
+///
+/// Keeping the concrete reason lets callers report why a pipe closed instead
+/// of collapsing every read, write, framing, and peer-close failure into one
+/// generic "socket is aborted" error.
+type TransportFailure = Arc<ParkingMutex<Option<String>>>;
 
 /// A protocol message exchanged between the supervisor and a child bridge.
 ///
@@ -97,14 +113,15 @@ enum InnerMessage {
 /// A successful [`Socket::send`] only means that a message was queued; it does
 /// not mean that the peer received it or that the bytes reached the pipe. Once
 /// the transport tasks stop, their channels close: later sends fail, and
-/// pending or subsequent receives report
-/// [`ErrorKind::ConnectionAborted`] because the original I/O error is not
-/// retained in the socket wrapper.
+/// pending or subsequent receives report [`ErrorKind::ConnectionAborted`] with
+/// the first read, write, or framing error observed by either task.
 struct Socket {
     /// Enqueues protocol messages for the transport task to write.
     sender: MessageSender,
     /// Serializes concurrent callers receiving decoded protocol messages.
-    receiver: Mutex<MessageReceiver>,
+    receiver: AsyncMutex<MessageReceiver>,
+    /// First error that stopped either transport task.
+    failure: TransportFailure,
 }
 
 impl<T> From<T> for Socket
@@ -116,13 +133,17 @@ where
     /// The tasks own the read and write halves for the lifetime of the returned
     /// socket. The writer flushes and shuts its half down before exiting.
     fn from(socket: T) -> Self {
+        let failure: TransportFailure = Default::default();
+        let (mut reader, mut writer) = split(socket);
+
         let (input_sender, mut input_receiver) = unbounded_channel::<InnerMessage>();
         let (output_sender, output_receiver) = unbounded_channel::<InnerMessage>();
-        let (mut reader, mut writer) = split(socket);
         let (closed_sender, mut read_closed) = watch::channel(false);
+
         let mut write_closed = closed_sender.subscribe();
         let reader_closed_sender = closed_sender.clone();
 
+        let reader_failure = failure.clone();
         tokio::spawn(async move {
             let mut input_buffer = BytesMut::with_capacity(1024);
 
@@ -131,21 +152,27 @@ where
                     _ = read_closed.changed() => {
                         break;
                     }
-                    result = Self::read_message(&mut input_buffer, &mut reader) => {
-                        let Ok(message) = result else {
-                            break;
-                        };
+                    result = Self::read_message(&mut input_buffer, &mut reader) => match result {
+                        Ok(message) => {
+                            if output_sender.send(message).is_err() {
+                                break;
+                            }
+                        }
+                        Err(error) => {
+                            reader_failure
+                                .lock()
+                                .get_or_insert_with(|| error.to_string());
 
-                        if output_sender.send(message).is_err() {
                             break;
                         }
-                    }
+                    },
                 }
             }
 
             let _ = reader_closed_sender.send(true);
         });
 
+        let writer_failure = failure.clone();
         tokio::spawn(async move {
             let mut output_buffer = BytesMut::with_capacity(1024);
 
@@ -155,17 +182,36 @@ where
                         break;
                     }
                     Some(message) = input_receiver.recv() => {
-                        let Ok(payload) = serde_json::to_vec(&message) else {
-                            break;
+                        let payload = match serde_json::to_vec(&message) {
+                            Ok(payload) => payload,
+                            Err(error) => {
+                                writer_failure
+                                    .lock()
+                                    .get_or_insert_with(|| error.to_string());
+
+                                break;
+                            }
                         };
-                        let Ok(size) = u32::try_from(payload.len()) else {
-                            break;
+
+                        let size = match u32::try_from(payload.len()) {
+                            Ok(size) => size,
+                            Err(error) => {
+                                writer_failure
+                                    .lock()
+                                    .get_or_insert_with(|| error.to_string());
+
+                                break;
+                            }
                         };
 
                         output_buffer.put_u32(size);
                         output_buffer.put_slice(&payload);
 
-                        if writer.write_all(&output_buffer).await.is_err() {
+                        if let Err(error) = writer.write_all(&output_buffer).await {
+                            writer_failure
+                                .lock()
+                                .get_or_insert_with(|| error.to_string());
+
                             break;
                         }
 
@@ -184,7 +230,8 @@ where
 
         Self {
             sender: input_sender,
-            receiver: Mutex::new(output_receiver),
+            receiver: AsyncMutex::new(output_receiver),
+            failure,
         }
     }
 }
@@ -233,15 +280,22 @@ impl Socket {
     ///
     /// Calls are serialized by the receiver mutex so concurrent tasks cannot
     /// race for one message. An error indicates that the inbound channel was
-    /// closed because the transport task stopped or the outbound receiver was
-    /// dropped. The original I/O error is not exposed by this method.
+    /// closed because a transport task stopped or the outbound receiver was
+    /// dropped. The first concrete transport failure is included when one was
+    /// recorded.
     async fn recv(&self) -> Result<InnerMessage> {
-        self.receiver
-            .lock()
-            .await
-            .recv()
-            .await
-            .ok_or_else(|| Error::new(ErrorKind::ConnectionAborted, "socket is aborted"))
+        let message = self.receiver.lock().await.recv().await;
+
+        match message {
+            Some(message) => Ok(message),
+            None => Err(Error::new(
+                ErrorKind::ConnectionAborted,
+                self.failure
+                    .lock()
+                    .clone()
+                    .unwrap_or_else(|| "socket is aborted".to_owned()),
+            )),
+        }
     }
 
     /// Queues a message for serialization and transmission to the peer.
@@ -261,6 +315,7 @@ impl Socket {
 /// connection through separate ownership handles. Startup control messages are
 /// rejected after the handshake; [`Message::Signal`], [`Message::StateChange`],
 /// and [`Message::Error`] remain valid.
+#[derive(Clone)]
 pub struct Channel(Arc<Socket>);
 
 impl Channel {
@@ -433,29 +488,5 @@ pub trait ChildBridgeServiceHandler {
         ))?;
 
         Ok(())
-    }
-}
-
-#[async_trait]
-impl MediaSessionSignaling for Channel {
-    fn on_signal(&self, signal: Signal) {
-        let _ = self.send(Message::Signal(signal));
-    }
-
-    async fn recv_signal(&self) -> Option<Signal> {
-        let Some(Message::Signal(signal)) = self.recv().await.ok() else {
-            return None;
-        };
-
-        Some(signal)
-    }
-
-    fn on_state_change(&self, state: MediaSessionState) {
-        let _ = self.send(Message::StateChange(state));
-    }
-
-    #[allow(unused_variables)]
-    fn on_error(&self, message: &str) {
-        let _ = self.send(Message::Error(message.to_string()));
     }
 }

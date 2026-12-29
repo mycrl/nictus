@@ -4,6 +4,7 @@ use std::{
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
+    time::Duration,
 };
 
 use futures_util::{Stream, StreamExt, stream};
@@ -233,6 +234,7 @@ where
                 .into_iter()
                 .map(|event| Ok::<_, RpcError>(event.into())),
         );
+
         let live = UnboundedReceiverStream::new(events_receiver)
             .map(|event| Ok::<_, RpcError>(event.into()));
 
@@ -310,6 +312,7 @@ where
             ReceiverStream::new(input_receiver),
         )));
 
+        agent_request.set_timeout(Duration::from_secs(60));
         agent_request
             .metadata
             .insert(SESSION_REQUEST_HEADER.to_owned(), request_header);

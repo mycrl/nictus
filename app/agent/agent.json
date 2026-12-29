@@ -27,11 +27,11 @@
         {
             "type": "game",
             "name": "Test",
-            "executable": "C:/Games/GameA.exe",
-            "arguments": ["-fullscreen"],
+            "executable": "C:/Game/TestGame.exe",
+            "arguments": ["-RenderOffscreen"],
             "capabilities": {
                 "codecs": ["av1"],
-                "resolutions": ["1920x1200"],
+                "resolutions": ["1920x1080"],
                 "frameRates": [60, 30],
                 "bitrateKbps": [3000, 5000, 8000]
             }

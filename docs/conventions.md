@@ -42,16 +42,17 @@ The `Change Checklist` contains only the smallest directly relevant compile, lin
 
 Common entry points:
 
-| Task                               | Recommended entry                                                                                          |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Understand the complete video path | [End-to-end flows](architecture/flows.md)                                                                  |
-| Change the native media session    | [Native MediaSession](core/sender/sdk/media-session.md)                                                    |
-| Change monitor/window capture      | [Capture media session](core/sender/sdk/capture-session.md)                                                |
-| Change GPU textures or conversion  | [Graphics index](core/sender/graphics/README.md)                                                           |
-| Change an encoder backend          | [Encoder backends](core/sender/codec/encoder-backends.md)                                                  |
-| Change browser presentation        | [Render index](core/receiver/render/README.md)                                                             |
-| Change remote input                | [Native input index](core/sender/input/README.md) or [Receiver input index](core/receiver/input/README.md) |
-| Change signaling or the broker     | [Gateway overview](integration/gateway.md)                                                                 |
+| Task                                    | Recommended entry                                                                                          |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Add Nictus to an app or Unreal project | [Integrating Nictus](integration/getting-started.md)                                                       |
+| Understand the complete video path      | [End-to-end flows](architecture/flows.md)                                                                  |
+| Change the native media session         | [Native MediaSession](core/sender/sdk/media-session.md)                                                    |
+| Change monitor/window capture           | [Capture media session](core/sender/sdk/capture-session.md)                                                |
+| Change GPU textures or conversion       | [Graphics index](core/sender/graphics/README.md)                                                           |
+| Change an encoder backend               | [Encoder backends](core/sender/codec/encoder-backends.md)                                                  |
+| Change browser presentation             | [Render index](core/receiver/render/README.md)                                                             |
+| Change remote input                     | [Native input index](core/sender/input/README.md) or [Receiver input index](core/receiver/input/README.md) |
+| Change signaling or the broker          | [Gateway overview](integration/gateway.md)                                                                 |
 
 ## Documentation Boundaries
 
