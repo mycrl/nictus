@@ -1,5 +1,5 @@
 /**
- * Pixel rectangle used for the aspect-fitted video inside a canvas.
+ * Pixel rectangle used by the WebGPU video renderer for an aspect-fitted frame.
  */
 export interface WebGpuViewport {
     /**

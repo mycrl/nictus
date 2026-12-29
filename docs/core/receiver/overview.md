@@ -12,7 +12,7 @@ The package provides:
 
 - A public `Nictus` session registry.
 - `MediaSessionConfig` and `MediaSession`.
-- A session backend that consumes an application-owned signaling stream.
+- An RTC session that consumes an application-owned signaling stream.
 - Peer connection and signaling ownership.
 - Browser input capture and host-cursor-driven pointer behavior.
 - WebGPU presentation into an application-owned canvas.
@@ -26,13 +26,16 @@ The package provides:
 | Public package root | `core/receiver/src/index.ts`                                                  |
 | Typed events        | `core/receiver/src/events.ts`                                                 |
 | Diagnostic logger   | `core/receiver/src/logging.ts`                                                |
-| Main session facade | `core/receiver/src/media/session.ts`                                          |
-| Session backend     | `core/receiver/src/session/backend.ts`                                        |
-| Peer and signaling  | `core/receiver/src/session/peer.ts`, `core/receiver/src/session/signaling.ts` |
-| Rendering           | `core/receiver/src/render/`                                                   |
-| Input               | `core/receiver/src/input/`, `core/receiver/src/connection/input.ts`           |
-| Statistics          | `core/receiver/src/session/stats.ts`, `core/receiver/src/connection/stats.ts` |
-| Adaptive jitter     | `core/receiver/src/jitter/`                                                   |
+| Public session facade | `core/receiver/src/session/session.ts`                                      |
+| Session configuration | `core/receiver/src/session/config.ts`                                      |
+| Public type boundary | `core/receiver/src/session/index.ts`                                        |
+| RTC session         | `core/receiver/src/rtc/session.ts`                                            |
+| Peer and signaling  | `core/receiver/src/rtc/peer.ts`, `core/receiver/src/rtc/signaling.ts`         |
+| Input               | `core/receiver/src/input/`                                                    |
+| Output              | `core/receiver/src/output/`                                                   |
+| RTC statistics      | `core/receiver/src/rtc/stats.ts`                                              |
+| Stats subscriptions | `core/receiver/src/session/stats.ts`                                          |
+| Adaptive jitter     | `core/receiver/src/rtc/jitter/`                                               |
 
 ## Design
 
@@ -65,10 +68,10 @@ Public domains use semantic directories and `index.ts` boundaries. The main publ
 Nictus
   -> MediaSession
     -> MediaSessionMedia
-      -> ConnectionInputController
-      -> MediaOutputController
+      -> InputSession
+      -> MediaOutput
       -> StatsSampler
-    -> MediaSessionBackend
+    -> WebRtcSession
       -> PeerConnectionController
       -> SignalChannel
       -> StreamStatsReader
@@ -84,9 +87,18 @@ application `MediaSessionProvider` to open the session and return a signaling
 output stream. If output creation fails, no WebRTC session is opened. If
 provider opening fails, the output is closed.
 
-`MediaSessionMedia` combines the backend stream with input, render, and statistics behavior. It listens for remote tracks and forwards them to the renderer. It attaches input to an application-owned element independently from the media output element.
+`MediaSessionMedia` is the public media handle over the input, output, and
+statistics services. It wires output geometry into input capture but leaves
+DOM input behavior to `input` and presentation behavior to `output`.
 
-`MediaSessionBackend` wires the application signaling stream to `SignalChannel`, the browser peer to `PeerConnectionController`, and one shared stats reader to both application subscriptions and adaptive jitter.
+`WebRtcSession` wires signaling to the browser peer. It provides raw tracks,
+input-channel bytes, and normalized RTC statistics. It does not decode input
+protocol messages or know how media is presented.
+
+`input` owns browser capture, input and cursor protocols, Pointer Lock,
+Keyboard Lock, and release of local state. `output` owns track routing, WebGPU
+video, enhancement, Web Audio, and presentation side effects. RTC and both
+feature modules remain independent of the session facade.
 
 All receiver diagnostics pass through the shared logger. Applications select
 the package-wide level through `Logger.setLevel`; see [Logging](logging.md).

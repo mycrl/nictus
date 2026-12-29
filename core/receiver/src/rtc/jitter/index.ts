@@ -1,5 +1,5 @@
 /**
- * Public adaptive jitter-buffer entry point.
+ * RTC adaptive jitter-buffer entry point.
  *
  * Exposes configuration, stats samples, and the controller while keeping the
  * pure policy and option-resolution implementation private to the package.

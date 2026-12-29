@@ -202,5 +202,5 @@ require validation by the user.
 
 - [Broker](broker.md)
 - [Browser MediaSession](../../core/receiver/sdk/session.md)
-- [Browser canvas output](../../core/receiver/render/controller.md)
+- [Browser media output](../../core/receiver/render/output.md)
 - [Browser input](../../core/receiver/input/input.md)

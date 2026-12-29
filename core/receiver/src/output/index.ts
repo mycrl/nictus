@@ -1,4 +1,4 @@
-export { MediaOutputController } from "./controller";
+export { MediaOutput } from "./output";
 
 /**
  * Supplies the canvas owned by the application for one media session.
@@ -183,4 +183,22 @@ export interface MediaSessionOutput {
      * Application-owned canvas configured for WebGPU presentation.
      */
     readonly element: HTMLCanvasElement;
+}
+
+/**
+ * Video geometry exposed by the output service for pointer mapping.
+ */
+export interface ViewportGeometry {
+    /**
+     * Visible video rectangle in client coordinates, excluding letterboxing.
+     */
+    area: DOMRect;
+    /**
+     * Horizontal decoded-pixels-per-CSS-pixel ratio.
+     */
+    scaleX: number;
+    /**
+     * Vertical decoded-pixels-per-CSS-pixel ratio.
+     */
+    scaleY: number;
 }

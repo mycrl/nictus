@@ -10,7 +10,7 @@ Read this page before changing input activation, pointer modes, key mapping, mou
 
 ### Connection Layer
 
-`ConnectionInputController` coordinates:
+`InputSession` coordinates:
 
 - Control enablement.
 - Attached input element.
@@ -31,7 +31,8 @@ Read this page before changing input activation, pointer modes, key mapping, mou
 
 | Item                            | Path                                                                     |
 | ------------------------------- | ------------------------------------------------------------------------ |
-| Connection controller           | `core/receiver/src/connection/input.ts`                                  |
+| Input session                   | `core/receiver/src/input/session.ts`                                     |
+| Input wire protocol             | `core/receiver/src/input/protocol.ts`                                    |
 | Public input types              | `core/receiver/src/input/index.ts`                                       |
 | DOM lifecycle                   | `core/receiver/src/input/controller.ts`                                  |
 | Keyboard state and scan mapping | `core/receiver/src/input/keyboard.ts`, `core/receiver/src/input/scan.ts` |
@@ -90,7 +91,8 @@ Manager, so the browser cannot reliably receive it.
 
 ### Start
 
-`ConnectionInputController.startInput` creates `InputController`, starts it, applies the latest host cursor visibility, and requests Keyboard Lock for:
+`InputSession` creates `InputController`, starts it, applies the latest host
+cursor visibility, and requests Keyboard Lock for:
 
 ```text
 Escape, Tab, Space, ArrowUp, ArrowDown, ArrowLeft, ArrowRight
@@ -151,7 +153,9 @@ Sub-unit remainders stay local, and vertical/horizontal deltas are emitted separ
 
 ### Encoding and Send
 
-`InputController.emit` encodes the message with `@msgpack/msgpack` and calls the backend send function. Encoding or send failure is contained so local pressed state cannot become stuck.
+`InputController.emit` passes the message through `input/protocol.ts`, then calls
+the input-channel send function. Encoding or send failure is contained so local
+pressed state cannot become stuck.
 
 `PeerConnectionController.sendInput` copies bytes before sending because producers may reuse buffers.
 
@@ -187,4 +191,4 @@ Update the native input protocol page for any schema change. Validate pointer ca
 
 - [Native input protocol](../../sender/input/protocol-and-worker.md)
 - [Peer and signaling](../session/peer-signaling.md)
-- [Canvas output controller](../render/controller.md)
+- [Media output service](../render/output.md)

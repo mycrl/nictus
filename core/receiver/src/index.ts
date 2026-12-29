@@ -12,10 +12,10 @@ export type {
     Signal,
     StreamStats,
 } from "./session/index";
-export type { AdaptiveJitterBufferOptions } from "./jitter/index";
-export type { StreamStatsSubscriptionOptions } from "./connection/stats";
-export type { StreamingInputOptions } from "./connection/input";
-export type { MediaSessionConfigOptions } from "./media/session";
+export type { AdaptiveJitterBufferOptions } from "./rtc/jitter/index";
+export type { StreamStatsSubscriptionOptions } from "./session/stats";
+export type { StreamingInputOptions } from "./input/session";
+export type { MediaSessionConfigOptions } from "./session/config";
 export { EventEmitter } from "./events";
 export type { EventSubscription, TypedEventTarget } from "./events";
 export type {
@@ -24,10 +24,14 @@ export type {
     FrameTextureProcessor,
     MediaSessionOutput,
     VideoEnhancementState,
-} from "./render/index";
-export { VideoEnhancementUnavailableError } from "./render/index";
-export { VideoEnhancer, type VideoEnhancerOptions } from "./enhancement";
-export { MediaSession, MediaSessionConfig, MediaSessionMedia } from "./media/session";
+} from "./output/index";
+export { VideoEnhancementUnavailableError } from "./output/index";
+export { VideoEnhancer, type VideoEnhancerOptions } from "./output/video/enhancement";
+export {
+    MediaSession,
+    MediaSessionMedia,
+} from "./session/session";
+export { MediaSessionConfig } from "./session/config";
 export { Logger, type LogLevel } from "./logging";
 
 /**
@@ -38,7 +42,8 @@ export { Logger, type LogLevel } from "./logging";
  * through this package and its `@nictus/core/session` and
  * `@nictus/core/input` subpaths.
  */
-import { MediaSession, MediaSessionConfig } from "./media/session";
+import { MediaSession } from "./session/session";
+import type { MediaSessionConfig } from "./session/config";
 import type { MediaSessionProvider, MediaSessionSignaling } from "./session/index";
 import { Logger } from "./logging";
 

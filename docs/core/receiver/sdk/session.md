@@ -22,10 +22,10 @@ provider. The receiver passes only the signaling input stream to
 
 ### `MediaSession`
 
-- Open a provider-backed backend.
-- Own `MediaSessionBackend`.
+- Open a provider-backed RTC session.
+- Own `WebRtcSession`, input, output, and shared statistics.
 - Expose immutable `session` metadata and a `media` facade.
-- Forward backend state and close events.
+- Forward RTC state and close events.
 - Release signaling and peer resources without waiting for renderer cleanup.
 
 ## Source Map
@@ -33,9 +33,10 @@ provider. The receiver passes only the signaling input stream to
 | Item                             | Path                                   |
 | -------------------------------- | -------------------------------------- |
 | Package entry and Nictus         | `core/receiver/src/index.ts`           |
-| Configuration and session facade | `core/receiver/src/media/session.ts`   |
+| Configuration                    | `core/receiver/src/session/config.ts`  |
+| Session facade                   | `core/receiver/src/session/session.ts` |
 | Session types                    | `core/receiver/src/session/index.ts`   |
-| Backend                          | `core/receiver/src/session/backend.ts` |
+| RTC session                      | `core/receiver/src/rtc/session.ts`     |
 
 ## Design
 
@@ -58,7 +59,7 @@ canvas for presentation. The application mounts and removes the canvas.
 
 `MediaSessionMedia` owns:
 
-- Render output controller.
+- Media output service.
 - Connection input controller.
 - Statistics sampler.
 - Track subscription.
@@ -80,16 +81,17 @@ It republishes `controlchange`, `hostcursorchange`, `pointercapturechange`,
 
 `MediaSession.open`:
 
-1. Creates `MediaOutputController` from the provider, optional synchronous frame
+1. Creates `MediaOutput` from the provider, optional synchronous frame
    processor, or an ordered asynchronous processor list.
-2. Opens `MediaSessionBackend` and lets the application provider create the
+2. Opens `WebRtcSession` and lets the application provider create the
    signaling session.
-3. Closes output controller if backend creation fails.
+3. Closes output if RTC session creation fails.
 4. Constructs the media facade and event forwarding.
 
 ### Media Behavior
 
-`MediaSessionMedia.isActive` is true only when the backend is open and the peer state is `connected`.
+`MediaSessionMedia.isActive` is true only when the RTC session is open and the
+peer state is `connected`.
 
 `attachInput` attaches an element and supplies a default geometry resolver from the visible video area when the caller does not override it.
 
@@ -140,8 +142,8 @@ applies to every session in the loaded receiver module. See
 ### Close
 
 ```text
-dispose backend/session subscriptions
-  -> start backend close
+dispose RTC/session subscriptions
+  -> start RTC session close
     -> start signaling cancellation
     -> close peer and input channel immediately
     -> stop jitter controller
@@ -156,7 +158,7 @@ dispose backend/session subscriptions
 Both paths start synchronously before `close()` returns its promise. Slow
 WebGPU, audio, or application frame-processor cleanup therefore cannot retain
 the old `RTCPeerConnection`. Repeated calls return the same completion promise.
-After backend cleanup starts, callers may immediately create a new session
+After RTC cleanup starts, callers may immediately create a new session
 without waiting for unrelated rendering resources.
 
 ## Collaborators
@@ -164,7 +166,7 @@ without waiting for unrelated rendering resources.
 | Collaborator          | Interaction                                     |
 | --------------------- | ----------------------------------------------- |
 | Application provider  | Supplies session metadata and signal streams    |
-| `MediaSessionBackend` | Owns peer, signaling, stats, and jitter         |
+| `WebRtcSession` | Owns peer, signaling, RTC stats, and jitter          |
 | Render controller     | Owns WebGPU presentation on the provided canvas |
 | Input controller      | Captures and encodes browser events             |
 | Stats sampler         | Shares periodic RTC sampling across consumers   |
@@ -201,8 +203,8 @@ Pointer Lock, audio autoplay, WebGPU, and codec behavior require browser validat
 
 ## Related Documents
 
-- [Session backend](session-backend.md)
+- [WebRTC session](rtc-session.md)
 - [Event subscriptions](events.md)
 - [Logging](../logging.md)
 - [Peer and signaling](../session/peer-signaling.md)
-- [Canvas output controller](../render/controller.md)
+- [Media output service](../render/output.md)

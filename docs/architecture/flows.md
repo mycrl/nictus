@@ -22,8 +22,8 @@ This is a cross-module sequence map. It does not replace module pages for detail
 | Monitor capture adaptation     | `app/agent/src/service/session/mod.rs`             |
 | Game bridge session            | `app/agent/src/service/session/child.rs`           |
 | Native capture session         | `core/sender/src/session/capture.rs`                |
-| Browser session facade         | `core/receiver/src/media/session.ts`                |
-| Browser signaling              | `core/receiver/src/session/signaling.ts`            |
+| Browser session facade         | `core/receiver/src/session/session.ts`               |
+| Browser signaling              | `core/receiver/src/rtc/signaling.ts`                 |
 
 ## Design
 
@@ -124,7 +124,9 @@ WebRTC audio track through `MediaPublisher::publish_audio`.
 
 ### 7. Input
 
-The browser creates an `input` data channel with ordered delivery and no retransmissions. `ConnectionInputController` starts DOM capture only when control is enabled, an element is attached, and the channel is open.
+The browser creates an `input` data channel with ordered delivery and no
+retransmissions. `InputSession` starts DOM capture only when control is enabled,
+an element is attached, and the channel is open.
 
 - Visible host cursor: mouse events use normalized absolute positions inside the visible video area.
 - Hidden host cursor: the browser requests Pointer Lock and sends relative movement.
@@ -187,4 +189,4 @@ stop input
 - [Lifecycle and threading](lifecycle.md)
 - [Capture media session](../core/sender/sdk/capture-session.md)
 - [WebRTC encoder adapter](../core/sender/codec/webrtc-adapter.md)
-- [Canvas output controller](../core/receiver/render/controller.md)
+- [Media output service](../core/receiver/render/output.md)

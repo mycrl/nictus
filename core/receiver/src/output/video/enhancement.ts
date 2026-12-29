@@ -1,6 +1,6 @@
-import type { AsyncFrameTextureProcessor } from "../render";
-import { Logger } from "../logging";
-import { enhancementShaderUrl, loadShader } from "../shaders";
+import type { AsyncFrameTextureProcessor } from "../index";
+import { Logger } from "../../logging";
+import { enhancementShaderUrl, loadShader } from "./shaders";
 
 const GPU_BUFFER_USAGE_COPY_DST = 0x0008;
 const GPU_BUFFER_USAGE_UNIFORM = 0x0040;

@@ -24,11 +24,11 @@ Read this page before changing default targets, policy thresholds, receiver comp
 
 | Item                     | Path                                     |
 | ------------------------ | ---------------------------------------- |
-| Public options and types | `core/receiver/src/jitter/index.ts`      |
-| Option validation        | `core/receiver/src/jitter/options.ts`    |
-| Pure policy              | `core/receiver/src/jitter/policy.ts`     |
-| Browser controller       | `core/receiver/src/jitter/controller.ts` |
-| Stats reader             | `core/receiver/src/session/stats.ts`     |
+| Public options and types | `core/receiver/src/rtc/jitter/index.ts`      |
+| Option validation        | `core/receiver/src/rtc/jitter/options.ts`    |
+| Pure policy              | `core/receiver/src/rtc/jitter/policy.ts`     |
+| Browser controller       | `core/receiver/src/rtc/jitter/controller.ts` |
+| Stats reader             | `core/receiver/src/rtc/stats.ts`         |
 
 ## Design
 
@@ -92,7 +92,9 @@ Target assignment errors are treated as transient during receiver transitions an
 
 ### Sampling
 
-The backend constructs the jitter controller with a function that calls the shared `StreamStatsReader`. After the first receiver, `setInterval` requests samples at the configured interval.
+`WebRtcSession` constructs the jitter controller with a function that calls the
+shared `StreamStatsReader`. After the first receiver, `setInterval` requests
+samples at the configured interval.
 
 The stats reader also feeds each application-triggered sample into the same policy, so all stats consumers remain consistent.
 
@@ -140,4 +142,4 @@ Validate policy changes against real RTC stats and playback behavior; do not inf
 
 - [Statistics](../session/stats.md)
 - [Peer and signaling](../session/peer-signaling.md)
-- [Session backend](../sdk/session-backend.md)
+- [WebRTC session](../sdk/rtc-session.md)

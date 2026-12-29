@@ -18,10 +18,10 @@ Read this page before changing RTT selection, bitrate/FPS derivation, latency de
 
 | Item                      | Path                                    |
 | ------------------------- | --------------------------------------- |
-| Stats model and reader    | `core/receiver/src/session/stats.ts`    |
-| Subscription sampler      | `core/receiver/src/connection/stats.ts` |
-| Media facade subscription | `core/receiver/src/media/session.ts`    |
-| Jitter observer           | `core/receiver/src/jitter/`             |
+| Stats model and reader    | `core/receiver/src/rtc/stats.ts`       |
+| Subscription sampler      | `core/receiver/src/session/stats.ts`   |
+| Media facade subscription | `core/receiver/src/session/session.ts` |
+| Jitter observer           | `core/receiver/src/rtc/jitter/`         |
 
 ## Design
 
@@ -159,5 +159,5 @@ Compare displayed metrics against browser devtools or RTC internals when changin
 ## Related Documents
 
 - [Adaptive jitter](../jitter/jitter.md)
-- [Session backend](../sdk/session-backend.md)
+- [WebRTC session](../sdk/rtc-session.md)
 - [Console integration](../../../integration/apps/console.md)

@@ -28,10 +28,10 @@ Read this page before changing RTC configuration, recv-only transceivers, input 
 
 | Item              | Path                                     |
 | ----------------- | ---------------------------------------- |
-| Peer controller   | `core/receiver/src/session/peer.ts`      |
-| Signaling channel | `core/receiver/src/session/signaling.ts` |
+| Peer controller   | `core/receiver/src/rtc/peer.ts`          |
+| Signaling channel | `core/receiver/src/rtc/signaling.ts`     |
 | Session types     | `core/receiver/src/session/index.ts`     |
-| Backend wiring    | `core/receiver/src/session/backend.ts`   |
+| RTC session wiring | `core/receiver/src/rtc/session.ts`      |
 
 ## Design
 
@@ -43,7 +43,7 @@ The SDK sets:
 
 ```text
 bundlePolicy       = max-bundle
-iceCandidatePoolSize = backend config
+iceCandidatePoolSize = RTC session config
 ```
 
 ### Recv-Only Transceivers
@@ -113,7 +113,7 @@ cancelling both stream halves. Repeated calls share the same completion
 promise.
 
 `PeerConnectionController.close` removes listeners, closes the input channel
-first, closes the peer, and clears all listener sets. The backend invokes it
+first, closes the peer, and clears all listener sets. `WebRtcSession` invokes it
 immediately after starting signal-stream closure, without waiting for either
 stream operation to settle.
 
@@ -150,6 +150,6 @@ WebRTC connectivity and browser/P2P behavior require user validation.
 
 ## Related Documents
 
-- [Session backend](../sdk/session-backend.md)
+- [WebRTC session](../sdk/rtc-session.md)
 - [Input transport](../input/input.md)
 - [Adaptive jitter](../jitter/jitter.md)

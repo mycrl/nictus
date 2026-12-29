@@ -1,25 +1,22 @@
-import { ConnectionInputController, type StreamingInputOptions } from "../connection/input";
 import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
+import { InputSession, type StreamingInputOptions } from "../input/session";
 import { Logger } from "../logging";
 import {
-    type AsyncFrameTextureProcessor,
-    MediaOutputController,
-    type CanvasOutputProvider,
-    type FrameTextureProcessor,
+    MediaOutput,
     type MediaSessionOutput,
     type VideoEnhancementState,
-} from "../render/index";
-import { MediaSessionBackend } from "../session/backend";
+} from "../output/index";
+import { WebRtcSession } from "../rtc/session";
 import {
-    type MediaSessionBackendConfig,
     type MediaSessionProvider,
     type MediaSessionSignaling,
     type MediaSessionState,
     type SessionInfo,
     type Signal,
     type StreamStats,
-} from "../session/index";
-import { StatsSampler, type StreamStatsSubscriptionOptions } from "../connection/stats";
+} from "../rtc";
+import { MediaSessionConfig } from "./config";
+import { StatsSampler, type StreamStatsSubscriptionOptions } from "./stats";
 
 interface MediaSessionMediaEvents {
     controlchange: boolean;
@@ -34,129 +31,6 @@ interface MediaSessionEvents {
     statechange: MediaSessionState;
     error: Error;
     close: undefined;
-}
-
-/**
- * Values accepted when creating one browser media session.
- */
-export interface MediaSessionConfigOptions {
-    /**
-     * Supplies the canvas configured for WebGPU presentation.
-     *
-     * The SDK calls the provider after probing WebGPU and validates that the
-     * returned value is an HTML canvas element.
-     */
-    output: CanvasOutputProvider;
-    /**
-     * Optional application WebGPU work inserted between decoding and final
-     * presentation.
-     */
-    frameProcessor?: FrameTextureProcessor;
-    /**
-     * Ordered asynchronous GPU processors. The output of each processor is
-     * passed to the next one before the final texture is presented.
-     *
-     * This list cannot be combined with the synchronous `frameProcessor`.
-     */
-    asyncFrameProcessors?: readonly AsyncFrameTextureProcessor[];
-    /**
-     * Whether to negotiate inbound audio.
-     */
-    audioEnabled?: boolean;
-    /**
-     * Number of ICE candidates gathered before a local description is set.
-     */
-    iceCandidatePoolSize?: number;
-    /**
-     * Additional peer-connection options.
-     */
-    rtcConfiguration?: MediaSessionBackendConfig["rtcConfiguration"];
-    /**
-     * Adaptive inbound jitter-buffer configuration.
-     */
-    adaptiveJitterBuffer?: MediaSessionBackendConfig["adaptiveJitterBuffer"];
-    /**
-     * Keyboard and pointer behavior applied when input capture starts.
-     */
-    input?: StreamingInputOptions;
-    /**
-     * Element that receives browser input independently of the render output.
-     *
-     * Applications may supply a wrapper or any other layout element. Absolute
-     * pointer coordinates still map to the visible video content. When omitted,
-     * input remains detached until {@link MediaSessionMedia.attachInput} is
-     * called.
-     */
-    inputElement?: HTMLElement;
-}
-
-/**
- * Configuration for one browser media session.
- *
- * ```ts
- * const config = new MediaSessionConfig({
- *     output: async () => {
- *         const canvas = document.createElement("canvas");
- *         host.append(canvas);
- *
- *         return canvas;
- *     },
- *     inputElement: document.querySelector("#input-layer") ?? undefined,
- * });
- * ```
- */
-export class MediaSessionConfig implements MediaSessionBackendConfig {
-    /**
-     * Supplies the canvas configured for WebGPU presentation.
-     */
-    public readonly output: CanvasOutputProvider;
-    /**
-     * Optional application WebGPU processing inserted before final presentation.
-     */
-    public readonly frameProcessor?: FrameTextureProcessor;
-    /**
-     * Ordered asynchronous GPU processors controlled through the session.
-     */
-    public readonly asyncFrameProcessors: readonly AsyncFrameTextureProcessor[];
-    /**
-     * Whether to negotiate inbound audio.
-     */
-    public audioEnabled: boolean;
-    /**
-     * Number of ICE candidates gathered before a local description is set.
-     */
-    public iceCandidatePoolSize: number;
-    /**
-     * Additional peer-connection options.
-     */
-    public rtcConfiguration?: MediaSessionBackendConfig["rtcConfiguration"];
-    /**
-     * Adaptive inbound jitter-buffer configuration.
-     */
-    public adaptiveJitterBuffer?: MediaSessionBackendConfig["adaptiveJitterBuffer"];
-    /**
-     * Keyboard and pointer behavior applied when input capture starts.
-     */
-    public input?: StreamingInputOptions;
-    /**
-     * Optional layout element used for keyboard and pointer capture.
-     */
-    public inputElement?: HTMLElement;
-
-    /**
-     * Creates a configuration with browser streaming defaults.
-     */
-    public constructor(options: MediaSessionConfigOptions) {
-        this.output = options.output;
-        this.frameProcessor = options.frameProcessor;
-        this.asyncFrameProcessors = [...(options.asyncFrameProcessors ?? [])];
-        this.audioEnabled = options.audioEnabled ?? false;
-        this.iceCandidatePoolSize = options.iceCandidatePoolSize ?? 4;
-        this.rtcConfiguration = options.rtcConfiguration;
-        this.adaptiveJitterBuffer = options.adaptiveJitterBuffer;
-        this.input = options.input;
-        this.inputElement = options.inputElement;
-    }
 }
 
 /**
@@ -178,24 +52,22 @@ export interface MediaSessionMedia extends TypedEventTarget<MediaSessionMediaEve
 
 export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
     private readonly stats: StatsSampler;
-    private readonly input: ConnectionInputController;
-    private readonly outputController: MediaOutputController;
-    private readonly inputListeners: ReturnType<ConnectionInputController["on"]>;
-    private readonly outputListeners: ReturnType<MediaOutputController["on"]>;
+    private readonly input: InputSession;
+    private readonly inputListeners: ReturnType<InputSession["on"]>;
+    private readonly outputListeners: ReturnType<MediaOutput["on"]>;
     private readonly mediaTrackSubscription: EventSubscription;
     private closing?: Promise<void>;
     private closed = false;
 
     public constructor(
-        private readonly backend: MediaSessionBackend,
-        outputController: MediaOutputController,
+        private readonly rtc: WebRtcSession,
+        private readonly mediaOutput: MediaOutput,
         private readonly inputOptions: StreamingInputOptions = {},
         inputElement?: HTMLElement,
     ) {
         super();
-        this.outputController = outputController;
-        this.stats = new StatsSampler(() => backend.getStats());
-        this.input = new ConnectionInputController(backend, inputOptions);
+        this.stats = new StatsSampler(() => rtc.getStats());
+        this.input = new InputSession(rtc, inputOptions);
 
         this.inputListeners = this.input.on({
             controlchange: (enabled) => {
@@ -209,7 +81,7 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
             },
         });
 
-        this.outputListeners = this.outputController.on({
+        this.outputListeners = this.mediaOutput.on({
             error: (error) => {
                 this.emit("error", error);
             },
@@ -221,10 +93,10 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
             },
         });
 
-        this.outputController.attachStream(backend.mediaStream);
+        this.mediaOutput.attachStream(rtc.mediaStream);
 
-        this.mediaTrackSubscription = backend.subscribeMediaTracks((track) => {
-            this.outputController.attachTrack(track);
+        this.mediaTrackSubscription = rtc.subscribeMediaTracks((track) => {
+            this.mediaOutput.attachTrack(track);
         });
 
         if (inputElement) {
@@ -236,14 +108,14 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
      * Application-owned canvas configured for WebGPU presentation.
      */
     public get output(): MediaSessionOutput {
-        return this.outputController.output;
+        return this.mediaOutput.output;
     }
 
     /**
      * Returns whether audible playback has been requested.
      */
     public get audioEnabled(): boolean {
-        return this.outputController.isAudioEnabled;
+        return this.mediaOutput.isAudioEnabled;
     }
 
     /**
@@ -253,7 +125,7 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
      * user activation.
      */
     public setAudioEnabled(enabled: boolean): Promise<void> {
-        return this.outputController.setAudioEnabled(enabled);
+        return this.mediaOutput.setAudioEnabled(enabled);
     }
 
     /**
@@ -261,14 +133,14 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
      * frames.
      */
     public get videoEnhancementEnabled(): boolean {
-        return this.outputController.videoEnhancementState === "enabled";
+        return this.mediaOutput.videoEnhancementState === "enabled";
     }
 
     /**
      * Returns the current lifecycle state of optional video enhancement.
      */
     public get videoEnhancementState(): VideoEnhancementState {
-        return this.outputController.videoEnhancementState;
+        return this.mediaOutput.videoEnhancementState;
     }
 
     /**
@@ -294,14 +166,14 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
      * ```
      */
     public setVideoEnhancementEnabled(enabled: boolean): Promise<void> {
-        return this.outputController.setVideoEnhancementEnabled(enabled);
+        return this.mediaOutput.setVideoEnhancementEnabled(enabled);
     }
 
     /**
      * Returns whether the peer is connected and able to deliver media.
      */
     public get isActive(): boolean {
-        return !this.backend.isClosed && this.backend.connectionState === "connected";
+        return !this.rtc.isClosed && this.rtc.connectionState === "connected";
     }
 
     /**
@@ -313,7 +185,7 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
             inputGeometry:
                 options?.inputGeometry ??
                 this.inputOptions.inputGeometry ??
-                ((target) => this.outputController.inputGeometry(target)),
+                ((target) => this.mediaOutput.viewportGeometry(target)),
         });
     }
 
@@ -413,10 +285,10 @@ export class MediaSessionMedia extends EventEmitter<MediaSessionMedia> {
         this.input.close();
 
         Logger.debug("session", "closing media collaborators", {
-            sessionId: this.backend.session.id,
+            sessionId: this.rtc.session.id,
         });
 
-        this.closing = this.outputController.close();
+        this.closing = this.mediaOutput.close();
 
         return this.closing;
     }
@@ -441,26 +313,24 @@ export class MediaSession extends EventEmitter<MediaSession> {
     public readonly media: MediaSessionMedia;
 
     private stateValue: MediaSessionState;
-    private readonly signaling: MediaSessionSignaling;
     private readonly mediaErrorSubscription: EventSubscription;
-    private readonly backendListeners: ReturnType<MediaSessionBackend["on"]>;
+    private readonly rtcListeners: ReturnType<WebRtcSession["on"]>;
     private closing?: Promise<void>;
     private closed = false;
 
     private constructor(
-        private readonly backend: MediaSessionBackend,
+        private readonly rtc: WebRtcSession,
         config: MediaSessionConfig,
-        outputController: MediaOutputController,
-        signaling: MediaSessionSignaling,
+        output: MediaOutput,
+        private readonly signaling: MediaSessionSignaling,
     ) {
         super();
-        this.session = backend.session;
-        this.signaling = signaling;
-        this.stateValue = backend.connectionState;
+        this.session = rtc.session;
+        this.stateValue = rtc.connectionState;
 
         this.media = new MediaSessionMedia(
-            backend,
-            outputController,
+            rtc,
+            output,
             config.input,
             config.inputElement,
         );
@@ -482,7 +352,7 @@ export class MediaSession extends EventEmitter<MediaSession> {
             },
         }).error;
 
-        this.backendListeners = this.backend.on({
+        this.rtcListeners = this.rtc.on({
             connectionstatechange: (state) => {
                 this.stateValue = state;
                 this.emit("statechange", this.stateValue);
@@ -503,22 +373,22 @@ export class MediaSession extends EventEmitter<MediaSession> {
     ): Promise<MediaSession> {
         Logger.info("session", "opening media session");
 
-        const outputController = await MediaOutputController.create(
+        const output = await MediaOutput.create(
             config.output,
             config.frameProcessor,
             config.asyncFrameProcessors,
         );
 
-        let backend: MediaSessionBackend;
+        let rtc: WebRtcSession;
         try {
-            backend = await MediaSessionBackend.open(provider, config, signaling);
+            rtc = await WebRtcSession.open(provider, config, signaling);
         } catch (error) {
-            await outputController.close();
+            await output.close();
 
             throw error;
         }
 
-        const session = new MediaSession(backend, config, outputController, signaling);
+        const session = new MediaSession(rtc, config, output, signaling);
 
         Logger.info("session", "media session opened", {
             sessionId: session.session.id,
@@ -555,7 +425,7 @@ export class MediaSession extends EventEmitter<MediaSession> {
             sessionId: this.session.id,
         });
 
-        await this.backend.start();
+        await this.rtc.start();
 
         Logger.debug("session", "media negotiation started", {
             sessionId: this.session.id,
@@ -566,7 +436,7 @@ export class MediaSession extends EventEmitter<MediaSession> {
      * Applies one remote signal when the application owns signal delivery.
      */
     public async onSignal(signal: Signal): Promise<void> {
-        await this.backend.onSignal(signal);
+        await this.rtc.onSignal(signal);
     }
 
     /**
@@ -583,7 +453,7 @@ export class MediaSession extends EventEmitter<MediaSession> {
 
         this.closed = true;
         this.mediaErrorSubscription.dispose();
-        this.backendListeners.dispose();
+        this.rtcListeners.dispose();
 
         Logger.debug("session", "closing media session", {
             sessionId: this.session.id,
@@ -594,10 +464,10 @@ export class MediaSession extends EventEmitter<MediaSession> {
         // renderer and audio resources in parallel. A slow renderer therefore
         // cannot keep the WebRTC session alive for the next application
         // connection.
-        const backendClosed = this.backend.close();
+        const rtcClosed = this.rtc.close();
         const mediaClosed = this.media.close();
 
-        this.closing = Promise.allSettled([mediaClosed, backendClosed]).then((results) => {
+        this.closing = Promise.allSettled([mediaClosed, rtcClosed]).then((results) => {
             for (const result of results) {
                 if (result.status === "rejected") {
                     Logger.warn("session", "media session resource cleanup failed", {

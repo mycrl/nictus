@@ -23,11 +23,11 @@ public logging API, or investigating noisy or missing browser console output.
 | ---------------------- | ------------------------------------------------------------------- |
 | Logger and public API  | `core/receiver/src/logging.ts`                                      |
 | Public package exports | `core/receiver/src/index.ts`                                        |
-| Session lifecycle      | `core/receiver/src/media/session.ts`                                |
+| Session lifecycle      | `core/receiver/src/session/session.ts`                            |
 | Backend and signaling  | `core/receiver/src/session/`                                        |
 | Rendering and GPU      | `core/receiver/src/render/`                                         |
-| Input and host cursor  | `core/receiver/src/connection/input.ts`, `core/receiver/src/input/` |
-| Adaptive jitter buffer | `core/receiver/src/jitter/controller.ts`                            |
+| Input and host cursor  | `core/receiver/src/input/`                                         |
+| Adaptive jitter buffer | `core/receiver/src/rtc/jitter/controller.ts`                        |
 
 ## Design
 

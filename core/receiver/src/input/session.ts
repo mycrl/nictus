@@ -1,21 +1,23 @@
-import { InputController, type HostCursorState, type InputControllerOptions } from "../input/index";
+import { InputController } from "./controller";
 import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
+import type { InputControllerOptions } from "./index";
 import { Logger } from "../logging";
+import { decodeHostCursorState } from "./protocol";
 
 /**
  * Browser input behavior applied when an input element is attached.
  *
- * The element and send callback are supplied by the connection itself.
+ * The element and send callback are supplied by the input session.
  */
 export type StreamingInputOptions = Omit<InputControllerOptions, "element" | "send">;
 
-interface StreamingInputTransport {
+interface InputTransport {
     sendInput(message: Uint8Array): boolean;
     subscribeInputChannelState(listener: (state: RTCDataChannelState) => void): EventSubscription;
-    subscribeHostCursorState(listener: (state: HostCursorState) => void): EventSubscription;
+    subscribeInputMessages(listener: (message: Uint8Array) => void): EventSubscription;
 }
 
-interface ConnectionInputEvents {
+interface InputSessionEvents {
     controlchange: boolean;
     hostcursorchange: boolean;
     pointercapturechange: boolean;
@@ -29,12 +31,11 @@ interface ConnectionInputEvents {
  * visibility. Visible cursors use absolute positions; hidden cursors use raw
  * relative movement through Pointer Lock.
  */
-export interface ConnectionInputController extends TypedEventTarget<ConnectionInputEvents> {}
+export interface InputSession extends TypedEventTarget<InputSessionEvents> {}
 
-export class ConnectionInputController extends EventEmitter<ConnectionInputController> {
+export class InputSession extends EventEmitter<InputSession> {
     private input?: InputController;
     private inputElement?: HTMLElement;
-    private inputOptions: StreamingInputOptions;
     private inputCleanup?: EventSubscription;
     private readonly hostCursorSubscription: EventSubscription;
     private readonly pointerLockSubscription: EventSubscription;
@@ -44,14 +45,16 @@ export class ConnectionInputController extends EventEmitter<ConnectionInputContr
     private closed = false;
 
     public constructor(
-        private readonly transport: StreamingInputTransport,
-        options: StreamingInputOptions = {},
+        private readonly transport: InputTransport,
+        private inputOptions: StreamingInputOptions = {},
     ) {
         super();
-        this.inputOptions = options;
 
-        this.hostCursorSubscription = transport.subscribeHostCursorState((state) => {
-            this.setHostCursorVisible(state.visible);
+        this.hostCursorSubscription = transport.subscribeInputMessages((message) => {
+            const state = decodeHostCursorState(message);
+            if (state) {
+                this.setHostCursorVisible(state.visible);
+            }
         });
 
         this.pointerLockSubscription = new EventEmitter(document).on({

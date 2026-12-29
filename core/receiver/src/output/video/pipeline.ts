@@ -1,21 +1,15 @@
 import type { WebGpuViewport } from "./viewport";
-import { frameShaderUrl, loadShader } from "../../../../shaders";
+import { frameShaderUrl, loadShader } from "./shaders";
 
 /**
  * Presentation pipeline used after the decoded frame reaches a GPUTexture.
  */
 export class WebGpuPipelines {
-    private readonly pipeline: GPURenderPipeline;
-    private readonly sampler: GPUSampler;
-
     private constructor(
         private readonly device: GPUDevice,
-        pipeline: GPURenderPipeline,
-        sampler: GPUSampler,
-    ) {
-        this.pipeline = pipeline;
-        this.sampler = sampler;
-    }
+        private readonly pipeline: GPURenderPipeline,
+        private readonly sampler: GPUSampler,
+    ) {}
 
     /**
      * Creates and validates the presentation pipeline.

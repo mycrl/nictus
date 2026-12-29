@@ -1,5 +1,3 @@
-import { encode } from "@msgpack/msgpack";
-
 import { EventEmitter, type EventSubscription } from "../events";
 import { Logger } from "../logging";
 import { KeyboardInputState } from "./keyboard";
@@ -7,6 +5,7 @@ import { DEFAULT_KEYBOARD_LOCK_CODES, KeyboardLockController } from "./keyboard-
 import { MouseInputState } from "./mouse";
 import { PointerLockController } from "./pointer";
 import type { InputControllerOptions, InputMessage } from "./index";
+import { encodeInputMessage } from "./protocol";
 
 /**
  * Captures browser input and emits MessagePack accepted by the sender's input
@@ -239,7 +238,7 @@ export class InputController {
 
     private emit(message: InputMessage): void {
         try {
-            this.send(encode(message));
+            this.send(encodeInputMessage(message));
         } catch {
             // A closed data channel must not leave local input state stuck.
         }

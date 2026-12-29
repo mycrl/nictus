@@ -20,7 +20,7 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 | WebRTC object release        | `core/sender/src/rtc/connection.rs`                                     |
 | Agent session signaling      | `app/agent/src/service/session/mod.rs`                                       |
 | Broker connection management | `app/broker/src/transport.rs`                                                |
-| Browser shutdown             | `core/receiver/src/media/session.ts`, `core/receiver/src/session/backend.ts` |
+| Browser shutdown             | `core/receiver/src/session/session.ts`, `core/receiver/src/rtc/session.ts` |
 
 ## Design
 
@@ -43,7 +43,7 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 - Native `MediaSession` owns the peer connection, media tracks, signaling callback, and input channels.
 - `MediaPublisher` is a cloneable handle intended for the media producer thread.
 - `CaptureMediaSession` additionally owns input and capture workers.
-- Browser `MediaSession` owns the backend, media facade, and signaling callbacks.
+- Browser `MediaSession` owns the RTC session, media facade, and signaling callbacks.
 
 ## Implementation
 
@@ -83,13 +83,13 @@ The explicit `Drop` stops input first. The capture controller then stops and joi
 
 ### Browser Shutdown Order
 
-`MediaSession::close()` starts backend and media cleanup together:
+`MediaSession::close()` starts RTC and media cleanup together:
 
-1. `MediaSessionBackend::close()` removes external state subscriptions, starts closing both signaling stream halves, immediately closes the input channel and peer connection, and stops the adaptive jitter controller.
+1. `WebRtcSession::close()` removes external state subscriptions, starts closing both signaling stream halves, immediately closes the input channel and peer connection, and stops the adaptive jitter controller.
 2. `MediaSessionMedia::close()` removes input and output listeners, stops media-track subscriptions and statistics, closes input capture, and starts closing the renderer.
 3. Renderer cleanup cancels the track processor reader, destroys GPU resources, and disposes application frame processors without delaying peer-connection release.
 
-Repeated close calls return the same completion promise. A peer state of `failed` or `closed` starts backend cleanup automatically because this session lifecycle does not negotiate an ICE restart.
+Repeated close calls return the same completion promise. A peer state of `failed` or `closed` starts RTC cleanup automatically because this session lifecycle does not negotiate an ICE restart.
 
 ## Collaborators
 
@@ -122,4 +122,4 @@ Repeated close calls return the same completion promise. A peer state of `failed
 - [End-to-end flows](flows.md)
 - [Native SDK lifecycle](../core/sender/sdk/instance-and-lifecycle.md)
 - [Capture media session](../core/sender/sdk/capture-session.md)
-- [Browser session backend](../core/receiver/sdk/session-backend.md)
+- [Browser WebRTC session](../core/receiver/sdk/rtc-session.md)

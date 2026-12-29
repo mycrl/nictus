@@ -1,4 +1,5 @@
-// AMD FidelityFX Robust Contrast Adaptive Sharpening (RCAS), ported to WGSL.
+// AMD FidelityFX Robust Contrast Adaptive Sharpening (RCAS), ported to WGSL
+// for Nictus video enhancement.
 //
 // Algorithm and constants are derived from the FidelityFX SDK:
 // https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK

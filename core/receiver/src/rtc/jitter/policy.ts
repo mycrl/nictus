@@ -1,4 +1,7 @@
-import type { JitterBufferStatsSample, ResolvedAdaptiveJitterBufferOptions } from "./index";
+import type {
+    JitterBufferStatsSample,
+    ResolvedAdaptiveJitterBufferOptions,
+} from "./index";
 
 type PreviousStats = Omit<JitterBufferStatsSample, "timestampMs">;
 

@@ -1,5 +1,5 @@
-import { EventEmitter, type EventSubscription } from "../../events";
-import { Logger } from "../../logging";
+import { EventEmitter, type EventSubscription } from "../events";
+import { Logger } from "../logging";
 
 /**
  * Keeps the display awake while the WebGPU renderer is presenting video.

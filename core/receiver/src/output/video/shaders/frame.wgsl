@@ -1,6 +1,6 @@
 struct VertexOutput {
     @builtin(position) position: vec4f,
-    // Interpolated texture coordinates for the full-screen triangle.
+    // Texture coordinates interpolated across the full-screen triangle.
     @location(0) uv: vec2f,
 };
 

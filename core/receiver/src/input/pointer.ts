@@ -9,14 +9,10 @@ interface PointerLockOptions {
  * releasing remote keys and buttons when lock is lost.
  */
 export class PointerLockController {
-    private pointerLockOnClick: boolean;
-
     public constructor(
         private readonly element: HTMLElement,
-        pointerLockOnClick: boolean,
-    ) {
-        this.pointerLockOnClick = pointerLockOnClick;
-    }
+        private pointerLockOnClick: boolean,
+    ) {}
 
     /**
      * Enables or disables pointer lock requests triggered by clicking the

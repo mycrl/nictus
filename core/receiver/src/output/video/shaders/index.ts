@@ -1,5 +1,5 @@
 /**
- * Resolves and reads a WGSL asset shipped with the browser receiver.
+ * Resolves and reads a WGSL asset owned by the video renderer.
  *
  * The URL remains a static `new URL(..., import.meta.url)` expression so the
  * application bundler can emit an address for the file without requiring a

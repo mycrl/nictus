@@ -1,4 +1,4 @@
-import { Logger } from "../logging";
+import { Logger } from "../../logging";
 import { resolveAdaptiveJitterBufferOptions } from "./options";
 import { JitterBufferPolicy } from "./policy";
 import type {

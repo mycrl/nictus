@@ -3,15 +3,15 @@ import type {
     CanvasOutputProvider,
     FrameTextureProcessor,
     MediaSessionOutput,
+    ViewportGeometry,
     VideoEnhancementState,
-} from "../../";
-import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../../../events";
-import type { InputGeometry } from "../../../input/index";
-import { Logger } from "../../../logging";
-import { WebAudioRenderer } from "./audio";
-import { WebGpuVideoRenderer } from "./video";
+} from "./index";
+import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
+import { Logger } from "../logging";
+import { WebAudioRenderer } from "./audio/renderer";
+import { WebGpuVideoRenderer } from "./video/renderer";
 
-interface MediaRendererEvents {
+interface MediaOutputEvents {
     error: Error;
     audiostatechange: boolean;
     enhancementstatechange: VideoEnhancementState;
@@ -21,17 +21,18 @@ interface MediaRendererEvents {
  * Coordinates WebGPU video presentation and Web Audio playback for one media
  * stream.
  *
- * The video and audio renderers own independent resources. This class binds
- * the inbound MediaStream, routes each track to its renderer, and republishes
- * their lifecycle events to the output controller.
+ * The video and audio renderers own independent resources. This service binds
+ * inbound tracks, routes each track to its renderer, and owns the combined
+ * output lifecycle.
  */
-export interface MediaRenderer extends TypedEventTarget<MediaRendererEvents> {}
+export interface MediaOutput extends TypedEventTarget<MediaOutputEvents> {}
 
-export class MediaRenderer extends EventEmitter<MediaRenderer> {
+export class MediaOutput extends EventEmitter<MediaOutput> {
     private attachedStream?: MediaStream;
     private streamListeners?: EventSubscription;
     private readonly videoListeners: ReturnType<WebGpuVideoRenderer["on"]>;
     private readonly audioStateSubscription: EventSubscription;
+    private closing?: Promise<void>;
     private closed = false;
 
     private constructor(
@@ -64,11 +65,11 @@ export class MediaRenderer extends EventEmitter<MediaRenderer> {
         provideOutput: CanvasOutputProvider,
         processor?: FrameTextureProcessor,
         asyncProcessors: readonly AsyncFrameTextureProcessor[] = [],
-    ): Promise<MediaRenderer> {
+    ): Promise<MediaOutput> {
         const video = await WebGpuVideoRenderer.create(provideOutput, processor, asyncProcessors);
 
         try {
-            return new MediaRenderer(video, new WebAudioRenderer());
+            return new MediaOutput(video, new WebAudioRenderer());
         } catch (error) {
             Logger.error("render", "Web Audio renderer initialization failed", {
                 error,
@@ -152,14 +153,18 @@ export class MediaRenderer extends EventEmitter<MediaRenderer> {
      * Returns visible video geometry used to normalize absolute pointer input
      * and scale relative movement.
      */
-    public inputGeometry(element: HTMLElement): InputGeometry {
-        return this.video.inputGeometry(element);
+    public viewportGeometry(element: HTMLElement): ViewportGeometry {
+        return this.video.viewportGeometry(element);
     }
 
     /**
      * Detaches the stream and releases video, audio, and DOM observers.
      */
     public async close(): Promise<void> {
+        if (this.closing) {
+            return this.closing;
+        }
+
         if (this.closed) {
             return;
         }
@@ -168,7 +173,9 @@ export class MediaRenderer extends EventEmitter<MediaRenderer> {
         this.detachStream();
         this.videoListeners.dispose();
         this.audioStateSubscription.dispose();
-        await Promise.all([this.video.close(), this.audio.close()]);
+        this.closing = Promise.all([this.video.close(), this.audio.close()]).then(() => {});
+
+        return this.closing;
     }
 
     private attachTrackInternal(track: MediaStreamTrack): void {

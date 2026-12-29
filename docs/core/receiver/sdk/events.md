@@ -20,10 +20,10 @@ Read this page before adding or consuming receiver events, wiring DOM or WebRTC 
 | Item                    | Path                                                                              |
 | ----------------------- | --------------------------------------------------------------------------------- |
 | Event methods and types | `core/receiver/src/events.ts`                                                     |
-| Session events          | `core/receiver/src/media/session.ts`                                              |
-| Input events            | `core/receiver/src/connection/input.ts`, `core/receiver/src/input/controller.ts` |
+| Session events          | `core/receiver/src/session/session.ts`                                  |
+| Input events            | `core/receiver/src/input/session.ts`, `core/receiver/src/input/controller.ts` |
 | Renderer events         | `core/receiver/src/render/`                                                       |
-| Peer and backend events | `core/receiver/src/session/`                                                      |
+| Peer and RTC events     | `core/receiver/src/rtc/`                                                      |
 
 ## Design
 
@@ -228,6 +228,6 @@ Listener behavior in a live browser requires user validation when DOM, media, or
 ## Related Documents
 
 - [Nictus and MediaSession](session.md)
-- [Session backend](session-backend.md)
-- [Canvas output controller](../render/controller.md)
+- [WebRTC session](rtc-session.md)
+- [Media output service](../render/output.md)
 - [Browser input capture](../input/input.md)

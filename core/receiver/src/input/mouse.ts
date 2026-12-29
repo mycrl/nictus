@@ -154,6 +154,7 @@ export class MouseInputState {
                 },
             },
         });
+
         if (this.preventDefault) {
             event.preventDefault();
         }

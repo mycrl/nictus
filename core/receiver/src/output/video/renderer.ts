@@ -6,10 +6,10 @@ import {
     VideoEnhancementUnavailableError,
     type VideoEnhancementState,
 } from "../../../";
-import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../../../../events";
-import type { InputGeometry } from "../../../../input/index";
-import { Logger } from "../../../../logging";
-import { ScreenWakeLockController } from "../../wake-lock";
+import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../../events";
+import { Logger } from "../../logging";
+import { ScreenWakeLockController } from "../presentation";
+import type { ViewportGeometry } from "../index";
 import { WebGpuPipelines } from "./pipeline";
 import { fitViewport } from "./viewport";
 
@@ -50,7 +50,6 @@ export interface WebGpuVideoRenderer extends TypedEventTarget<WebGpuVideoRendere
 
 export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
     private readonly resizeObserver: ResizeObserver;
-    private readonly pipelines: WebGpuPipelines;
     private readonly wakeLock = new ScreenWakeLockController();
     private readonly deviceErrorSubscription: EventSubscription;
     private readonly windowResizeSubscription: EventSubscription;
@@ -80,12 +79,11 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
         private readonly device: GPUDevice,
         private readonly context: GPUCanvasContext,
         private readonly format: GPUTextureFormat,
-        pipelines: WebGpuPipelines,
+        private readonly pipelines: WebGpuPipelines,
         private readonly processor?: FrameTextureProcessor,
         private readonly asyncProcessors: readonly AsyncFrameTextureProcessor[] = [],
     ) {
         super();
-        this.pipelines = pipelines;
 
         // Apply canvas size changes only when rendering the next frame. Resizing
         // the backing texture clears it and would flash black on a static feed.
@@ -425,7 +423,7 @@ export class WebGpuVideoRenderer extends EventEmitter<WebGpuVideoRenderer> {
      * Returns visible video geometry used to normalize absolute pointer input
      * and scale relative movement.
      */
-    public inputGeometry(element: HTMLElement): InputGeometry {
+    public viewportGeometry(element: HTMLElement): ViewportGeometry {
         const bounds = this.canvas.getBoundingClientRect();
         if (
             this.sourceWidth <= 0 ||

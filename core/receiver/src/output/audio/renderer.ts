@@ -1,5 +1,5 @@
-import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../../../events";
-import { Logger } from "../../../logging";
+import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../../events";
+import { Logger } from "../../logging";
 
 interface WebAudioRendererEvents {
     audiostatechange: boolean;
@@ -27,6 +27,7 @@ export class WebAudioRenderer extends EventEmitter<WebAudioRenderer> {
 
     public constructor() {
         super();
+
         this.context = new AudioContext({ latencyHint: "interactive" });
         this.gain = this.context.createGain();
         this.gain.gain.value = 0;

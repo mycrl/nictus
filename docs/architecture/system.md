@@ -25,7 +25,7 @@ Nictus has four cooperating planes:
 | Native media session  | `core/sender/src/session/mod.rs`       |
 | Capture session       | `core/sender/src/session/capture.rs`   |
 | Browser SDK           | `core/receiver/src/index.ts`           |
-| Browser media session | `core/receiver/src/media/session.ts`   |
+| Browser media session | `core/receiver/src/session/session.ts` |
 | Gateway protocol      | `gateway/src/lib.rs`                   |
 | Agent application     | `app/agent/src/main.rs`, `app/agent/src/configure.rs`, `app/agent/src/service/` |
 | Broker application    | `app/broker/src/transport.rs`                     |

@@ -1,10 +1,11 @@
-# Browser Session Backend
+# Browser WebRTC Session
 
-> `MediaSessionBackend` joins the application's signaling stream to the browser peer, statistics reader, and adaptive jitter controller.
+> `WebRtcSession` joins the application's signaling stream to the browser peer,
+> statistics reader, and adaptive jitter controller.
 
 ## Read This When
 
-Read this page before changing provider/session stream wiring, local signaling, backend state, input channel readiness, or backend shutdown.
+Read this page before changing provider/session stream wiring, local signaling, RTC state, input channel readiness, or RTC shutdown.
 
 ## Responsibilities
 
@@ -12,19 +13,19 @@ Read this page before changing provider/session stream wiring, local signaling, 
 - Retain the session metadata returned by the provider.
 - Create peer, signaling, stats, and jitter collaborators.
 - Start the browser as offerer when requested.
-- Expose media stream, connection state, input readiness, and statistics without leaking low-level objects.
+- Expose media tracks, raw input-channel messages, connection state, and statistics without decoding feature protocols.
 - Close collaborators in a safe order.
 
 ## Source Map
 
 | Item              | Path                                     |
 | ----------------- | ---------------------------------------- |
-| Backend           | `core/receiver/src/session/backend.ts`   |
-| Provider types    | `core/receiver/src/session/index.ts`     |
-| Signaling channel | `core/receiver/src/session/signaling.ts` |
-| Peer controller   | `core/receiver/src/session/peer.ts`      |
-| Stats reader      | `core/receiver/src/session/stats.ts`     |
-| Adaptive jitter   | `core/receiver/src/jitter/controller.ts` |
+| RTC session       | `core/receiver/src/rtc/session.ts`            |
+| Provider types    | `core/receiver/src/rtc/index.ts`              |
+| Signaling channel | `core/receiver/src/rtc/signaling.ts`          |
+| Peer controller   | `core/receiver/src/rtc/peer.ts`               |
+| Stats reader      | `core/receiver/src/rtc/stats.ts`              |
+| Adaptive jitter   | `core/receiver/src/rtc/jitter/controller.ts`  |
 
 ## Design
 
@@ -42,7 +43,9 @@ This keeps physical transport out of `@nictus/core`.
 
 ### One Shared Stats Path
 
-The backend constructs one `StreamStatsReader`. Application stats subscriptions and adaptive jitter both use the same reader, which coalesces concurrent `getStats()` work.
+The RTC session constructs one `StreamStatsReader`. Application statistics and
+adaptive jitter both use the same reader, which coalesces concurrent
+`getStats()` work.
 
 ### Optional Signaled Callbacks
 
@@ -55,7 +58,7 @@ Every local signal is written to the session stream. When the provider also inst
 ```text
 TransformStream<Signal>
   -> provider.createSession(readable)
-  -> new MediaSessionBackend(
+  -> new WebRtcSession(
        session,
        writable writer,
        remote signal reader,
@@ -68,7 +71,7 @@ If the provider throws, the writable side is aborted and the error propagates.
 
 ### Construction
 
-The backend creates:
+The RTC session creates:
 
 1. `AdaptiveJitterBufferController`.
 2. `PeerConnectionController`, using session ICE servers and configuration.
@@ -78,7 +81,9 @@ The backend creates:
 
 ### Start
 
-`start()` starts remote signal consumption and creates the browser offer. Repeated starts return without a second negotiation. Startup failure closes the backend before returning the error.
+`start()` starts remote signal consumption and creates the browser offer.
+Repeated starts return without a second negotiation. Startup failure closes the
+RTC session before returning the error.
 
 ### Remote Signals
 
@@ -88,7 +93,7 @@ The backend creates:
 
 `close()`:
 
-1. Marks the backend closed.
+1. Marks the RTC session closed.
 2. Removes the peer-state subscription.
 3. Starts cancelling signaling streams and candidate forwarding without
    waiting for stream promises.
@@ -104,7 +109,7 @@ without a later negotiation.
 
 | Collaborator               | Interaction                                                    |
 | -------------------------- | -------------------------------------------------------------- |
-| `MediaSession`             | Owns backend and maps close/state events                       |
+| `MediaSession`             | Owns the RTC session and maps close/state events               |
 | Application provider       | Owns discovery, session request, and physical signal transport |
 | `SignalChannel`            | Orders SDP/ICE and watches stream completion                   |
 | `PeerConnectionController` | Owns browser peer, tracks, data channel, and RTC stats         |
@@ -116,8 +121,8 @@ without a later negotiation.
 - ICE servers always come from the provider session; application RTC options cannot replace them.
 - A remote signaling stream ending unexpectedly closes the local session.
 - A terminal peer state (`failed` or `closed`) closes the local session.
-- `getStats()` on a closed backend returns `undefined`.
-- Input send returns `false` when the backend is closed or channel is not open.
+- `getStats()` on a closed RTC session returns `undefined`.
+- Input send returns `false` when the RTC session is closed or the channel is not open.
 - Backend close is idempotent and its repeated calls await the same completion.
 
 ## Change Checklist

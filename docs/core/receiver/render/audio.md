@@ -19,9 +19,9 @@ Read this page before changing browser audio playback, autoplay handling, gain c
 
 | Item           | Path                                                    |
 | -------------- | ------------------------------------------------------- |
-| Audio renderer | `core/receiver/src/render/direct/renderer/audio.ts`     |
-| Media renderer | `core/receiver/src/render/direct/renderer/index.ts`     |
-| Public control | `core/receiver/src/media/session.ts`                    |
+| Audio renderer | `core/receiver/src/output/audio/renderer.ts`       |
+| Media output   | `core/receiver/src/output/output.ts`               |
+| Public control | `core/receiver/src/session/session.ts`             |
 | Console toggle | `app/console/src/pages/Stream.tsx`                      |
 
 ## Design
@@ -37,7 +37,7 @@ inbound audio MediaStreamTrack
   -> AudioDestinationNode
 ```
 
-`MediaRenderer` passes audio tracks directly to `WebAudioRenderer`. The audio
+`MediaOutput` passes audio tracks directly to `WebAudioRenderer`. The audio
 renderer creates a single-track `MediaStream` for `createMediaStreamSource` and
 does not insert an `<audio>` element into the document.
 
@@ -80,8 +80,7 @@ even if the other fails.
 
 | Collaborator             | Interaction                                            |
 | ------------------------ | ------------------------------------------------------ |
-| `MediaRenderer`          | Routes audio tracks and forwards `audiostatechange`    |
-| `MediaOutputController`  | Exposes enable state and forwards renderer events      |
+| `MediaOutput` | Routes audio tracks, exposes enable state, and forwards renderer events |
 | `MediaSessionMedia`      | Gives applications `setAudioEnabled` and state events  |
 | WebRTC peer connection   | Supplies the inbound audio `MediaStreamTrack`          |
 
@@ -106,6 +105,6 @@ by the user in the target browser.
 
 ## Related Documents
 
-- [Canvas output controller](controller.md)
+- [Media output service](output.md)
 - [WebGPU renderer](webgpu.md)
 - [Browser MediaSession](../sdk/session.md)

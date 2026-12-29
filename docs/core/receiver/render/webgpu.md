@@ -20,13 +20,13 @@ Read this page before changing WebGPU initialization, frame sampling, texture fo
 
 | Item                     | Path                                                         |
 | ------------------------ | ------------------------------------------------------------ |
-| Media renderer           | `core/receiver/src/render/direct/renderer/index.ts`          |
-| Video renderer           | `core/receiver/src/render/direct/renderer/video/index.ts`    |
-| Audio renderer           | `core/receiver/src/render/direct/renderer/audio.ts`          |
-| Presentation pipeline    | `core/receiver/src/render/direct/renderer/video/pipeline.ts` |
-| Shader assets and loader | `core/receiver/src/shaders/`                                 |
-| Viewport                 | `core/receiver/src/render/direct/renderer/video/viewport.ts` |
-| Wake lock                | `core/receiver/src/render/direct/wake-lock.ts`               |
+| Media output             | `core/receiver/src/output/output.ts`                        |
+| Video renderer           | `core/receiver/src/output/video/renderer.ts`                |
+| Audio renderer           | `core/receiver/src/output/audio/renderer.ts`                |
+| Presentation pipeline    | `core/receiver/src/output/video/pipeline.ts`                |
+| Shader assets and loader | `core/receiver/src/output/video/shaders/`                   |
+| Viewport                 | `core/receiver/src/output/video/viewport.ts`                |
+| Wake lock                | `core/receiver/src/output/presentation.ts`                  |
 
 ## Design
 
@@ -64,7 +64,7 @@ WebGPU adapter, device, and frame processor initialization use a 5-second timeou
 
 ### Creation
 
-`MediaRenderer.create` creates `WebGpuVideoRenderer` and `WebAudioRenderer`.
+`MediaOutput.create` creates `WebGpuVideoRenderer` and `WebAudioRenderer`.
 `WebGpuVideoRenderer.create` checks:
 
 - `navigator.gpu`.
@@ -82,7 +82,7 @@ video-element fallback.
 
 ### Track Consumption
 
-`MediaRenderer` binds the incoming `MediaStream`, sends the latest video track
+`MediaOutput` binds the incoming `MediaStream`, sends the latest video track
 to `WebGpuVideoRenderer` and the latest audio track to `WebAudioRenderer`, and
 lets the video renderer start one reader loop per track generation.
 
@@ -138,7 +138,7 @@ Screen Wake Lock is active only while video frames are being presented. Browsers
 
 ### Close
 
-`MediaRenderer.close` detaches the stream and closes both renderers. The video
+`MediaOutput.close` detaches the stream and closes both renderers. The video
 renderer cancels the current reader, releases wake lock, disconnects resize
 observation, disposes the application frame processor, destroys the source
 texture, unconfigures the canvas context, and destroys the device.
@@ -178,6 +178,6 @@ WebGPU adapters, canvas output, frame processors, and wake lock require user val
 
 ## Related Documents
 
-- [Canvas output controller](controller.md)
+- [Media output service](output.md)
 - [Web Audio renderer](audio.md)
 - [Peer and signaling](../session/peer-signaling.md)

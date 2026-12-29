@@ -1,6 +1,6 @@
-# Canvas Output Controller
+# Session Media Output Service
 
-> `MediaOutputController` owns one WebGPU presentation lifecycle over an application-provided canvas without taking DOM ownership away from the application.
+> `MediaOutput` owns video and audio presentation, track routing, and enhancement for one session without taking DOM ownership away from the application.
 
 ## Read This When
 
@@ -19,12 +19,11 @@ Read this page before changing the output-provider contract, frame processor int
 
 | Item                        | Path                                                                          |
 | --------------------------- | ----------------------------------------------------------------------------- |
-| Output controller and types | `core/receiver/src/render/controller.ts`, `core/receiver/src/render/index.ts` |
-| Video enhancement           | `core/receiver/src/enhancement/`                                              |
-| Media renderer              | `core/receiver/src/render/direct/renderer/index.ts`                           |
-| WebGPU video renderer       | `core/receiver/src/render/direct/renderer/video/index.ts`                     |
-| Web Audio renderer          | `core/receiver/src/render/direct/renderer/audio.ts`                           |
-| Session integration         | `core/receiver/src/media/session.ts`                                          |
+| Output service and types    | `core/receiver/src/output/output.ts`, `core/receiver/src/output/index.ts` |
+| Video enhancement           | `core/receiver/src/output/video/enhancement.ts`                           |
+| WebGPU video renderer       | `core/receiver/src/output/video/renderer.ts`                              |
+| Web Audio renderer          | `core/receiver/src/output/audio/renderer.ts`                              |
+| Session integration         | `core/receiver/src/session/session.ts`                                    |
 
 ## Design
 
@@ -91,38 +90,36 @@ vibrance/saturation pass, and cleanup path described in
 
 ### Creation
 
-`MediaOutputController.create` calls `MediaRenderer.create`, which initializes
-`WebGpuVideoRenderer` and `WebAudioRenderer`. WebGPU initialization requests
-the canvas, configures its context, and creates the presentation pipeline. Any
-initialization failure prevents the provider session from opening.
+`MediaOutput.create` initializes `WebGpuVideoRenderer` and `WebAudioRenderer`.
+WebGPU initialization requests the canvas, configures its context, and creates
+the presentation pipeline. Any initialization failure prevents the provider
+session from opening.
 
 ### Stream and Track Attachment
 
-`MediaRenderer` receives the backend `MediaStream` and later track
-notifications. It routes video tracks to `WebGpuVideoRenderer`, where
+`MediaOutput` receives the RTC `MediaStream` and later track notifications. It
+routes video tracks to `WebGpuVideoRenderer`, where
 `MediaStreamTrackProcessor` consumes decoded frames, and audio tracks to
 `WebAudioRenderer`, which connects them to an `AudioContext`.
 
 ### Input Geometry
 
-The controller exposes `inputGeometry(element)` from the renderer. This maps
-pointer movement to the visible aspect-fitted canvas area and excludes
-letterboxing.
+The output service exposes its visible video geometry to the session, which
+adapts it for input pointer mapping. This excludes letterboxing without making
+output control input capture.
 
 ### Close
 
-The controller removes renderer listeners and calls `renderer.close()`. The
-media renderer detaches tracks and closes both collaborators without removing
-the application-owned canvas from the DOM.
+The output service detaches tracks, removes renderer listeners, and closes both
+collaborators without removing the application-owned canvas from the DOM.
 
 ## Collaborators
 
 | Collaborator                | Interaction                                           |
 | --------------------------- | ----------------------------------------------------- |
 | Application output provider | Returns the application-owned canvas                  |
-| Backend stream              | Supplies audio/video tracks                           |
-| `MediaRenderer`             | Routes tracks and combines renderer lifecycle events  |
-| Input controller            | Uses renderer geometry for pointer scaling            |
+| RTC stream                  | Supplies audio/video tracks                           |
+| Input session               | Receives adapted output geometry from the session     |
 | `MediaSessionMedia`         | Forwards errors and audio state to application events |
 
 ## Invariants and Failure Handling

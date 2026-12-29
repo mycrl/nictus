@@ -25,12 +25,12 @@ lifecycle.
 
 | Item                         | Path                                                      |
 | ---------------------------- | --------------------------------------------------------- |
-| Video enhancer               | `core/receiver/src/enhancement/index.ts`                  |
-| Enhancement shader           | `core/receiver/src/shaders/enhancement.wgsl`              |
-| Shader asset URLs and loader | `core/receiver/src/shaders/index.ts`                      |
+| Video enhancer               | `core/receiver/src/output/video/enhancement.ts`           |
+| Enhancement shader           | `core/receiver/src/output/video/shaders/enhancement.wgsl` |
+| Shader asset URLs and loader | `core/receiver/src/output/video/shaders/index.ts`         |
 | Asynchronous contract        | `core/receiver/src/render/index.ts`                       |
-| Frame scheduling             | `core/receiver/src/render/direct/renderer/video/index.ts` |
-| Session toggle and event     | `core/receiver/src/media/session.ts`                      |
+| Frame scheduling             | `core/receiver/src/output/video/renderer.ts`              |
+| Session toggle and event     | `core/receiver/src/session/session.ts`                    |
 
 ## Design
 
@@ -209,5 +209,5 @@ details before changing its defaults.
 ## Related Documents
 
 - [WebGPU renderer](webgpu.md)
-- [Canvas output controller](controller.md)
+- [Media output service](output.md)
 - [Browser MediaSession](../sdk/session.md)

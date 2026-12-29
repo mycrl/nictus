@@ -1,4 +1,7 @@
-import type { AdaptiveJitterBufferOptions, ResolvedAdaptiveJitterBufferOptions } from "./index";
+import type {
+    AdaptiveJitterBufferOptions,
+    ResolvedAdaptiveJitterBufferOptions,
+} from "./index";
 
 /**
  * Validates option ranges and returns `undefined` when adaptation is disabled.

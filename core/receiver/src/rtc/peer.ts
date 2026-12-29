@@ -1,10 +1,7 @@
-import { decode } from "@msgpack/msgpack";
-
 import { EventEmitter, type EventSubscription, type TypedEventTarget } from "../events";
-import type { AdaptiveJitterBufferController } from "../jitter/index";
-import type { HostCursorState } from "../input/index";
 import { Logger } from "../logging";
 import type { MediaSessionRtcConfiguration } from "./index";
+import type { AdaptiveJitterBufferController } from "./jitter/index";
 
 /**
  * One STUN or TURN endpoint supplied for a session.
@@ -46,7 +43,7 @@ interface PeerConnectionEvents {
     connectionstatechange: RTCPeerConnectionState;
     icecandidate: IceCandidate;
     inputchannelstate: RTCDataChannelState;
-    hostcursorstate: HostCursorState;
+    inputmessage: Uint8Array;
     track: MediaStreamTrack;
 }
 
@@ -73,7 +70,6 @@ export class PeerConnectionController extends EventEmitter<PeerConnectionControl
     private readonly inputChannel: RTCDataChannel;
     private readonly peerListeners: EventSubscription;
     private readonly inputChannelListeners: EventSubscription;
-    private hostCursorState?: HostCursorState;
     private closed = false;
 
     public constructor(private readonly options: PeerConnectionControllerOptions) {
@@ -160,13 +156,21 @@ export class PeerConnectionController extends EventEmitter<PeerConnectionControl
                 this.emit("inputchannelstate", this.inputChannel.readyState);
             },
             message: (event) => {
-                const state = decodeHostCursorState(event.data);
-                if (!state || state.visible === this.hostCursorState?.visible) {
+                const bytes =
+                    event.data instanceof ArrayBuffer
+                        ? new Uint8Array(event.data)
+                        : ArrayBuffer.isView(event.data)
+                          ? new Uint8Array(
+                                event.data.buffer,
+                                event.data.byteOffset,
+                                event.data.byteLength,
+                            )
+                          : undefined;
+                if (!bytes) {
                     return;
                 }
 
-                this.hostCursorState = state;
-                this.emit("hostcursorstate", state);
+                this.emit("inputmessage", bytes);
             },
         });
 
@@ -190,13 +194,6 @@ export class PeerConnectionController extends EventEmitter<PeerConnectionControl
      */
     public getConnectionState(): RTCPeerConnectionState {
         return this.peer.connectionState;
-    }
-
-    /**
-     * Returns the input data-channel state without exposing the channel.
-     */
-    public getInputChannelState(): RTCDataChannelState {
-        return this.inputChannel.readyState;
     }
 
     /**
@@ -244,17 +241,10 @@ export class PeerConnectionController extends EventEmitter<PeerConnectionControl
     }
 
     /**
-     * Subscribes to host cursor visibility and emits the latest cached state.
+     * Subscribes to raw messages received on the input data channel.
      */
-    public subscribeHostCursorState(listener: (state: HostCursorState) => void): EventSubscription {
-        const subscription = this.on({
-            hostcursorstate: listener,
-        }).hostcursorstate;
-        if (this.hostCursorState) {
-            listener(this.hostCursorState);
-        }
-
-        return subscription;
+    public subscribeInputMessages(listener: (message: Uint8Array) => void): EventSubscription {
+        return this.on({ inputmessage: listener }).inputmessage;
     }
 
     /**
@@ -347,35 +337,4 @@ function toRtcIceCandidate(candidate: RTCIceCandidate): IceCandidate {
         sdpMid: candidate.sdpMid ?? "",
         sdpMlineIndex: candidate.sdpMLineIndex ?? 0,
     };
-}
-
-function decodeHostCursorState(data: unknown): HostCursorState | undefined {
-    const bytes =
-        data instanceof ArrayBuffer
-            ? new Uint8Array(data)
-            : ArrayBuffer.isView(data)
-              ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-              : undefined;
-    if (!bytes) {
-        return undefined;
-    }
-
-    let message: unknown;
-    try {
-        message = decode(bytes);
-    } catch {
-        return undefined;
-    }
-
-    if (!isRecord(message) || !isRecord(message.cursor)) {
-        return undefined;
-    }
-
-    return typeof message.cursor.visible === "boolean"
-        ? { visible: message.cursor.visible }
-        : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null;
 }
