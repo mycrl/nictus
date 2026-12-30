@@ -13,7 +13,6 @@ serde = []
 [dependencies]
 async-trait = "0.1.95"
 cpal = "0.18.2"
-ffmpeg-sys-next = "9.1.1"
 futures = { version = "0.3.34", features = ["alloc"] }
 parking_lot = { workspace = true }
 rmp-serde = "1.3"
@@ -39,6 +38,12 @@ windows = { workspace = true, features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dependencies.ffmpeg-dev-sys]
+git = "https://github.com/mycrl/ffmpeg-dev-sys.git"
+rev = "e947708e8f9fb468872d47c6399bf214417d95c9"
+default-features = false
+features = ["avcodec", "avutil", "swresample", "swscale"]
 
 [build-dependencies]
 bindgen = { workspace = true }

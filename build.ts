@@ -388,7 +388,7 @@ class FfmpegDependency extends BuildTask {
             return;
         }
 
-        const archiveName = "ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip";
+        const archiveName = "ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip";
         const archive = path.join(this.paths.rtcThirdPartyDir, archiveName);
         const partial = `${archive}.part`;
         const staging = path.join(this.paths.rtcThirdPartyDir, "ffmpeg-extract");
@@ -439,6 +439,14 @@ class FfmpegDependency extends BuildTask {
 
         const d3d11Header = path.join(directory, "include", "libavutil", "hwcontext_d3d11va.h");
         if (!existsSync(d3d11Header)) {
+            return false;
+        }
+
+        const versionHeader = await readFile(
+            path.join(directory, "include", "libavcodec", "version_major.h"),
+            "utf8",
+        ).catch(() => "");
+        if (!/#define\s+LIBAVCODEC_VERSION_MAJOR\s+63\b/.test(versionHeader)) {
             return false;
         }
 
@@ -806,7 +814,7 @@ class ThirdPartyLicenses extends BuildTask {
                 [
                     "# Third-Party C++ Components",
                     "",
-                    "- FFmpeg: ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip",
+                    "- FFmpeg: ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip",
                     "- WebRTC: branch-heads/8037 (https://webrtc.googlesource.com/src)",
                     "",
                 ].join("\n"),

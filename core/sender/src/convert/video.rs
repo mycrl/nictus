@@ -6,7 +6,7 @@
 
 use std::{mem::ManuallyDrop, ptr::null_mut, sync::Arc};
 
-use ffmpeg_sys_next::{
+use ffmpeg_dev_sys::{
     AVFrame,
     AVPixelFormat::{AV_PIX_FMT_NV12, AV_PIX_FMT_YUV420P},
     SwsContext, av_frame_get_buffer, sws_freeContext, sws_getContext, sws_scale,
@@ -804,7 +804,7 @@ impl SoftwareConverter {
     /// # Example
     ///
     /// ```no_run
-    /// use ffmpeg_sys_next::AVFrame;
+    /// use ffmpeg_dev_sys::AVFrame;
     /// use nictus_core::convert::video::SoftwareConverter;
     ///
     /// fn convert_frame(

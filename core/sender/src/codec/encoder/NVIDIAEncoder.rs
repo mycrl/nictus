@@ -2,7 +2,7 @@
 
 use std::{ptr::null_mut, sync::Arc, task::Poll};
 
-use ffmpeg_sys_next::{
+use ffmpeg_dev_sys::{
     AV_CODEC_FLAG_LOW_DELAY, AV_FRAME_FLAG_KEY, AV_PROFILE_AV1_MAIN, AV_PROFILE_H264_MAIN,
     AV_PROFILE_HEVC_MAIN, AVBufferRef, AVCodec, AVCodecContext,
     AVCodecID::{AV_CODEC_ID_AV1, AV_CODEC_ID_H264, AV_CODEC_ID_HEVC},

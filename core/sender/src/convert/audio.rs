@@ -6,7 +6,7 @@ use std::{
     ptr::{NonNull, null_mut},
 };
 
-use ffmpeg_sys_next::{
+use ffmpeg_dev_sys::{
     AVChannelLayout, AVRounding, AVSampleFormat, SwrContext, av_channel_layout_default,
     av_channel_layout_uninit, av_rescale_rnd, swr_alloc_set_opts2, swr_convert, swr_free,
     swr_get_delay, swr_init,

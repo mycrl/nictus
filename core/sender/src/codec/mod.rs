@@ -82,7 +82,7 @@ use std::{
     sync::{Arc, OnceLock, Weak},
 };
 
-use ffmpeg_sys_next::{
+use ffmpeg_dev_sys::{
     AV_PKT_FLAG_KEY, AVDictionary, AVPacket, av_dict_free, av_dict_set, av_log_set_callback,
     av_packet_unref,
 };
@@ -491,7 +491,7 @@ impl Drop for PacketRef<'_> {
 mod logger {
     use std::ffi::{CStr, c_char, c_int, c_void};
 
-    use ffmpeg_sys_next::va_list;
+    use ffmpeg_dev_sys::va_list;
 
     unsafe extern "C" {
         // Write formatted data from variable argument list to sized buffer

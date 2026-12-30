@@ -15,7 +15,7 @@ use std::{
     task::Poll,
 };
 
-use ffmpeg_sys_next::avcodec_find_encoder_by_name;
+use ffmpeg_dev_sys::avcodec_find_encoder_by_name;
 use thiserror::Error;
 
 use crate::{
