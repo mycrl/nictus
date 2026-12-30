@@ -13,6 +13,7 @@ import {
     type VideoSettings,
 } from "@nictus/gateway";
 
+import { formatBitrateMegabytesPerSecond } from "../bitrate";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { gatewayClient } from "../services/gateway";
 
@@ -381,7 +382,7 @@ function SourceCard({ source, disabled, onLaunch }: SourceCardProps) {
                 >
                     {capabilities.bitrateKbps.map((value) => (
                         <option key={value} value={value}>
-                            {value} KBPS
+                            {formatBitrateMegabytesPerSecond(value)}
                         </option>
                     ))}
                 </select>

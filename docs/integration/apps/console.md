@@ -73,6 +73,11 @@ Example:
 The Agent page generates this URL from the selected codec, resolution, frame
 rate, and target bitrate advertised by a Source.
 
+The Console displays advertised bitrates and live video statistics in decimal
+MB/s. The source capability, stream URL, and Gateway request retain their
+existing kilobit-per-second values, so the display conversion is
+`MB/s = bitrateKbps / 8000`.
+
 The Stream page treats the selected bitrate as the target and derives the
 encoder range before opening the session. The minimum is one third of the
 target, clamped to 1–4 Mbps and capped by the target. The maximum is also the

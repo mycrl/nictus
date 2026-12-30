@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import type { VideoSettings } from "@nictus/gateway";
 import type { MediaSessionState, StreamStats } from "@nictus/core";
 
+import { formatBitrateMegabytesPerSecond } from "../bitrate";
+
 export type StatsMode = "off" | "compact" | "full";
 
 export function StreamStatsOverlay({
@@ -33,7 +35,7 @@ export function StreamStatsOverlay({
                     <span className={`h-1.5 w-1.5 ${active}`} title={connectionState} />
                     <span>{formatLatency(stats?.latencyMs)}</span>
                     <span>{formatFps(stats?.framesPerSecond)}</span>
-                    <span>{formatBitrate(stats?.bitrateKbps || 0 / 8)}</span>
+                    <span>{formatBitrateMegabytesPerSecond(stats?.bitrateKbps)}</span>
                 </div>
             </div>
         );
@@ -57,7 +59,7 @@ export function StreamStatsOverlay({
                 />
                 <StatusItem
                     label={t("stream.stats.videoBitrate")}
-                    value={formatBitrate(stats?.bitrateKbps || 0 / 8)}
+                    value={formatBitrateMegabytesPerSecond(stats?.bitrateKbps)}
                 />
                 <StatusItem
                     label={t("stream.stats.jitter")}
@@ -93,14 +95,6 @@ function formatLatency(value?: number): string {
 
 function formatFps(value?: number): string {
     return value && value > 0 ? `${value.toFixed(0)} fps` : "-- fps";
-}
-
-function formatBitrate(value?: number): string {
-    if (!value || value <= 0) {
-        return "--";
-    }
-
-    return value >= 1000 ? `${(value / 1000).toFixed(1)} Mbps` : `${value.toFixed(0)} Kbps`;
 }
 
 function formatPercent(value?: number): string {
