@@ -33,7 +33,7 @@ export function StreamStatsOverlay({
                     <span className={`h-1.5 w-1.5 ${active}`} title={connectionState} />
                     <span>{formatLatency(stats?.latencyMs)}</span>
                     <span>{formatFps(stats?.framesPerSecond)}</span>
-                    <span>{formatBitrate(stats?.bitrateKbps)}</span>
+                    <span>{formatBitrate(stats?.bitrateKbps || 0 / 8)}</span>
                 </div>
             </div>
         );
@@ -57,7 +57,7 @@ export function StreamStatsOverlay({
                 />
                 <StatusItem
                     label={t("stream.stats.videoBitrate")}
-                    value={formatBitrate(stats?.bitrateKbps)}
+                    value={formatBitrate(stats?.bitrateKbps || 0 / 8)}
                 />
                 <StatusItem
                     label={t("stream.stats.jitter")}

@@ -10,7 +10,7 @@ mod NVIDIAEncoder;
 mod QuickSyncVideo;
 
 use std::{
-    ffi::{CString, c_void},
+    ffi::{c_void, CString},
     sync::Arc,
     task::Poll,
 };
@@ -20,11 +20,11 @@ use thiserror::Error;
 
 use crate::{
     codec::{
-        PacketRef, VideoCodec, VideoCodecId,
         encoder::{
             Fallback::Encoder as FallbackEncoder, NVIDIAEncoder::Encoder as NvidiaEncoder,
             QuickSyncVideo::Encoder as QsvEncoder,
         },
+        PacketRef, VideoCodec, VideoCodecId,
     },
     graphics::Graphics,
     media::{Texture, VideoFrame},
@@ -255,7 +255,7 @@ impl VideoCodec {
                 ("strict_gop", "1"),
                 ("multipass", "qres"),
                 ("spatial-aq", "1"),
-                ("aq-strength", "4"),
+                ("aq-strength", "6"),
                 ("profile", "main"),
                 ("coder", "cabac"),
                 ("nonref_p", "1"),
@@ -272,7 +272,7 @@ impl VideoCodec {
                 ("strict_gop", "1"),
                 ("multipass", "qres"),
                 ("spatial-aq", "1"),
-                ("aq-strength", "4"),
+                ("aq-strength", "6"),
                 ("nonref_p", "1"),
             ],
             Self::Nvidia(VideoCodecId::HEVC) => &[
@@ -287,7 +287,7 @@ impl VideoCodec {
                 ("strict_gop", "1"),
                 ("multipass", "qres"),
                 ("spatial-aq", "1"),
-                ("aq-strength", "4"),
+                ("aq-strength", "6"),
                 ("profile", "main"),
                 ("nonref_p", "1"),
             ],
