@@ -11,6 +11,12 @@ default = []
 serde = []
 
 [dependencies]
+ffmpeg-dev-sys = { version = "0.2.0", default-features = false, features = [
+    "avcodec",
+    "avutil",
+    "swresample",
+    "swscale",
+] }
 async-trait = "0.1.95"
 cpal = "0.18.2"
 futures = { version = "0.3.34", features = ["alloc"] }
@@ -39,11 +45,6 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[dependencies.ffmpeg-dev-sys]
-git = "https://github.com/mycrl/ffmpeg-dev-sys.git"
-rev = "e947708e8f9fb468872d47c6399bf214417d95c9"
-default-features = false
-features = ["avcodec", "avutil", "swresample", "swscale"]
 
 [build-dependencies]
 bindgen = { workspace = true }
