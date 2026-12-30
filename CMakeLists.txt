@@ -16,9 +16,6 @@ set(FFMPEG_DIR
 set(WEBRTC_SRC
     "$ENV{WEBRTC_SRC}"
     CACHE PATH "Prepared WebRTC source tree")
-set(LIBPLACEBO_DIR
-    "$ENV{LIBPLACEBO_DIR}"
-    CACHE PATH "Prepared libplacebo installation")
 
 if (NOT FFMPEG_DIR)
     set(FFMPEG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg")
@@ -26,10 +23,6 @@ endif()
 
 if (NOT WEBRTC_SRC)
     set(WEBRTC_SRC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webrtc/src")
-endif()
-
-if (NOT LIBPLACEBO_DIR)
-    set(LIBPLACEBO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libplacebo-install")
 endif()
 
 function(report_missing_dependency path description)
@@ -42,7 +35,6 @@ endfunction()
 
 report_missing_dependency("${FFMPEG_DIR}/include/libavcodec/avcodec.h" "FFmpeg")
 report_missing_dependency("${WEBRTC_SRC}/out/Release/obj/webrtc.lib" "WebRTC")
-report_missing_dependency("${LIBPLACEBO_DIR}/include/libplacebo/colorspace.h" "libplacebo")
 
 # ===========================================================================
 # RTC
