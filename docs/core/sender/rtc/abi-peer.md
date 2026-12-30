@@ -58,7 +58,9 @@ Creating a peer can initialize librtc SSL lazily, but that path does not perform
 
 ### Peer Configuration
 
-`RTCConfigurationBuilder` supports ICE servers, ICE candidate pool size, pacer burst interval, BUNDLE policy, ICE transport policy, RTCP mux policy, peer identity, and structured field trials.
+`RTCConfigurationBuilder` supports ICE servers, pacer burst interval, BUNDLE
+policy, ICE transport policy, RTCP mux policy, peer identity, and structured
+field trials. ICE candidate pooling is fixed at `0`.
 
 `RTCFieldTrials` remains structured in Rust and is formatted into WebRTC's `Name/Value/` syntax only at the C boundary.
 

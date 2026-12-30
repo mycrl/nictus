@@ -153,7 +153,8 @@ configuration and builds a Core `MediaSessionConfig` with:
 
 - the three bitrate values supplied by the Console, without deriving or
   clamping them again;
-- an ICE candidate pool size of four;
+- no configurable ICE candidate pool; candidates always belong to the current
+  peer connection;
 - no initial local offer, because the Console is the WebRTC offerer.
 
 A monitor source creates a Core `CaptureMediaSession` directly. It uses the

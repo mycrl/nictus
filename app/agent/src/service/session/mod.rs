@@ -189,7 +189,6 @@ impl StreamSessionManager {
                 .config
                 .encoder_implementation(options.codec.convert(), self.core.graphics())?,
             audio_enabled: false,
-            ice_candidate_pool_size: 4,
             active_offer: false,
             pacer_burst_interval_ms: None,
             field_trials: None,

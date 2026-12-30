@@ -34,10 +34,6 @@ export interface MediaSessionConfigOptions {
      */
     audioEnabled?: boolean;
     /**
-     * Number of ICE candidates gathered before a local description is set.
-     */
-    iceCandidatePoolSize?: number;
-    /**
      * Additional peer-connection options.
      */
     rtcConfiguration?: WebRtcSessionConfig["rtcConfiguration"];
@@ -93,10 +89,6 @@ export class MediaSessionConfig implements WebRtcSessionConfig {
      */
     public audioEnabled: boolean;
     /**
-     * Number of ICE candidates gathered before a local description is set.
-     */
-    public iceCandidatePoolSize: number;
-    /**
      * Additional peer-connection options.
      */
     public rtcConfiguration?: WebRtcSessionConfig["rtcConfiguration"];
@@ -121,7 +113,6 @@ export class MediaSessionConfig implements WebRtcSessionConfig {
         this.frameProcessor = options.frameProcessor;
         this.asyncFrameProcessors = [...(options.asyncFrameProcessors ?? [])];
         this.audioEnabled = options.audioEnabled ?? false;
-        this.iceCandidatePoolSize = options.iceCandidatePoolSize ?? 4;
         this.rtcConfiguration = options.rtcConfiguration;
         this.adaptiveJitterBuffer = options.adaptiveJitterBuffer;
         this.input = options.input;

@@ -37,7 +37,6 @@
 //!     active_offer: false,
 //!     audio_enabled: true,
 //!     ice_servers: Vec::new(),
-//!     ice_candidate_pool_size: 4,
 //!     pacer_burst_interval_ms: None,
 //!     field_trials: None,
 //!     encoder_implementation: Some(VideoCodec::Nvidia(VideoCodecId::AVC)),
@@ -64,8 +63,6 @@ pub struct MediaSessionConfig {
     pub audio_enabled: bool,
     /// ICE servers supplied by the application.
     pub ice_servers: Vec<IceServer>,
-    /// Number of ICE candidates gathered before a local description is set.
-    pub ice_candidate_pool_size: u8,
     /// Pacer burst interval in milliseconds.
     pub pacer_burst_interval_ms: Option<u32>,
     /// WebRTC field trials applied when creating the peer connection.

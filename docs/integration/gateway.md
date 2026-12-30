@@ -168,7 +168,8 @@ For a Console session request:
 5. Return `OpenSessionResponse` to the Console in the RPC response header.
 6. Forward Console `SessionEvent` values to the Agent and Agent events back to
    the Console.
-7. Remove Broker session state when either stream side closes.
+7. Close the Agent-side input when the Console stream ends, wait for the Agent
+   response stream to finish, then remove Broker session state.
 
 The Broker does not inspect or relay media packets; it bridges control-plane
 signaling only.
@@ -204,7 +205,9 @@ receiver SDK.
 - `AgentState.status_code` is Broker-assigned and prevents conflicting Console
   launches; the reservation check and update happen under the same registry
   lock.
-- Session streams clean up Broker state when either side closes.
+- Closing either Console stream half closes the Agent session first. The Broker
+  keeps the Agent occupied until the Agent response stream finishes, so an
+  immediate reconnect cannot overlap the previous media session's teardown.
 - Physical transport send must preserve call order and frame boundaries.
 - WebSocket Ping/Pong control frames are transport keepalive and never enter
   Gateway framing.

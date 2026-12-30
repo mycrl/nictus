@@ -311,14 +311,6 @@ extern "C"
         int ice_servers_size;
 
         /**
-         * Number of ICE candidates to gather before the local description is
-         * set. Zero, the default, does not prefetch. A larger pool can make
-         * the first connection faster because candidates are already available
-         * when the local description is applied.
-         */
-        int ice_candidate_pool_size;
-
-        /**
          * Pacer burst interval in milliseconds. Zero keeps WebRTC's default.
          *
          * The pacer may send up to approximately one interval of media in a

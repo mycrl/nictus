@@ -119,7 +119,6 @@ closes. If accepted, it sends success and starts relaying `Message::Signal`,
   "activeOffer": false,
   "audioEnabled": true,
   "iceServers": [],
-  "iceCandidatePoolSize": 4,
   "pacerBurstIntervalMs": null,
   "fieldTrials": null,
   "encoderImplementation": {

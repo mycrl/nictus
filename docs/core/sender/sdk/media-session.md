@@ -42,7 +42,6 @@ or window capture through `session::capture`.
   initial target, and maximum bitrates.
 - ICE servers.
 - Whether to create an outgoing audio track.
-- ICE candidate pool size.
 - Pacer burst interval.
 - WebRTC field trials.
 - Explicit or automatic encoder implementation.
@@ -51,6 +50,9 @@ Before creating any native objects, core validates non-zero resolution and FPS,
 even dimensions, an ordered bitrate range, and encoder/codec compatibility.
 
 The default session field trials differ from `RTCFieldTrials::default()`: sessions use a 250 ms congestion-window queue limit and a 30 kbps minimum congestion-window bitrate, disable queue growth in favor of dropping frames, and enable ALR probing and rapid bandwidth recovery.
+
+ICE candidate pooling is not configurable. Sessions gather candidates only for
+the current peer connection after its local description is set.
 
 ### Encoder Selection
 

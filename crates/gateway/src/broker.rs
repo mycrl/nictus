@@ -115,7 +115,8 @@ pub trait Service: Send + Sync + 'static {
     /// Validates a session request and reserves the selected agent.
     async fn open_session(&self, params: SessionParams) -> Result<OpenedSession, Self::Error>;
 
-    /// Removes one session after either stream half closes.
+    /// Removes one session after the Console closes it and the Agent confirms
+    /// that the media session has finished releasing its resources.
     async fn session_finished(&self, session: &str);
 
     /// Runs heartbeat timeout maintenance.
@@ -331,19 +332,41 @@ where
         let (cancel_sender, mut cancel_receiver) = oneshot::channel::<()>();
         let service = self.service.clone();
         tokio::spawn(async move {
+            let mut console_closed = false;
+
             loop {
                 tokio::select! {
-                    _ = &mut cancel_receiver => break,
-                    _ = &mut input_closed_receiver => break,
+                    _ = &mut cancel_receiver, if !console_closed => {
+                        console_closed = true;
+                        input_task.abort();
+                    }
+                    _ = &mut input_closed_receiver, if !console_closed => {
+                        console_closed = true;
+                        input_task.abort();
+                    }
                     event = agent_output.next() => {
                         let Some(event) = event else {
                             break;
                         };
 
-                        if output_sender.send(event).await.is_err() {
-                            break;
+                        if !console_closed && output_sender.send(event).await.is_err() {
+                            console_closed = true;
+                            input_task.abort();
                         }
                     }
+                }
+
+                if console_closed {
+                    // Closing the Console input lets the Agent end its response
+                    // stream. Keep that stream alive and drain it before
+                    // releasing the Agent, otherwise an immediate reconnect can
+                    // race the previous media session's teardown.
+                    let _ = tokio::time::timeout(Duration::from_secs(30), async {
+                        while agent_output.next().await.is_some() {}
+                    })
+                    .await;
+
+                    break;
                 }
             }
 

@@ -204,8 +204,9 @@ The signaling stream itself carries only SDP and ICE events.
 
 An Agent may advertise multiple Sources, but the Broker permits only one active
 session per Agent. Another Source cannot start until the active session stream
-closes. Active session details are Broker-internal and are not exposed through
-a `ListSessions` RPC; Consoles receive only `AgentState.status_code`.
+closes and the Agent confirms that its media session has finished releasing
+resources. Active session details are Broker-internal and are not exposed
+through a `ListSessions` RPC; Consoles receive only `AgentState.status_code`.
 The availability check and reservation are performed under the same registry
 write lock, so two simultaneous Console requests cannot both acquire the Agent.
 

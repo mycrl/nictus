@@ -50,7 +50,6 @@ interface PeerConnectionEvents {
 interface PeerConnectionControllerOptions {
     iceServers: IceServer[];
     rtcConfiguration?: MediaSessionRtcConfiguration;
-    iceCandidatePoolSize: number;
     audioEnabled: boolean;
     jitterBuffer: AdaptiveJitterBufferController;
 }
@@ -78,9 +77,9 @@ export class PeerConnectionController extends EventEmitter<PeerConnectionControl
         // ICE servers always come from the session provider. Application options may add
         // transport policy, but cannot replace server-provided credentials.
         this.peer = new RTCPeerConnection({
-            iceCandidatePoolSize: options.iceCandidatePoolSize,
             bundlePolicy: "max-bundle",
             ...options.rtcConfiguration,
+            iceCandidatePoolSize: 0,
             iceServers: options.iceServers.map(toRtcIceServer),
         });
 
@@ -177,7 +176,6 @@ export class PeerConnectionController extends EventEmitter<PeerConnectionControl
         Logger.debug("peer", "peer connection created", {
             audioEnabled: options.audioEnabled,
             iceServers: options.iceServers.length,
-            iceCandidatePoolSize: options.iceCandidatePoolSize,
             inputChannelState: this.inputChannel.readyState,
         });
     }

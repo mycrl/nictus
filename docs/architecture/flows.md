@@ -87,7 +87,10 @@ in both directions over that pipe.
 
 ### 4. Signaling
 
-The browser `SignalChannel` creates and applies the local offer. ICE candidates are delivered through the provider's stream or the application's signaling callbacks. Candidates that arrive before a remote description are queued and drained in arrival order after `setRemoteDescription` succeeds.
+The browser `SignalChannel` creates and applies the local offer. Local ICE
+candidates are held until the initial offer or answer has been written, then
+flushed in arrival order. Remote candidates that arrive before a remote
+description are queued and drained after `setRemoteDescription` succeeds.
 
 The Agent `SessionSignaling` adapter converts core signals to Gateway signals and sends them through a bounded queue. Remote messages enter `CaptureMediaSession::on_signal` from a separate Gateway signal stream.
 

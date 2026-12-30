@@ -66,15 +66,11 @@ webrtc::PeerConnectionInterface::RTCConfiguration c_peer_connection_config_into_
 
     Peer::RTCConfiguration config;
     config.sdp_semantics = webrtc::SdpSemantics::kUnifiedPlan;
+    config.ice_candidate_pool_size = 0;
 
     if (!raw)
     {
         return config;
-    }
-
-    if (raw->ice_candidate_pool_size)
-    {
-        config.ice_candidate_pool_size = raw->ice_candidate_pool_size;
     }
 
     if (raw->pacer_burst_interval_ms > 0)

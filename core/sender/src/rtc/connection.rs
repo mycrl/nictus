@@ -319,7 +319,6 @@ pub struct RTCConfiguration {
     peer_identity: Option<CString>,
     rtcp_mux_policy: RtcpMuxPolicy,
     ice_servers: Vec<RTCIceServer>,
-    ice_candidate_pool_size: u8,
     pacer_burst_interval_ms: Option<u32>,
     field_trials: Option<RTCFieldTrials>,
 }
@@ -332,7 +331,6 @@ impl Default for RTCConfiguration {
             peer_identity: None,
             rtcp_mux_policy: RtcpMuxPolicy::RtcpMuxPolicyDefault,
             ice_servers: Vec::new(),
-            ice_candidate_pool_size: 0,
             pacer_burst_interval_ms: None,
             field_trials: Some(RTCFieldTrials::default()),
         }
@@ -392,16 +390,6 @@ impl RTCConfigurationBuilder {
     /// connect peers that already share a network path.
     pub fn set_ice_servers(mut self, ice_servers: Vec<RTCIceServer>) -> Self {
         self.0.ice_servers = ice_servers;
-        self
-    }
-
-    /// Sets how many ICE candidates are gathered before
-    /// [`RTCPeerConnection::set_local_description`].
-    ///
-    /// `0`, the default, gathers candidates only after the local description
-    /// is set. A larger pool can make the first connection faster.
-    pub fn set_ice_candidate_pool_size(mut self, ice_candidate_pool_size: u8) -> Self {
-        self.0.ice_candidate_pool_size = ice_candidate_pool_size;
         self
     }
 
@@ -616,7 +604,6 @@ impl RTCPeerConnection {
             rtcp_mux_policy: config.rtcp_mux_policy,
             ice_servers: raw_ice_servers.as_ptr(),
             ice_servers_size: raw_ice_servers.len() as i32,
-            ice_candidate_pool_size: config.ice_candidate_pool_size as i32,
             peer_identity: optional_cstring_as_ptr(config.peer_identity.as_ref()),
             pacer_burst_interval_ms: config
                 .pacer_burst_interval_ms

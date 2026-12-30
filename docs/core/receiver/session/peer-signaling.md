@@ -37,14 +37,21 @@ Read this page before changing RTC configuration, recv-only transceivers, input 
 
 ### Peer Configuration
 
-The provider session always supplies ICE servers. Application `rtcConfiguration` may add transport options, but `iceServers` are overwritten with provider values.
+The provider session always supplies ICE servers. Application `rtcConfiguration`
+may add transport options, but `iceServers` are overwritten with provider values
+and the ICE candidate pool size is forced to `0`.
 
 The SDK sets:
 
 ```text
 bundlePolicy       = max-bundle
-iceCandidatePoolSize = RTC session config
+iceCandidatePoolSize = 0
 ```
+
+The browser receiver fixes the ICE candidate pool size to `0`. Applications
+cannot enable pre-gathering before a peer connection has a local description,
+which prevents stale pooled candidates from a previous closed session from
+entering the next signaling generation.
 
 ### Recv-Only Transceivers
 
@@ -66,6 +73,12 @@ The channel is disposable and latency-sensitive. Ordered delivery keeps event or
 ### Candidate Ordering
 
 Remote ICE candidates may arrive before the answer or remote offer. `SignalChannel` stores them in `pendingCandidates` and applies them after the first remote description succeeds.
+
+Local ICE candidates use the same ordering rule in the sending direction.
+Candidates produced before the initial offer or answer is written are stored
+separately and flushed only after that description has entered the signaling
+stream. This prevents a pre-gathered ICE pool from placing candidates ahead of
+the remote description required to consume them.
 
 ## Implementation
 
@@ -89,7 +102,8 @@ Exceptions from one track listener or jitter tuning are contained so they cannot
 2. Creates the browser offer.
 3. Applies it as the local description.
 4. Emits and writes `Signal::Offer`.
-5. Local ICE candidates are forwarded as they are produced.
+5. Flushes any local ICE candidates produced while the description was being
+   prepared, then forwards later candidates as they are produced.
 
 ### Remote Offer Flow
 
@@ -132,6 +146,7 @@ stream operation to settle.
 - ICE servers cannot be replaced by application RTC options.
 - Input delivery is disposable and cannot grow a reliable retransmission backlog.
 - Remote candidates are never applied before a remote description.
+- Local candidates are never written before the initial offer or answer.
 - Local candidates are ignored after signaling closes.
 - Track duplication is prevented by track ID.
 - Listener exceptions must not prevent delivery to other consumers.

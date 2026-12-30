@@ -64,9 +64,11 @@ export type Signal =
  */
 export class SignalChannel {
     private readonly pendingCandidates: IceCandidate[] = [];
+    private readonly pendingLocalCandidates: IceCandidate[] = [];
     private readonly candidateSubscription: EventSubscription;
     private closing?: Promise<void>;
     private remoteDescriptionSet = false;
+    private localDescriptionSent = false;
     private candidateWriteFailureLogged = false;
     private closed = false;
 
@@ -80,23 +82,17 @@ export class SignalChannel {
         // Subscribe once so every local ICE candidate is forwarded automatically.
         // The peer controller owns candidate generation; this class owns delivery.
         this.candidateSubscription = peer.subscribeIceCandidates((candidate) => {
-            if (!this.closed) {
-                const signal: Signal = {
-                    kind: "iceCandidate",
-                    value: candidate,
-                };
-
-                this.onLocalSignal(signal);
-                void this.signalWriter.write(signal).catch((error: unknown) => {
-                    if (!this.closed && !this.candidateWriteFailureLogged) {
-                        this.candidateWriteFailureLogged = true;
-
-                        Logger.warn("signaling", "failed to write ICE candidate", {
-                            error,
-                        });
-                    }
-                });
+            if (this.closed) {
+                return;
             }
+
+            if (!this.localDescriptionSent) {
+                this.pendingLocalCandidates.push(candidate);
+
+                return;
+            }
+
+            this.publishLocalCandidate(candidate);
         });
     }
 
@@ -121,6 +117,7 @@ export class SignalChannel {
 
         this.onLocalSignal(signal);
         await this.signalWriter.write(signal);
+        this.flushPendingLocalCandidates();
 
         Logger.info("signaling", "initial offer sent");
     }
@@ -141,6 +138,7 @@ export class SignalChannel {
 
         this.closed = true;
         this.candidateSubscription.dispose();
+        this.pendingLocalCandidates.length = 0;
         this.closing = Promise.allSettled([
             this.signalReader.cancel(),
             this.signalWriter.close(),
@@ -205,6 +203,7 @@ export class SignalChannel {
 
                 this.onLocalSignal(answerSignal);
                 await this.signalWriter.write(answerSignal);
+                this.flushPendingLocalCandidates();
 
                 Logger.info("signaling", "answer sent");
 
@@ -225,6 +224,33 @@ export class SignalChannel {
 
                 break;
         }
+    }
+
+    private flushPendingLocalCandidates(): void {
+        this.localDescriptionSent = true;
+        const candidates = this.pendingLocalCandidates.splice(0);
+
+        for (const candidate of candidates) {
+            this.publishLocalCandidate(candidate);
+        }
+    }
+
+    private publishLocalCandidate(candidate: IceCandidate): void {
+        const signal: Signal = {
+            kind: "iceCandidate",
+            value: candidate,
+        };
+
+        this.onLocalSignal(signal);
+        void this.signalWriter.write(signal).catch((error: unknown) => {
+            if (!this.closed && !this.candidateWriteFailureLogged) {
+                this.candidateWriteFailureLogged = true;
+
+                Logger.warn("signaling", "failed to write ICE candidate", {
+                    error,
+                });
+            }
+        });
     }
 
     private async applyRemoteDescription(description: SessionDescription): Promise<void> {

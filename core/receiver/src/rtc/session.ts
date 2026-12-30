@@ -50,7 +50,6 @@ export class WebRtcSession extends EventEmitter<WebRtcSession> {
         this.peer = new PeerConnectionController({
             iceServers: session.iceServers,
             rtcConfiguration: config.rtcConfiguration,
-            iceCandidatePoolSize: config.iceCandidatePoolSize,
             audioEnabled: config.audioEnabled,
             jitterBuffer: this.adaptiveJitterBuffer,
         });

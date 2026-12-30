@@ -80,7 +80,10 @@ export interface MediaSessionSignaling {
 /**
  * RTCPeerConnection options that do not replace provider-supplied ICE servers.
  */
-export type MediaSessionRtcConfiguration = Omit<Partial<RTCConfiguration>, "iceServers">;
+export type MediaSessionRtcConfiguration = Omit<
+    Partial<RTCConfiguration>,
+    "iceServers" | "iceCandidatePoolSize"
+>;
 
 /**
  * Peer and jitter-buffer configuration for one WebRTC session.
@@ -91,10 +94,6 @@ export interface WebRtcSessionConfig {
      * audio.
      */
     audioEnabled: boolean;
-    /**
-     * Number of ICE candidates gathered before a local description is set.
-     */
-    iceCandidatePoolSize: number;
     /**
      * Additional peer-connection options.
      */

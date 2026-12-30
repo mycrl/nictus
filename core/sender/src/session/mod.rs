@@ -227,8 +227,6 @@ pub struct MediaSessionConfig {
     pub audio_enabled: bool,
     /// ICE servers supplied by the application.
     pub ice_servers: Vec<IceServer>,
-    /// Number of ICE candidates gathered before a local description is set.
-    pub ice_candidate_pool_size: u8,
     /// Pacer burst interval in milliseconds.
     ///
     /// `None` or `Some(0)` keeps WebRTC's default.
@@ -267,7 +265,6 @@ impl MediaSessionConfig {
     ///     },
     /// );
     /// config.audio_enabled = true;
-    /// config.ice_candidate_pool_size = 8;
     /// ```
     pub fn new(id: impl Into<String>, video: VideoStreamConfig) -> Self {
         Self {
@@ -276,7 +273,6 @@ impl MediaSessionConfig {
             active_offer: false,
             audio_enabled: false,
             ice_servers: Vec::new(),
-            ice_candidate_pool_size: 4,
             pacer_burst_interval_ms: None,
             field_trials: Some(Self::default_field_trials()),
             encoder_implementation: None,
@@ -947,7 +943,6 @@ where
 
     let mut rtc_configuration = RTCConfigurationBuilder::default()
         .set_ice_servers(config.ice_servers.clone())
-        .set_ice_candidate_pool_size(config.ice_candidate_pool_size)
         .set_pacer_burst_interval_ms(config.pacer_burst_interval_ms);
 
     if let Some(ref field_trials) = config.field_trials {
@@ -1013,8 +1008,20 @@ where
         let signaling = signaling.clone();
 
         Some(tokio::spawn(async move {
+            let mut remote_description_set = false;
+            let mut pending_ice_candidates = Vec::new();
+
             while let Some(signal) = signaling.recv_signal().await {
-                if let Err(error) = poll_signaling(&session_id, &peer, &signaling, signal).await {
+                if let Err(error) = poll_signaling(
+                    &session_id,
+                    &peer,
+                    &signaling,
+                    signal,
+                    &mut remote_description_set,
+                    &mut pending_ice_candidates,
+                )
+                .await
+                {
                     tracing::error!(
                         target: "rtc",
                         session_id = %session_id,
@@ -1054,8 +1061,10 @@ async fn poll_signaling(
     peer: &RTCPeerConnection,
     signaling: &Arc<dyn MediaSessionSignaling>,
     signal: Signal,
+    remote_description_set: &mut bool,
+    pending_ice_candidates: &mut Vec<RTCIceCandidate>,
 ) -> Result<()> {
-    match signal {
+    let description_applied = match signal {
         Signal::Offer(offer) => {
             peer.set_remote_description(offer).await?;
 
@@ -1068,6 +1077,8 @@ async fn poll_signaling(
                 session_id = %session_id,
                 "remote WebRTC offer applied and answer delivered"
             );
+
+            true
         }
         Signal::Answer(answer) => {
             peer.set_remote_description(answer).await?;
@@ -1077,8 +1088,25 @@ async fn poll_signaling(
                 session_id = %session_id,
                 "remote WebRTC answer applied"
             );
+
+            true
         }
-        Signal::IceCandidate(candidate) => peer.add_ice_candidate(candidate).await?,
+        Signal::IceCandidate(candidate) => {
+            if !*remote_description_set {
+                pending_ice_candidates.push(candidate);
+            } else {
+                peer.add_ice_candidate(candidate).await?;
+            }
+
+            false
+        }
+    };
+
+    if description_applied {
+        *remote_description_set = true;
+        for candidate in pending_ice_candidates.drain(..) {
+            peer.add_ice_candidate(candidate).await?;
+        }
     }
 
     Ok(())
