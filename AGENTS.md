@@ -9,9 +9,10 @@ loading every page.
 
 Use this sequence:
 
-1. Read `docs/README.md` and choose one top-level area.
-2. Read that area's `README.md`, using the one-line descriptions and keywords to
-   narrow the search.
+1. Read `docs/README.md` and choose an `Architecture`, `Core`, or `Integration`
+   filename prefix.
+2. Read the matching `docs/*Index.md` page, using the descriptions and keywords
+   to narrow the search.
 3. Read only the matching implementation pages.
 4. Use `Source Map` in the page to locate the authoritative code.
 5. Follow only directly relevant `Related Documents` links.
@@ -20,12 +21,12 @@ Common entry points:
 
 | Task                              | Start here                     |
 | --------------------------------- | ------------------------------ |
-| End-to-end behavior               | `docs/architecture/flows.md`   |
-| Native SDK and sessions           | `docs/core/sender/README.md`   |
-| Browser SDK and sessions          | `docs/core/receiver/README.md` |
-| Gateway or reference applications | `docs/integration/README.md`   |
-| Build and toolchain               | `docs/build.md`                |
-| Documentation format              | `docs/conventions.md`          |
+| End-to-end behavior               | `docs/ArchitectureFlows.md`   |
+| Native SDK and sessions           | `docs/CoreSenderIndex.md`   |
+| Browser SDK and sessions          | `docs/CoreReceiverIndex.md` |
+| Gateway or reference applications | `docs/IntegrationIndex.md`   |
+| Build and toolchain               | `docs/Build.md`                |
+| Documentation format              | `docs/Conventions.md`          |
 
 Implementation pages use a fixed structure: `Read This When`,
 `Responsibilities`, `Source Map`, `Design`, `Implementation`, `Collaborators`,

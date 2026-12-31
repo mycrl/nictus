@@ -72,6 +72,7 @@
 //! }
 //! ```
 
+pub mod decoder;
 pub mod encoder;
 
 use std::{
@@ -160,6 +161,71 @@ impl FromStr for VideoEncoderName {
     }
 }
 
+/// Canonical FFmpeg name for a supported hardware decoder implementation.
+///
+/// The names map directly to FFmpeg decoders that support D3D11VA output.
+/// Parsing is case-insensitive and ignores surrounding whitespace.
+///
+/// ```
+/// use nictus_core::codec::{VideoCodecId, VideoDecoderName};
+///
+/// assert_eq!(VideoDecoderName::Av1.to_string(), "av1");
+/// assert_eq!(VideoDecoderName::Avc.to_string(), "h264");
+/// assert_eq!(VideoCodecId::HEVC.decoder_name(), VideoDecoderName::Hevc);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+pub enum VideoDecoderName {
+    /// Native AV1 decoder (`av1`).
+    #[cfg_attr(feature = "serde", serde(rename = "av1"))]
+    Av1,
+    /// Native HEVC decoder (`hevc`).
+    #[cfg_attr(feature = "serde", serde(rename = "hevc"))]
+    Hevc,
+    /// Native H.264/AVC decoder (`h264`).
+    #[cfg_attr(feature = "serde", serde(rename = "h264"))]
+    Avc,
+}
+
+impl VideoDecoderName {
+    /// Returns the exact FFmpeg decoder name.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Av1 => "av1",
+            Self::Hevc => "hevc",
+            Self::Avc => "h264",
+        }
+    }
+
+    /// Returns the codec decoded by this implementation.
+    pub const fn codec_id(&self) -> VideoCodecId {
+        match self {
+            Self::Av1 => VideoCodecId::AV1,
+            Self::Hevc => VideoCodecId::HEVC,
+            Self::Avc => VideoCodecId::AVC,
+        }
+    }
+}
+
+impl std::fmt::Display for VideoDecoderName {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl FromStr for VideoDecoderName {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(match value.trim().to_ascii_lowercase().as_str() {
+            "av1" => Self::Av1,
+            "hevc" => Self::Hevc,
+            "h264" => Self::Avc,
+            _ => return Err(format!("unsupported video decoder name '{value}'")),
+        })
+    }
+}
+
 /// A video codec identity exposed by this module.
 ///
 /// `AVC` is the broad-compatibility choice. `HEVC` provides better compression
@@ -196,6 +262,15 @@ impl VideoCodecId {
                 VideoEncoderName::AvcQsv,
                 VideoEncoderName::AvcX264,
             ],
+        }
+    }
+
+    /// Returns the native FFmpeg decoder that exposes D3D11VA for this codec.
+    pub const fn decoder_name(&self) -> VideoDecoderName {
+        match self {
+            Self::AV1 => VideoDecoderName::Av1,
+            Self::HEVC => VideoDecoderName::Hevc,
+            Self::AVC => VideoDecoderName::Avc,
         }
     }
 }
@@ -399,6 +474,43 @@ impl Drop for AVOptions {
     }
 }
 
+/// An owned encoded video packet with its timing and key-frame metadata.
+///
+/// Unlike [`PacketRef`], this value can outlive the encoder and can be passed
+/// between threads or into a [`decoder::VideoDecoder`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoPacket {
+    bytes: Arc<[u8]>,
+    pts: i64,
+    keyframe: bool,
+}
+
+impl VideoPacket {
+    /// Creates an owned packet from compressed bytes and metadata.
+    pub fn new(bytes: impl Into<Arc<[u8]>>, pts: i64, keyframe: bool) -> Self {
+        Self {
+            bytes: bytes.into(),
+            pts,
+            keyframe,
+        }
+    }
+
+    /// Returns the compressed packet bytes.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Returns the presentation timestamp on the codec's 90 kHz clock.
+    pub const fn pts(&self) -> i64 {
+        self.pts
+    }
+
+    /// Returns whether the packet carries a key frame.
+    pub const fn is_keyframe(&self) -> bool {
+        self.keyframe
+    }
+}
+
 /// A borrowed encoded packet.
 ///
 /// The packet remains valid only while this value and the originating
@@ -477,6 +589,11 @@ impl<'a> PacketRef<'a> {
     /// ```
     pub fn pts(&self) -> i64 {
         unsafe { (*self.ptr).pts }
+    }
+
+    /// Copies the borrowed packet into an owned [`VideoPacket`].
+    pub fn to_video_packet(&self) -> VideoPacket {
+        VideoPacket::new(self.bytes().to_vec(), self.pts(), self.is_keyframe())
     }
 }
 

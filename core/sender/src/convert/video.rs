@@ -26,8 +26,8 @@ use windows::{
                 D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC,
                 D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_STREAM,
                 D3D11_VIDEO_USAGE_PLAYBACK_NORMAL, D3D11_VPIV_DIMENSION_TEXTURE2D,
-                D3D11_VPOV_DIMENSION_TEXTURE2D, ID3D11Texture2D, ID3D11VideoContext,
-                ID3D11VideoContext1, ID3D11VideoDevice, ID3D11VideoProcessor,
+                D3D11_VPOV_DIMENSION_TEXTURE2D, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+                ID3D11VideoContext, ID3D11VideoContext1, ID3D11VideoDevice, ID3D11VideoProcessor,
                 ID3D11VideoProcessorEnumerator, ID3D11VideoProcessorEnumerator1,
                 ID3D11VideoProcessorInputView, ID3D11VideoProcessorOutputView,
             },
@@ -106,13 +106,12 @@ struct ProcessorState {
 /// #     source: &ID3D11Texture2D,
 /// #     target: &ID3D11Texture2D,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
-/// let mut converter = HardwareConverter::new(graphics)?;
+/// let mut converter = HardwareConverter::new(graphics.device(), graphics.context())?;
 /// converter.convert(source, target)?;
 /// # Ok(())
 /// # }
 /// ```
 pub struct HardwareConverter {
-    graphics: Arc<Graphics>,
     device: ID3D11VideoDevice,
     context: ID3D11VideoContext,
     context1: ID3D11VideoContext1,
@@ -120,45 +119,40 @@ pub struct HardwareConverter {
 }
 
 // SAFETY: all mutable access goes through `&mut self`, so moving the converter
-// transfers exclusive access to its D3D11 COM interfaces. The shared immediate
-// context remains externally synchronized by `Graphics`.
+// transfers exclusive access to its D3D11 COM interfaces. Concurrent access to
+// any shared immediate context remains the caller's synchronization contract.
 unsafe impl Send for HardwareConverter {}
 
 impl HardwareConverter {
-    /// Creates a reusable converter on the shared [`Graphics`] device.
+    /// Creates a reusable converter from a D3D11 device and its immediate context.
     ///
-    /// The converter retains the device and creates no processor until the
-    /// first conversion, when the required input/output geometry is known.
-    /// Construction fails if the D3D11 device or immediate context does not
-    /// expose the video interfaces required by this converter.
-    pub fn new(graphics: Arc<Graphics>) -> Result<Self, HardwareConverterError> {
-        let device = graphics
-            .device()
+    /// The converter retains the device and context through their D3D11 Video
+    /// interfaces and creates no processor until the first conversion, when the
+    /// required input/output geometry is known. Construction fails if the
+    /// device or immediate context does not expose the required video
+    /// interfaces.
+    pub fn new(
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+    ) -> Result<Self, HardwareConverterError> {
+        let video_device = device
             .cast::<ID3D11VideoDevice>()
             .map_err(|_| HardwareConverterError::Create("D3D11 video device is unavailable"))?;
 
-        let context = graphics
-            .context()
+        let video_context = context
             .cast::<ID3D11VideoContext>()
             .map_err(|_| HardwareConverterError::Create("D3D11 video context is unavailable"))?;
 
-        let context1 = graphics
-            .context()
+        let video_context1 = context
             .cast::<ID3D11VideoContext1>()
             .map_err(|_| HardwareConverterError::Create("D3D11.1 video context is unavailable"))?;
 
         Ok(Self {
-            graphics,
-            device,
-            context,
-            context1,
+            device: video_device,
+            context: video_context,
+            context1: video_context1,
             processor: None,
         })
-    }
-
-    /// Returns the shared graphics device used by this converter.
-    pub fn graphics(&self) -> &Arc<Graphics> {
-        &self.graphics
     }
 
     /// Scales and converts `source` into `target`.
@@ -518,21 +512,16 @@ pub enum TextureDownloadError {
 /// their existing dimensions.
 pub struct TextureDownloader {
     graphics: Arc<Graphics>,
-    converter: HardwareConverter,
 }
 
 impl TextureDownloader {
     /// Creates a downloader bound to the shared graphics device.
     ///
-    /// Construction validates the D3D11 Video Processor interfaces. All
-    /// textures passed to this downloader must belong to `graphics`.
-    pub fn new(graphics: Arc<Graphics>) -> Result<Self, HardwareConverterError> {
-        let converter = HardwareConverter::new(graphics.clone())?;
-
-        Ok(Self {
-            graphics,
-            converter,
-        })
+    /// The D3D11 Video Processor interfaces were validated when `graphics` was
+    /// created. All textures passed to this downloader must belong to the same
+    /// graphics device.
+    pub fn new(graphics: Arc<Graphics>) -> Self {
+        Self { graphics }
     }
 
     /// Downloads `texture` and returns a detached NV12 snapshot.
@@ -600,7 +589,10 @@ impl TextureDownloader {
                     texture.ok_or(TextureDownloadError::TextureCreationFailed)?
                 };
 
-                self.converter.convert(texture.as_raw(), &target)?;
+                self.graphics
+                    .converter()
+                    .lock()
+                    .convert(texture.as_raw(), &target)?;
 
                 unsafe {
                     self.graphics.context().Flush();

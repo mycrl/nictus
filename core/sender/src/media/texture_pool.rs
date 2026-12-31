@@ -1,4 +1,4 @@
-//! Reusable native texture pool shared by capture and the raw-texture bridge.
+//! Fixed-capacity reusable D3D11 conversion targets.
 
 use std::{
     collections::TryReserveError,
@@ -8,7 +8,6 @@ use std::{
     },
 };
 
-use parking_lot::Mutex;
 use windows::Win32::Graphics::{
     Direct3D11::{
         D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC,
@@ -18,19 +17,15 @@ use windows::Win32::Graphics::{
 };
 
 use crate::{
-    convert::video::HardwareConverter,
     graphics::{Graphics, GraphicsError},
-    media::{Texture, TextureFormat},
+    media::{Texture, TextureFormat, native::NativeTexture},
 };
 
 /// Default number of reusable NV12 textures in one capture or FFI session.
 pub const DEFAULT_VIDEO_TEXTURE_POOL_CAPACITY: usize = 8;
 
 pub(super) struct Slot {
-    pub graphics: Arc<Graphics>,
-    pub converter: Arc<Mutex<HardwareConverter>>,
-    pub texture: ID3D11Texture2D,
-    pub description: D3D11_TEXTURE2D_DESC,
+    pub texture: Arc<NativeTexture>,
     pub occupied: AtomicBool,
 }
 
@@ -41,25 +36,11 @@ pub(super) struct Slot {
 /// not wait for free storage: a full pool rejects new work so latency cannot
 /// grow with queued frames.
 pub struct TexturePool {
-    converter: Arc<Mutex<HardwareConverter>>,
     graphics: Arc<Graphics>,
     width: u32,
     height: u32,
     format: TextureFormat,
     slots: Vec<Arc<Slot>>,
-}
-
-impl std::fmt::Debug for TexturePool {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("TexturePool")
-            .field("width", &self.width)
-            .field("height", &self.height)
-            .field("format", &self.format)
-            .field("capacity", &self.slots.len())
-            .field("available", &self.available())
-            .finish()
-    }
 }
 
 impl TexturePool {
@@ -72,8 +53,8 @@ impl TexturePool {
     /// # Errors
     ///
     /// Invalid geometry or zero capacity returns
-    /// [`GraphicsError::InvalidTextureSlotConfiguration`]. Device, converter,
-    /// allocation, and Windows failures are returned as their corresponding
+    /// [`GraphicsError::InvalidTextureSlotConfiguration`]. Device, allocation,
+    /// and Windows failures are returned as their corresponding
     /// [`GraphicsError`] variants.
     pub fn new(
         graphics: Arc<Graphics>,
@@ -106,8 +87,6 @@ impl TexturePool {
             MiscFlags: 0,
         };
 
-        let converter = Arc::new(Mutex::new(HardwareConverter::new(graphics.clone())?));
-
         let mut slots = Vec::new();
         slots
             .try_reserve_exact(count)
@@ -121,18 +100,18 @@ impl TexturePool {
                     .CreateTexture2D(&description, None, Some(&mut texture))?;
             }
 
-            let texture = texture.ok_or(GraphicsError::TextureCreationFailed)?;
+            let texture = NativeTexture::from_native(
+                graphics.clone(),
+                texture.ok_or(GraphicsError::TextureCreationFailed)?,
+            );
+
             slots.push(Arc::new(Slot {
-                graphics: graphics.clone(),
-                converter: converter.clone(),
                 occupied: AtomicBool::new(false),
-                description,
                 texture,
             }));
         }
 
         Ok(Self {
-            converter,
             graphics,
             width,
             height,
@@ -190,7 +169,10 @@ impl TexturePool {
         };
 
         let texture = Texture::from_slot(slot);
-        self.converter.lock().convert(source, texture.as_raw())?;
+        self.graphics
+            .converter()
+            .lock()
+            .convert(source, texture.as_raw())?;
 
         unsafe {
             self.graphics.context().Flush();

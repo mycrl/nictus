@@ -10,7 +10,7 @@ mod NVIDIAEncoder;
 mod QuickSyncVideo;
 
 use std::{
-    ffi::{c_void, CString},
+    ffi::{CString, c_void},
     sync::Arc,
     task::Poll,
 };
@@ -20,11 +20,11 @@ use thiserror::Error;
 
 use crate::{
     codec::{
+        PacketRef, VideoCodec, VideoCodecId,
         encoder::{
             Fallback::Encoder as FallbackEncoder, NVIDIAEncoder::Encoder as NvidiaEncoder,
             QuickSyncVideo::Encoder as QsvEncoder,
         },
-        PacketRef, VideoCodec, VideoCodecId,
     },
     graphics::Graphics,
     media::{Texture, VideoFrame},
@@ -507,6 +507,8 @@ impl VideoEncoder {
     /// The returned [`PacketRef`] borrows the encoder's reusable packet. Drain
     /// packets until this method returns `Poll::Pending`; retaining a
     /// `PacketRef` prevents the encoder from being borrowed mutably again.
+    /// `Poll::Pending` covers both a temporarily empty queue and a completely
+    /// drained stream after [`flush`](Self::flush); neither case is an error.
     pub fn next_packet(&mut self) -> Result<Poll<PacketRef<'_>>, VideoEncoderError> {
         match &mut self.encoder {
             MultipleEncoder::Fallback(codec) => codec.next_packet(),

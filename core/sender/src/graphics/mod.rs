@@ -16,6 +16,7 @@
 
 use std::{ffi::c_void, mem::ManuallyDrop};
 
+use parking_lot::Mutex;
 use thiserror::Error;
 use windows::{
     Win32::{
@@ -38,6 +39,8 @@ use windows::{
     },
     core::Interface,
 };
+
+use crate::convert::video::HardwareConverter;
 
 /// Failure while creating or using shared D3D11 graphics resources.
 #[derive(Debug, Error)]
@@ -121,11 +124,13 @@ pub struct AdapterInfo {
 ///
 /// The immediate context is marked multithread-protected when the device is
 /// created. Components that own reusable D3D11 Video Processor state still
-/// serialize access to that state explicitly.
+/// serialize access to that state explicitly. The device owns one converter
+/// shared by all texture pools, textures, and downloaders created on it.
 pub struct Graphics {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     adapter_luid: AdapterLuid,
+    converter: Mutex<HardwareConverter>,
 }
 
 impl Graphics {
@@ -301,10 +306,13 @@ impl Graphics {
             adapter_luid
         };
 
+        let converter = Mutex::new(HardwareConverter::new(&device, &context)?);
+
         Ok(Self {
             device,
             context,
             adapter_luid,
+            converter,
         })
     }
 
@@ -363,16 +371,26 @@ impl Graphics {
         let context = ManuallyDrop::new(self.context.clone());
         context.as_raw().cast()
     }
+
+    /// Returns the video processor shared by resources on this device.
+    ///
+    /// The converter is created and validated with the device and is owned only
+    /// by this `Graphics`. It holds its own D3D11 interfaces but no `Graphics`
+    /// reference. Borrowing the mutex avoids cloning an `Arc` for every
+    /// conversion; locking it serializes access to processor state.
+    pub(crate) fn converter(&self) -> &Mutex<HardwareConverter> {
+        &self.converter
+    }
 }
 
 impl Drop for Graphics {
     fn drop(&mut self) {
         tracing::info!(
             target: "graphics",
-            "dropping shared D3D11 graphics, immediate context, and conversion resources"
+            "dropping shared D3D11 graphics device and immediate context"
         );
 
-        // The COM device/context and converter are released by their own
-        // fields immediately after this Drop implementation returns.
+        // The COM device and context are released by their own fields
+        // immediately after this Drop implementation returns.
     }
 }

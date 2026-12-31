@@ -262,11 +262,12 @@ impl Encoder {
     ///
     /// The returned [`PacketRef`] borrows the packet until it is dropped.
     /// Drain available packets before submitting more input so FFmpeg can
-    /// release its internal frame queue.
+    /// release its internal frame queue. A temporarily empty queue and an
+    /// end-of-stream after flushing both return `Poll::Pending`.
     pub fn next_packet(&mut self) -> Result<Poll<PacketRef<'_>>, VideoEncoderError> {
         match unsafe { avcodec_receive_packet(self.context, self.packet) } {
             0 => Ok(Poll::Ready(PacketRef::from_raw(self.packet))),
-            error if error == AVERROR(EAGAIN) => Ok(Poll::Pending),
+            error if error == AVERROR(EAGAIN) || error == AVERROR_EOF => Ok(Poll::Pending),
             error => {
                 tracing::error!(target: "codec", error, "failed to receive FFmpeg packet");
 
