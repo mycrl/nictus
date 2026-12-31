@@ -19,15 +19,15 @@ TLS, ICE configuration, Agent timeouts, source validation, or session validation
 
 ## Source Map
 
-| Item                         | Path                          |
-| ---------------------------- | ----------------------------- |
-| Process and HTTP server      | `app/broker/src/main.rs`      |
-| Agent/session registry       | `app/broker/src/service.rs`   |
-| WebSocket connection manager | `app/broker/src/transport.rs` |
-| Axum-to-Gateway transport    | `app/broker/src/socket.rs`    |
+| Item                         | Path                           |
+| ---------------------------- | ------------------------------ |
+| Process and HTTP server      | `app/broker/src/main.rs`       |
+| Agent/session registry       | `app/broker/src/service.rs`    |
+| WebSocket connection manager | `app/broker/src/transport.rs`  |
+| Axum-to-Gateway transport    | `app/broker/src/socket.rs`     |
 | Gateway services             | `crates/gateway/src/broker.rs` |
 | Gateway protocol types       | `crates/gateway/src/lib.rs`    |
-| Container image              | `app/broker/Dockerfile`       |
+| Container image              | `app/broker/Dockerfile`        |
 
 ## Design
 
@@ -39,7 +39,7 @@ The Broker is configured from command-line arguments:
 | ----------------- | --------------------------- | ------------------------------------------- |
 | `--bind`          | `127.0.0.1:8080`            | HTTP/HTTPS listen address                   |
 | `--console-dir`   | Required                    | Built Console directory                     |
-| `--ice-server`    | None                        | JSON object shared by both peers             |
+| `--ice-server`    | None                        | JSON object shared by both peers            |
 | `--tls-cert`      | None                        | PEM certificate chain; requires `--tls-key` |
 | `--tls-key`       | None                        | PEM private key; requires `--tls-cert`      |
 | `--log-filter`    | `broker=info,protorpc=warn` | Tracing filter                              |
@@ -217,11 +217,11 @@ control-plane events use HTTP/WebSocket.
 
 ## Collaborators
 
-| Collaborator | Interaction                                                |
-| ------------ | ---------------------------------------------------------- |
-| Agent        | Registration, heartbeat, session signaling                  |
-| Console      | Asset delivery, discovery events, session signaling        |
-| Gateway      | Protorpc services, yamux streams, public protocol types    |
+| Collaborator | Interaction                                             |
+| ------------ | ------------------------------------------------------- |
+| Agent        | Registration, heartbeat, session signaling              |
+| Console      | Asset delivery, discovery events, session signaling     |
+| Gateway      | Protorpc services, yamux streams, public protocol types |
 
 ## Invariants and Failure Handling
 

@@ -16,12 +16,12 @@ Read this page before changing color formats, color spaces, scaling, D3D11 video
 
 ## Source Map
 
-| Item                                | Path                                         |
-| ----------------------------------- | -------------------------------------------- |
-| Hardware, download, and CPU helpers | `core/sender/src/convert/video.rs`           |
-| Shared D3D11 device                 | `core/sender/src/graphics/mod.rs`            |
-| Media textures and reusable pools   | `core/sender/src/media/`                     |
-| Software encoder                    | `core/sender/src/codec/encoder/Fallback.rs`  |
+| Item                                | Path                                        |
+| ----------------------------------- | ------------------------------------------- |
+| Hardware, download, and CPU helpers | `core/sender/src/convert/video.rs`          |
+| Shared D3D11 device                 | `core/sender/src/graphics/mod.rs`           |
+| Media textures and reusable pools   | `core/sender/src/media/`                    |
+| Software encoder                    | `core/sender/src/codec/encoder/Fallback.rs` |
 
 ## Design
 
@@ -147,14 +147,14 @@ pointers.
 
 ## Collaborators
 
-| Collaborator       | Interaction                                                   |
-| ------------------ | ------------------------------------------------------------- |
-| `Graphics`         | Owns the shared D3D11 device, context, and adapter             |
-| WGC                | Supplies BGRA capture texture                                  |
-| `TexturePool`      | Provides reusable NV12 targets and serializes converter access |
-| NVENC/QSV          | Consume the resulting NV12 texture directly                    |
-| Software encoder   | Downloads NV12 with `to_buffer`, then converts NV12 to I420    |
-| `TextureDownloader` | Provides the same download operation as a standalone helper  |
+| Collaborator        | Interaction                                                    |
+| ------------------- | -------------------------------------------------------------- |
+| `Graphics`          | Owns the shared D3D11 device, context, and adapter             |
+| WGC                 | Supplies BGRA capture texture                                  |
+| `TexturePool`       | Provides reusable NV12 targets and serializes converter access |
+| NVENC/QSV           | Consume the resulting NV12 texture directly                    |
+| Software encoder    | Downloads NV12 with `to_buffer`, then converts NV12 to I420    |
+| `TextureDownloader` | Provides the same download operation as a standalone helper    |
 
 ## Invariants and Failure Handling
 

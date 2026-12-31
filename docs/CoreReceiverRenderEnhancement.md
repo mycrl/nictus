@@ -154,11 +154,11 @@ texture is owned by the enhancer and borrowed by the renderer for presentation.
 
 The public tuning values are:
 
-| Option       | Range | Default | Effect                                            |
-| ------------ | ----- | ------- | ------------------------------------------------- |
-| `sharpness`  | `0..1` | `0.35` | FidelityFX RCAS sharpness parameter               |
-| `saturation` | `0..2` | `1.05`  | Color-stage chroma multiplier; `1` is unchanged   |
-| `vibrance`   | `0..1` | `0.12`  | Color-stage boost focused on muted colors         |
+| Option       | Range  | Default | Effect                                          |
+| ------------ | ------ | ------- | ----------------------------------------------- |
+| `sharpness`  | `0..1` | `0.35`  | FidelityFX RCAS sharpness parameter             |
+| `saturation` | `0..2` | `1.05`  | Color-stage chroma multiplier; `1` is unchanged |
+| `vibrance`   | `0..1` | `0.12`  | Color-stage boost focused on muted colors       |
 
 `noiseThreshold` was removed because RCAS uses its own built-in noise
 detector. Mapping the former parameter onto that detector would not be a

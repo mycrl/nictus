@@ -32,18 +32,18 @@ any receiver path.
 
 ## Source Map
 
-| Component                 | Entry point                                                              | Responsibility                                             |
-| ------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| Rust C ABI                | `core/sender/src/ffi/`                                                   | Runtime, session, signaling, texture, and audio            |
-| Public C header           | `core/sender/include/nictus.h`                                           | ABI v5 binary contract and layouts                         |
-| Shared texture ring       | `plugins/unreal/NictusCore/Native/include/nictus/d3d12-shared-ring.h`     | D3D12 copy slots and shared-fence synchronization          |
-| Final viewport output     | `plugins/unreal/NictusCore/Source/NictusCore/Public/NictusCore/ViewportVideo.h` | Slate back-buffer capture on the Unreal D3D12 queue |
-| Raw C++ wrapper           | `plugins/unreal/NictusCore/Source/NictusCore/Public/NictusCore/RawCore.hpp` | ABI validation, RAII handles, and borrowed event view   |
-| Unreal runtime            | `plugins/unreal/NictusCore/Source/NictusCore/Public/NictusCore/Runtime.h`   | Adapter selection and SDK lifetime                      |
-| Unreal raw session        | `plugins/unreal/NictusCore/Source/NictusCore/Public/NictusCore/RawSession.h` | Engine frame submission and game-thread dispatch       |
-| UBT module                | `plugins/unreal/NictusCore/Source/NictusCore/NictusCore.Build.cs`          | Native headers, import library, and runtime staging     |
-| Plugin descriptor         | `plugins/unreal/NictusCore/NictusCore.uplugin`                            | One Runtime module without an Agent dependency             |
-| Distribution staging      | `build.ts`                                                               | Native header/library/DLL layout and import-library generation |
+| Component             | Entry point                                                                     | Responsibility                                                 |
+| --------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Rust C ABI            | `core/sender/src/ffi/`                                                          | Runtime, session, signaling, texture, and audio                |
+| Public C header       | `core/sender/include/nictus.h`                                                  | ABI v5 binary contract and layouts                             |
+| Shared texture ring   | `plugins/unreal/NictusCore/Native/include/nictus/d3d12-shared-ring.h`           | D3D12 copy slots and shared-fence synchronization              |
+| Final viewport output | `plugins/unreal/NictusCore/Source/NictusCore/Public/NictusCore/ViewportVideo.h` | Slate back-buffer capture on the Unreal D3D12 queue            |
+| Raw C++ wrapper       | `plugins/unreal/NictusCore/Source/NictusCore/Public/NictusCore/RawCore.hpp`     | ABI validation, RAII handles, and borrowed event view          |
+| Unreal runtime        | `plugins/unreal/NictusCore/Source/NictusCore/Public/NictusCore/Runtime.h`       | Adapter selection and SDK lifetime                             |
+| Unreal raw session    | `plugins/unreal/NictusCore/Source/NictusCore/Public/NictusCore/RawSession.h`    | Engine frame submission and game-thread dispatch               |
+| UBT module            | `plugins/unreal/NictusCore/Source/NictusCore/NictusCore.Build.cs`               | Native headers, import library, and runtime staging            |
+| Plugin descriptor     | `plugins/unreal/NictusCore/NictusCore.uplugin`                                  | One Runtime module without an Agent dependency                 |
+| Distribution staging  | `build.ts`                                                                      | Native header/library/DLL layout and import-library generation |
 
 ## Design
 
@@ -136,13 +136,13 @@ headers, `nictus-core.lib`, `nictus-core.dll`, and the four FFmpeg runtime DLLs.
 
 ## Collaborators
 
-| Consumer           | Contract                                                                     |
-| ------------------ | ---------------------------------------------------------------------------- |
-| Unreal game module | Creates the runtime/session and submits engine-owned media and input events  |
-| Unreal RHI         | Supplies device, resource state, queue fence, and matching adapter LUID      |
-| Core raw session   | Owns WebRTC, signaling state, conversion, and encoding                       |
-| `NictusAgentBridge` | Depends on this Plugin only to create game-owned sessions                  |
-| Distribution build | Generates the import library and stages the installable Plugin              |
+| Consumer            | Contract                                                                    |
+| ------------------- | --------------------------------------------------------------------------- |
+| Unreal game module  | Creates the runtime/session and submits engine-owned media and input events |
+| Unreal RHI          | Supplies device, resource state, queue fence, and matching adapter LUID     |
+| Core raw session    | Owns WebRTC, signaling state, conversion, and encoding                      |
+| `NictusAgentBridge` | Depends on this Plugin only to create game-owned sessions                   |
+| Distribution build  | Generates the import library and stages the installable Plugin              |
 
 ## Invariants and Failure Handling
 

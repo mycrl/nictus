@@ -54,17 +54,17 @@ The `Change Checklist` contains only the smallest directly relevant compile, lin
 
 Common entry points:
 
-| Task                                    | Recommended entry                                                                                          |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Add Nictus to an app or Unreal project | [Integrating Nictus](IntegrationGettingStarted.md)                                                       |
-| Understand the complete video path      | [End-to-end flows](ArchitectureFlows.md)                                                                  |
-| Change the native media session         | [Native MediaSession](CoreSenderSdkMediaSession.md)                                                    |
-| Change monitor/window capture           | [Capture media session](CoreSenderSdkCaptureSession.md)                                                |
-| Change GPU textures or conversion       | [Graphics index](CoreSenderGraphicsIndex.md)                                                           |
-| Change an encoder backend               | [Encoder backends](CoreSenderCodecEncoderBackends.md)                                                  |
-| Change browser presentation             | [Render index](CoreReceiverRenderIndex.md)                                                             |
-| Change remote input                     | [Native input index](CoreSenderInputIndex.md) or [Receiver input index](CoreReceiverInputIndex.md) |
-| Change signaling or the broker          | [Gateway overview](IntegrationGateway.md)                                                                 |
+| Task                                   | Recommended entry                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Add Nictus to an app or Unreal project | [Integrating Nictus](IntegrationGettingStarted.md)                                                 |
+| Understand the complete video path     | [End-to-end flows](ArchitectureFlows.md)                                                           |
+| Change the native media session        | [Native MediaSession](CoreSenderSdkMediaSession.md)                                                |
+| Change monitor/window capture          | [Capture media session](CoreSenderSdkCaptureSession.md)                                            |
+| Change GPU textures or conversion      | [Graphics index](CoreSenderGraphicsIndex.md)                                                       |
+| Change an encoder backend              | [Encoder backends](CoreSenderCodecEncoderBackends.md)                                              |
+| Change browser presentation            | [Render index](CoreReceiverRenderIndex.md)                                                         |
+| Change remote input                    | [Native input index](CoreSenderInputIndex.md) or [Receiver input index](CoreReceiverInputIndex.md) |
+| Change signaling or the broker         | [Gateway overview](IntegrationGateway.md)                                                          |
 
 ## Documentation Boundaries
 
@@ -76,14 +76,14 @@ Common entry points:
 
 ## Update Rules
 
-| Code change                                | Documentation to update                                  |
-| ------------------------------------------ | -------------------------------------------------------- |
-| Public SDK type or lifecycle               | The owning module page and `ArchitectureLifecycle.md`   |
-| Video flow or texture ownership            | `ArchitectureFlows.md`, graphics, codec, or rtc pages |
+| Code change                                | Documentation to update                                     |
+| ------------------------------------------ | ----------------------------------------------------------- |
+| Public SDK type or lifecycle               | The owning module page and `ArchitectureLifecycle.md`       |
+| Video flow or texture ownership            | `ArchitectureFlows.md`, graphics, codec, or rtc pages       |
 | WebRTC ABI, method tables, or C++ boundary | `CoreSenderRtcAbiPeer.md` and `CoreSenderRtcCodecBridge.md` |
-| Browser presentation backend               | `CoreReceiverRender*`                                    |
-| Input wire protocol                        | Both sender and receiver input protocol pages            |
-| Agent, Broker, or Console flow             | `IntegrationApps*` and `IntegrationIndex.md`             |
+| Browser presentation backend               | `CoreReceiverRender*`                                       |
+| Input wire protocol                        | Both sender and receiver input protocol pages               |
+| Agent, Broker, or Console flow             | `IntegrationApps*` and `IntegrationIndex.md`                |
 
 ## Related Documents
 

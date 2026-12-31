@@ -109,15 +109,15 @@ The repository includes a sample at `app/agent/agent.json`:
 }
 ```
 
-| Field          | Purpose                                                                    |
-| -------------- | -------------------------------------------------------------------------- |
-| `id`           | Stable Agent identifier used for Broker registration.                      |
-| `name`         | Human-readable Agent name shown by the Console.                            |
-| `log`          | Enables tracing, selects `stdio`/`eventlog`, and sets the maximum level.   |
-| `broker`       | Broker base URL and optional `caCertificate` PEM path.                     |
-| `graphics`     | Core adapter selector; `auto` lets Core choose.                            |
-| `sources`      | Monitor and game entries, each with its own capability lists.              |
-| `codecs`       | Global exact codec/encoder pairs exposed by this Agent.                    |
+| Field      | Purpose                                                                  |
+| ---------- | ------------------------------------------------------------------------ |
+| `id`       | Stable Agent identifier used for Broker registration.                    |
+| `name`     | Human-readable Agent name shown by the Console.                          |
+| `log`      | Enables tracing, selects `stdio`/`eventlog`, and sets the maximum level. |
+| `broker`   | Broker base URL and optional `caCertificate` PEM path.                   |
+| `graphics` | Core adapter selector; `auto` lets Core choose.                          |
+| `sources`  | Monitor and game entries, each with its own capability lists.            |
+| `codecs`   | Global exact codec/encoder pairs exposed by this Agent.                  |
 
 The Agent derives the `/api/agent/stream` WebSocket URL from `broker.url` and
 maps `http`/`https` to `ws`/`wss`. Logging is disabled when `log.enabled` is
@@ -165,10 +165,10 @@ A game source calls `ChildLauncher::create_child`. The Agent launches the
 executable with `kill_on_drop`, waits up to 30 seconds for a bridge connection
 whose client PID equals the launched process, and waits up to another 30
 seconds for the startup result. Any failure drops the process handle and
-  terminates the game. After startup, the relay forwards Gateway signals to the
-  bridge, queues bridge-generated WebRTC signals for the Gateway session, and
-  logs bridge-generated state and error messages. A terminal `failed` or
-  `closed` state ends the relay and drops the child process handle.
+terminates the game. After startup, the relay forwards Gateway signals to the
+bridge, queues bridge-generated WebRTC signals for the Gateway session, and
+logs bridge-generated state and error messages. A terminal `failed` or
+`closed` state ends the relay and drops the child process handle.
 
 The relay also awaits the game process. Process exit ends the relay, drops the
 Gateway signaling sender, and closes the RPC output stream; the Broker then
@@ -227,13 +227,13 @@ emitted. Protorpc warnings and errors remain visible when allowed by
 
 ## Collaborators
 
-| Collaborator    | Interaction                                                      |
-| --------------- | ---------------------------------------------------------------- |
-| Broker          | Registration, heartbeat, session requests, and signaling stream  |
-| `nictus-core`   | Monitor WGC capture and Agent-owned media session                |
-| Game executable | Bridge-aware process that owns game capture and media session    |
-| `agent-bridge`  | Length-prefixed JSON transport over a Windows named pipe         |
-| Console         | Selects a registered source and supplies WebRTC signaling        |
+| Collaborator    | Interaction                                                     |
+| --------------- | --------------------------------------------------------------- |
+| Broker          | Registration, heartbeat, session requests, and signaling stream |
+| `nictus-core`   | Monitor WGC capture and Agent-owned media session               |
+| Game executable | Bridge-aware process that owns game capture and media session   |
+| `agent-bridge`  | Length-prefixed JSON transport over a Windows named pipe        |
+| Console         | Selects a registered source and supplies WebRTC signaling       |
 
 ## Invariants and Failure Handling
 

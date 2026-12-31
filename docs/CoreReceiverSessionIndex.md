@@ -4,7 +4,7 @@
 
 ## Index
 
-| Document                                | Description                                                                          | Keywords                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------ |
+| Document                                                  | Description                                                                          | Keywords                 |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------ |
 | [Peer and signaling](CoreReceiverSessionPeerSignaling.md) | RTC configuration, tracks, ICE, input channel, offer/answer, and candidate ordering. | peer, ICE, SDP           |
-| [Statistics](CoreReceiverSessionStats.md)                  | RTC report reduction, derived rates, latency, and shared subscription sampling.      | RTT, bitrate, FPS, stats |
+| [Statistics](CoreReceiverSessionStats.md)                 | RTC report reduction, derived rates, latency, and shared subscription sampling.      | RTT, bitrate, FPS, stats |

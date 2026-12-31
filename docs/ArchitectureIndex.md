@@ -4,8 +4,8 @@
 
 ## Index
 
-| Document                                | Description                                                                    | Keywords                       |
-| --------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------ |
+| Document                                            | Description                                                                    | Keywords                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------ |
 | [System overview](ArchitectureSystem.md)            | Control, signaling, media, and input planes and their boundaries.              | layers, boundaries, components |
 | [End-to-end flows](ArchitectureFlows.md)            | Registration, session creation, video, audio, input, statistics, and shutdown. | data flow, sequence, WebRTC    |
 | [Lifecycle and threading](ArchitectureLifecycle.md) | SDK initialization, session ownership, worker threads, and teardown order.     | lifecycle, thread, shutdown    |

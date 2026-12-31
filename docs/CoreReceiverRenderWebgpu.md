@@ -18,15 +18,15 @@ Read this page before changing WebGPU initialization, frame sampling, texture fo
 
 ## Source Map
 
-| Item                     | Path                                                         |
-| ------------------------ | ------------------------------------------------------------ |
-| Media output             | `core/receiver/src/output/output.ts`                        |
-| Video renderer           | `core/receiver/src/output/video/renderer.ts`                |
-| Audio renderer           | `core/receiver/src/output/audio/renderer.ts`                |
-| Presentation pipeline    | `core/receiver/src/output/video/pipeline.ts`                |
-| Shader assets and loader | `core/receiver/src/output/video/shaders/`                   |
-| Viewport                 | `core/receiver/src/output/video/viewport.ts`                |
-| Wake lock                | `core/receiver/src/output/presentation.ts`                  |
+| Item                     | Path                                         |
+| ------------------------ | -------------------------------------------- |
+| Media output             | `core/receiver/src/output/output.ts`         |
+| Video renderer           | `core/receiver/src/output/video/renderer.ts` |
+| Audio renderer           | `core/receiver/src/output/audio/renderer.ts` |
+| Presentation pipeline    | `core/receiver/src/output/video/pipeline.ts` |
+| Shader assets and loader | `core/receiver/src/output/video/shaders/`    |
+| Viewport                 | `core/receiver/src/output/video/viewport.ts` |
+| Wake lock                | `core/receiver/src/output/presentation.ts`   |
 
 ## Design
 

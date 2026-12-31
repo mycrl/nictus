@@ -17,12 +17,12 @@ Read this page before changing SDP codec format support, encoder initialization,
 
 ## Source Map
 
-| Item                         | Path                                       |
-| ---------------------------- | ------------------------------------------ |
-| Factory and adapter          | `core/sender/src/session/encoder.rs`       |
+| Item                         | Path                                  |
+| ---------------------------- | ------------------------------------- |
+| Factory and adapter          | `core/sender/src/session/encoder.rs`  |
 | WebRTC codec Rust interfaces | `core/sender/src/rtc/codec/mod.rs`    |
 | C ABI method tables          | `core/sender/src/rtc/codec/bridge.rs` |
-| FFmpeg facade                | `core/sender/src/codec/encoder.rs`         |
+| FFmpeg facade                | `core/sender/src/codec/encoder.rs`    |
 
 ## Design
 
@@ -97,12 +97,12 @@ On `next_encoded_image`:
 
 ## Collaborators
 
-| Collaborator              | Interaction                                            |
-| ------------------------- | ------------------------------------------------------ |
-| `session`                 | Injects a factory into `RTCVideoCodecFactories`        |
+| Collaborator         | Interaction                                            |
+| -------------------- | ------------------------------------------------------ |
+| `session`            | Injects a factory into `RTCVideoCodecFactories`        |
 | `rtc::codec::bridge` | Calls the Rust trait through C function tables         |
-| FFmpeg encoder            | Produces reusable borrowed packets                     |
-| librtc VideoAdapter       | Calls init, encode, next image, set rates, and release |
+| FFmpeg encoder       | Produces reusable borrowed packets                     |
+| librtc VideoAdapter  | Calls init, encode, next image, set rates, and release |
 
 ## Invariants and Failure Handling
 

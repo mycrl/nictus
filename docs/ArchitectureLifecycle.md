@@ -12,14 +12,14 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 
 ## Source Map
 
-| Topic                        | Path                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------- |
-| Process initialization       | `core/sender/src/lib.rs`                                                     |
-| WGC thread                   | `core/sender/src/capture/video.rs`                                           |
-| Capture worker               | `core/sender/src/session/capture.rs`                                         |
-| WebRTC object release        | `core/sender/src/rtc/connection.rs`                                     |
-| Agent session signaling      | `app/agent/src/service/session/mod.rs`                                       |
-| Broker connection management | `app/broker/src/transport.rs`                                                |
+| Topic                        | Path                                                                       |
+| ---------------------------- | -------------------------------------------------------------------------- |
+| Process initialization       | `core/sender/src/lib.rs`                                                   |
+| WGC thread                   | `core/sender/src/capture/video.rs`                                         |
+| Capture worker               | `core/sender/src/session/capture.rs`                                       |
+| WebRTC object release        | `core/sender/src/rtc/connection.rs`                                        |
+| Agent session signaling      | `app/agent/src/service/session/mod.rs`                                     |
+| Broker connection management | `app/broker/src/transport.rs`                                              |
 | Browser shutdown             | `core/receiver/src/session/session.ts`, `core/receiver/src/rtc/session.ts` |
 
 ## Design
@@ -49,15 +49,15 @@ This page defines cross-module lifecycle constraints. Field-level ownership deta
 
 ### Native Thread Topology
 
-| Thread or executor       | Work                                                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------- |
-| Caller runtime           | `MediaSession` signaling methods and librtc future completion                          |
-| `nictus-wgc`             | WinRT apartment, DispatcherQueue, WGC callback, frame limiting, and texture conversion |
-| `nictus-capture`         | Owns audio capture and video capture for one capture session and waits for stop        |
-| `nictus-input`           | Drains the bounded input queue and injects HID reports                                 |
-| `nictus-cursor`          | Polls cursor visibility every 100 ms and publishes on change or heartbeat              |
-| Agent Tokio runtime      | Drives Core monitor capture signaling and the detached game bridge relay               |
-| librtc-owned threads     | Observer, track sink, and completion callbacks                                         |
+| Thread or executor   | Work                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------- |
+| Caller runtime       | `MediaSession` signaling methods and librtc future completion                          |
+| `nictus-wgc`         | WinRT apartment, DispatcherQueue, WGC callback, frame limiting, and texture conversion |
+| `nictus-capture`     | Owns audio capture and video capture for one capture session and waits for stop        |
+| `nictus-input`       | Drains the bounded input queue and injects HID reports                                 |
+| `nictus-cursor`      | Polls cursor visibility every 100 ms and publishes on change or heartbeat              |
+| Agent Tokio runtime  | Drives Core monitor capture signaling and the detached game bridge relay               |
+| librtc-owned threads | Observer, track sink, and completion callbacks                                         |
 
 `VideoCaptureWorker::start` creates the WGC thread. That thread initializes its apartment, dispatcher queue, capture item, and capture API, then publishes control handles or a startup error through a channel. The caller considers capture started only after that publication.
 

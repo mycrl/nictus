@@ -21,21 +21,21 @@ The package provides:
 
 ## Source Map
 
-| Area                | Path                                                                          |
-| ------------------- | ----------------------------------------------------------------------------- |
-| Public package root | `core/receiver/src/index.ts`                                                  |
-| Typed events        | `core/receiver/src/events.ts`                                                 |
-| Diagnostic logger   | `core/receiver/src/logging.ts`                                                |
-| Public session facade | `core/receiver/src/session/session.ts`                                      |
-| Session configuration | `core/receiver/src/session/config.ts`                                      |
-| Public type boundary | `core/receiver/src/session/index.ts`                                        |
-| RTC session         | `core/receiver/src/rtc/session.ts`                                            |
-| Peer and signaling  | `core/receiver/src/rtc/peer.ts`, `core/receiver/src/rtc/signaling.ts`         |
-| Input               | `core/receiver/src/input/`                                                    |
-| Output              | `core/receiver/src/output/`                                                   |
-| RTC statistics      | `core/receiver/src/rtc/stats.ts`                                              |
-| Stats subscriptions | `core/receiver/src/session/stats.ts`                                          |
-| Adaptive jitter     | `core/receiver/src/rtc/jitter/`                                               |
+| Area                  | Path                                                                  |
+| --------------------- | --------------------------------------------------------------------- |
+| Public package root   | `core/receiver/src/index.ts`                                          |
+| Typed events          | `core/receiver/src/events.ts`                                         |
+| Diagnostic logger     | `core/receiver/src/logging.ts`                                        |
+| Public session facade | `core/receiver/src/session/session.ts`                                |
+| Session configuration | `core/receiver/src/session/config.ts`                                 |
+| Public type boundary  | `core/receiver/src/session/index.ts`                                  |
+| RTC session           | `core/receiver/src/rtc/session.ts`                                    |
+| Peer and signaling    | `core/receiver/src/rtc/peer.ts`, `core/receiver/src/rtc/signaling.ts` |
+| Input                 | `core/receiver/src/input/`                                            |
+| Output                | `core/receiver/src/output/`                                           |
+| RTC statistics        | `core/receiver/src/rtc/stats.ts`                                      |
+| Stats subscriptions   | `core/receiver/src/session/stats.ts`                                  |
+| Adaptive jitter       | `core/receiver/src/rtc/jitter/`                                       |
 
 ## Design
 
@@ -107,7 +107,7 @@ the package-wide level through `Logger.setLevel`; see [Logging](CoreReceiverLogg
 
 | Collaborator                    | Contract                                                                                      |
 | ------------------------------- | --------------------------------------------------------------------------------------------- |
-| Integrating application         | Binds routing and supplies session metadata and signaling streams                            |
+| Integrating application         | Binds routing and supplies session metadata and signaling streams                             |
 | Application output provider     | Returns the application-owned canvas configured by the SDK                                    |
 | Application signaling callbacks | Observe local offer/answer/candidate messages when a provider also supports callback delivery |
 | Remote peer                     | Sends media and receives input over WebRTC                                                    |

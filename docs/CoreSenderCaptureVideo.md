@@ -23,12 +23,12 @@ pacing, texture-slot behavior, capture timestamps, or capture shutdown.
 
 ## Source Map
 
-| Item                             | Path                                   |
-| -------------------------------- | -------------------------------------- |
-| Public capture target types      | `core/sender/src/capture/video.rs`     |
-| Texture-pool conversion          | `core/sender/src/media/texture_pool.rs` |
-| Hardware converter               | `core/sender/src/convert/video.rs`     |
-| Capture frame sink               | `core/sender/src/session/capture.rs`   |
+| Item                        | Path                                    |
+| --------------------------- | --------------------------------------- |
+| Public capture target types | `core/sender/src/capture/video.rs`      |
+| Texture-pool conversion     | `core/sender/src/media/texture_pool.rs` |
+| Hardware converter          | `core/sender/src/convert/video.rs`      |
+| Capture frame sink          | `core/sender/src/session/capture.rs`    |
 
 ## Design
 
@@ -123,13 +123,13 @@ The sink call is wrapped in `catch_unwind`. A panic is reported as `VideoCapture
 
 ## Collaborators
 
-| Collaborator                  | Interaction                                           |
-| ----------------------------- | ----------------------------------------------------- |
-| `capture::initialize_runtime` | Keeps process WinRT available                         |
-| `VideoCapture`                | Owns and populates its private `TexturePool`          |
-| `HardwareConverter`           | D3D11 Video Processor scaling and BGRA/RGBA-to-NV12 conversion |
-| `session::capture::CaptureVideoSink` | Assigns Unix/RTP timestamps and submits the frame |
-| librtc / FFmpeg               | Retains texture ownership through encoding            |
+| Collaborator                         | Interaction                                                    |
+| ------------------------------------ | -------------------------------------------------------------- |
+| `capture::initialize_runtime`        | Keeps process WinRT available                                  |
+| `VideoCapture`                       | Owns and populates its private `TexturePool`                   |
+| `HardwareConverter`                  | D3D11 Video Processor scaling and BGRA/RGBA-to-NV12 conversion |
+| `session::capture::CaptureVideoSink` | Assigns Unix/RTP timestamps and submits the frame              |
+| librtc / FFmpeg                      | Retains texture ownership through encoding                     |
 
 ## Invariants and Failure Handling
 

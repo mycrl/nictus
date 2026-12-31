@@ -17,13 +17,13 @@ Read this page before changing the output-provider contract, frame processor int
 
 ## Source Map
 
-| Item                        | Path                                                                          |
-| --------------------------- | ----------------------------------------------------------------------------- |
-| Output service and types    | `core/receiver/src/output/output.ts`, `core/receiver/src/output/index.ts` |
-| Video enhancement           | `core/receiver/src/output/video/enhancement.ts`                           |
-| WebGPU video renderer       | `core/receiver/src/output/video/renderer.ts`                              |
-| Web Audio renderer          | `core/receiver/src/output/audio/renderer.ts`                              |
-| Session integration         | `core/receiver/src/session/session.ts`                                    |
+| Item                     | Path                                                                      |
+| ------------------------ | ------------------------------------------------------------------------- |
+| Output service and types | `core/receiver/src/output/output.ts`, `core/receiver/src/output/index.ts` |
+| Video enhancement        | `core/receiver/src/output/video/enhancement.ts`                           |
+| WebGPU video renderer    | `core/receiver/src/output/video/renderer.ts`                              |
+| Web Audio renderer       | `core/receiver/src/output/audio/renderer.ts`                              |
+| Session integration      | `core/receiver/src/session/session.ts`                                    |
 
 ## Design
 

@@ -17,14 +17,14 @@ Read this page before changing the librtc ABI version, native peer configuration
 
 ## Source Map
 
-| Item                             | Path                                      |
-| -------------------------------- | ----------------------------------------- |
+| Item                             | Path                                 |
+| -------------------------------- | ------------------------------------ |
 | Public module and ABI version    | `core/sender/src/rtc/mod.rs`         |
 | Peer configuration and lifecycle | `core/sender/src/rtc/connection.rs`  |
 | SDP and ICE wrappers             | `core/sender/src/rtc/description.rs` |
 | Observer bridge                  | `core/sender/src/rtc/observer.rs`    |
 | Logging bridge                   | `core/sender/src/rtc/logger.rs`      |
-| C ABI declarations               | `core/sender/cxx/rtc.h`                   |
+| C ABI declarations               | `core/sender/cxx/rtc.h`              |
 
 ## Design
 

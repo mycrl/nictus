@@ -35,19 +35,19 @@ launching, desktop capture, texture or audio transfer, and input injection.
 
 ## Source Map
 
-| Component                  | Entry point                                                                                  | Responsibility                                                        |
-| -------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Bridge protocol types      | `crates/agent-bridge/src/protocol.rs`                                                        | Core-independent session configuration, signaling, and state DTOs     |
-| Pipe transport and server  | `crates/agent-bridge/src/lib.rs`                                                             | Named Pipe server/client, framing, handshake, and channels            |
-| Game-side C ABI            | `crates/agent-bridge/src/ffi.rs` and `crates/agent-bridge/include/nictus_agent_bridge.h`       | Polling bridge client, outbound messages, and lifecycle               |
-| Agent child launcher       | `app/agent/src/service/session/child.rs`                                                     | Launches the game, correlates PID, performs startup, relays media control |
-| Agent/Core conversion      | `app/agent/src/service/compatible.rs`                                                       | Converts Core session and signaling values at the bridge boundary     |
-| Unreal public API          | `plugins/unreal/NictusAgentBridge/Source/NictusAgentBridge/Public/NictusAgentBridge/Bridge.h` | Game-thread owner and delegates                                       |
-| Unreal event adapter       | `plugins/unreal/NictusAgentBridge/Source/NictusAgentBridge/Private/Bridge.cpp`               | Polling dispatch and Core session lifecycle                           |
-| Unreal JSON adapter        | `plugins/unreal/NictusAgentBridge/Source/NictusAgentBridge/Private/BridgeProtocol.cpp`       | Bridge JSON mapping only; no pipe or framing code                     |
-| UBT module                 | `plugins/unreal/NictusAgentBridge/Source/NictusAgentBridge/NictusAgentBridge.Build.cs`       | Links and stages the bridge library                                   |
-| Plugin descriptor          | `plugins/unreal/NictusAgentBridge/NictusAgentBridge.uplugin`                                 | Enables one bridge module and depends on `NictusCore`                 |
-| Distribution staging       | `build.ts`                                                                                   | Generates the bridge import library and stages its DLL                |
+| Component                 | Entry point                                                                                   | Responsibility                                                            |
+| ------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Bridge protocol types     | `crates/agent-bridge/src/protocol.rs`                                                         | Core-independent session configuration, signaling, and state DTOs         |
+| Pipe transport and server | `crates/agent-bridge/src/lib.rs`                                                              | Named Pipe server/client, framing, handshake, and channels                |
+| Game-side C ABI           | `crates/agent-bridge/src/ffi.rs` and `crates/agent-bridge/include/nictus_agent_bridge.h`      | Polling bridge client, outbound messages, and lifecycle                   |
+| Agent child launcher      | `app/agent/src/service/session/child.rs`                                                      | Launches the game, correlates PID, performs startup, relays media control |
+| Agent/Core conversion     | `app/agent/src/service/compatible.rs`                                                         | Converts Core session and signaling values at the bridge boundary         |
+| Unreal public API         | `plugins/unreal/NictusAgentBridge/Source/NictusAgentBridge/Public/NictusAgentBridge/Bridge.h` | Game-thread owner and delegates                                           |
+| Unreal event adapter      | `plugins/unreal/NictusAgentBridge/Source/NictusAgentBridge/Private/Bridge.cpp`                | Polling dispatch and Core session lifecycle                               |
+| Unreal JSON adapter       | `plugins/unreal/NictusAgentBridge/Source/NictusAgentBridge/Private/BridgeProtocol.cpp`        | Bridge JSON mapping only; no pipe or framing code                         |
+| UBT module                | `plugins/unreal/NictusAgentBridge/Source/NictusAgentBridge/NictusAgentBridge.Build.cs`        | Links and stages the bridge library                                       |
+| Plugin descriptor         | `plugins/unreal/NictusAgentBridge/NictusAgentBridge.uplugin`                                  | Enables one bridge module and depends on `NictusCore`                     |
+| Distribution staging      | `build.ts`                                                                                    | Generates the bridge import library and stages its DLL                    |
 
 ## Design
 
@@ -104,26 +104,26 @@ closes. If accepted, it sends success and starts relaying `Message::Signal`,
 
 ```json
 {
-  "id": "session-123",
-  "video": {
-    "codec": "avc",
-    "resolution": {
-      "width": 1920,
-      "height": 1080
+    "id": "session-123",
+    "video": {
+        "codec": "avc",
+        "resolution": {
+            "width": 1920,
+            "height": 1080
+        },
+        "fps": 60,
+        "minBitrateKbps": 2000,
+        "bitrateKbps": 8000,
+        "maxBitrateKbps": 12000
     },
-    "fps": 60,
-    "minBitrateKbps": 2000,
-    "bitrateKbps": 8000,
-    "maxBitrateKbps": 12000
-  },
-  "activeOffer": false,
-  "audioEnabled": true,
-  "iceServers": [],
-  "pacerBurstIntervalMs": null,
-  "fieldTrials": null,
-  "encoderImplementation": {
-    "Nvidia": "avc"
-  }
+    "activeOffer": false,
+    "audioEnabled": true,
+    "iceServers": [],
+    "pacerBurstIntervalMs": null,
+    "fieldTrials": null,
+    "encoderImplementation": {
+        "Nvidia": "avc"
+    }
 }
 ```
 
@@ -137,20 +137,20 @@ matches Core's JSON schema:
 
 ```json
 {
-  "Offer": {
-    "type": "offer",
-    "sdp": "v=0..."
-  }
+    "Offer": {
+        "type": "offer",
+        "sdp": "v=0..."
+    }
 }
 ```
 
 ```json
 {
-  "IceCandidate": {
-    "candidate": "candidate:...",
-    "sdp_mid": "0",
-    "sdp_mline_index": 0
-  }
+    "IceCandidate": {
+        "candidate": "candidate:...",
+        "sdp_mid": "0",
+        "sdp_mline_index": 0
+    }
 }
 ```
 
@@ -169,13 +169,13 @@ The host creates one `NictusAgentBridgeClient` and polls it without blocking in
 its game ticker. Event payloads are owned until released with
 `nictus_agent_bridge_event_free`:
 
-| Event    | Payload                                                |
-| -------- | ------------------------------------------------------ |
-| `Start`  | `MediaSessionConfig` JSON                              |
-| `Signal` | `Signal` JSON                                          |
-| `State`  | lowercase `new` through `closed` state name            |
-| `Error`  | diagnostic text                                        |
-| `Closed` | optional diagnostic text from pipe EOF or I/O failure  |
+| Event    | Payload                                               |
+| -------- | ----------------------------------------------------- |
+| `Start`  | `MediaSessionConfig` JSON                             |
+| `Signal` | `Signal` JSON                                         |
+| `State`  | lowercase `new` through `closed` state name           |
+| `Error`  | diagnostic text                                       |
+| `Closed` | optional diagnostic text from pipe EOF or I/O failure |
 
 Outbound functions queue one signal, state change, or diagnostic message. The
 library serializes and writes asynchronously; they never block the game thread.
@@ -213,12 +213,12 @@ the C header, `nictus-agent-bridge.lib`, and `nictus_agent_bridge.dll`.
 
 ## Collaborators
 
-| Consumer                  | Contract                                                                     |
-| ------------------------- | ---------------------------------------------------------------------------- |
-| Agent process             | Owns the pipe server, launches the game, and relays Console signaling        |
+| Consumer                    | Contract                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------ |
+| Agent process               | Owns the pipe server, launches the game, and relays Console signaling          |
 | `nictus-agent-bridge` crate | Owns Core-independent protocol DTOs, transport, handshake, and game-side C ABI |
-| `NictusAgentBridge` Plugin | Pumps FFI events and maps Core JSON without reimplementing transport        |
-| `NictusCore` Plugin       | Owns the game-process WebRTC session, media, and shared textures             |
+| `NictusAgentBridge` Plugin  | Pumps FFI events and maps Core JSON without reimplementing transport           |
+| `NictusCore` Plugin         | Owns the game-process WebRTC session, media, and shared textures               |
 
 ## Invariants and Failure Handling
 

@@ -82,7 +82,7 @@ sessions.
 
 | Service         | Implementer | Responsibility                                                            |
 | --------------- | ----------- | ------------------------------------------------------------------------- |
-| Agent control   | Broker      | Register the configured Agent ID; receive state heartbeats                 |
+| Agent control   | Broker      | Register the configured Agent ID; receive state heartbeats                |
 | Console control | Broker      | List Agents and subscribe to Agent state events                           |
 | Agent session   | Agent       | Accept a Broker-opened session stream and return Agent signaling events   |
 | Console session | Broker      | Accept a Console-opened session stream and relay it to the selected Agent |

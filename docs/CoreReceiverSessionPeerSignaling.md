@@ -26,12 +26,12 @@ Read this page before changing RTC configuration, recv-only transceivers, input 
 
 ## Source Map
 
-| Item              | Path                                     |
-| ----------------- | ---------------------------------------- |
-| Peer controller   | `core/receiver/src/rtc/peer.ts`          |
-| Signaling channel | `core/receiver/src/rtc/signaling.ts`     |
-| Session types     | `core/receiver/src/session/index.ts`     |
-| RTC session wiring | `core/receiver/src/rtc/session.ts`      |
+| Item               | Path                                 |
+| ------------------ | ------------------------------------ |
+| Peer controller    | `core/receiver/src/rtc/peer.ts`      |
+| Signaling channel  | `core/receiver/src/rtc/signaling.ts` |
+| Session types      | `core/receiver/src/session/index.ts` |
+| RTC session wiring | `core/receiver/src/rtc/session.ts`   |
 
 ## Design
 

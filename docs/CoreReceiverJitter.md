@@ -22,13 +22,13 @@ Read this page before changing default targets, policy thresholds, receiver comp
 
 ## Source Map
 
-| Item                     | Path                                     |
-| ------------------------ | ---------------------------------------- |
+| Item                     | Path                                         |
+| ------------------------ | -------------------------------------------- |
 | Public options and types | `core/receiver/src/rtc/jitter/index.ts`      |
 | Option validation        | `core/receiver/src/rtc/jitter/options.ts`    |
 | Pure policy              | `core/receiver/src/rtc/jitter/policy.ts`     |
 | Browser controller       | `core/receiver/src/rtc/jitter/controller.ts` |
-| Stats reader             | `core/receiver/src/rtc/stats.ts`         |
+| Stats reader             | `core/receiver/src/rtc/stats.ts`             |
 
 ## Design
 

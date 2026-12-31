@@ -4,7 +4,7 @@
 
 ## Index
 
-| Document                                      | Description                                                                     | Keywords                     |
-| --------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------- |
+| Document                                                   | Description                                                                     | Keywords                     |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------- |
 | [Protocol and worker](CoreSenderInputProtocolAndWorker.md) | MessagePack schema, bounded dispatcher, input worker, and cursor monitoring.    | MessagePack, queue, cursor   |
-| [USB/IP HID](CoreSenderInputUsbipHid.md)                    | Synthetic USB device, report descriptor, report conversion, attach, and detach. | USB/IP, HID, keyboard, mouse |
+| [USB/IP HID](CoreSenderInputUsbipHid.md)                   | Synthetic USB device, report descriptor, report conversion, attach, and detach. | USB/IP, HID, keyboard, mouse |

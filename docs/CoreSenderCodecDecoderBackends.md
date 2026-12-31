@@ -18,11 +18,11 @@ texture wrapping, packet timestamps, or hardware decoder selection.
 
 ## Source Map
 
-| Item             | Path                                             |
-| ---------------- | ------------------------------------------------ |
-| Decoder facade   | `core/sender/src/codec/decoder.rs`               |
-| Texture wrapper  | `core/sender/src/media/mod.rs`                   |
-| Graphics handles | `core/sender/src/graphics/mod.rs`                |
+| Item             | Path                               |
+| ---------------- | ---------------------------------- |
+| Decoder facade   | `core/sender/src/codec/decoder.rs` |
+| Texture wrapper  | `core/sender/src/media/mod.rs`     |
+| Graphics handles | `core/sender/src/graphics/mod.rs`  |
 
 ## Design
 
@@ -68,12 +68,12 @@ while retaining the hardware row pitch.
 
 ## Collaborators
 
-| Collaborator           | Interaction                                              |
-| ---------------------- | -------------------------------------------------------- |
-| `Graphics`             | Supplies the shared D3D11 device and immediate context   |
-| `media::Texture`       | Wraps returned decoder textures and retains a COM owner  |
-| `VideoEncoder`         | Accepts decoded textures directly as NVENC/QSV input     |
-| Callers                | Supply packet bytes, 90 kHz PTS, and key-frame metadata  |
+| Collaborator     | Interaction                                             |
+| ---------------- | ------------------------------------------------------- |
+| `Graphics`       | Supplies the shared D3D11 device and immediate context  |
+| `media::Texture` | Wraps returned decoder textures and retains a COM owner |
+| `VideoEncoder`   | Accepts decoded textures directly as NVENC/QSV input    |
+| Callers          | Supply packet bytes, 90 kHz PTS, and key-frame metadata |
 
 ## Invariants and Failure Handling
 

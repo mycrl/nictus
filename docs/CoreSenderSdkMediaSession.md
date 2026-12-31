@@ -23,13 +23,13 @@ or window capture through `session::capture`.
 
 ## Source Map
 
-| Item                                | Path                                     |
-| ----------------------------------- | ---------------------------------------- |
-| Session types and implementation    | `core/sender/src/session/mod.rs`         |
-| Encoder factory adapter             | `core/sender/src/session/encoder.rs`     |
-| WebRTC media tracks                 | `core/sender/src/rtc/track.rs`      |
-| Data channels                       | `core/sender/src/rtc/channel.rs`    |
-| Peer construction and configuration | `core/sender/src/rtc/connection.rs` |
+| Item                                | Path                                 |
+| ----------------------------------- | ------------------------------------ |
+| Session types and implementation    | `core/sender/src/session/mod.rs`     |
+| Encoder factory adapter             | `core/sender/src/session/encoder.rs` |
+| WebRTC media tracks                 | `core/sender/src/rtc/track.rs`       |
+| Data channels                       | `core/sender/src/rtc/channel.rs`     |
+| Peer construction and configuration | `core/sender/src/rtc/connection.rs`  |
 
 ## Design
 
@@ -126,7 +126,7 @@ The cloneable handle lets capture threads publish without borrowing the owning
 | --------------------- | -------------------------------------------------------------------------------- |
 | `session::capture`    | Builds config, creates the session, attaches capture/input                       |
 | `adapter`             | Implements the WebRTC encoder factory                                            |
-| `rtc`            | Provides tracks, peer connection, descriptions, channels, and observer callbacks |
+| `rtc`                 | Provides tracks, peer connection, descriptions, channels, and observer callbacks |
 | `input`               | Receives decoded remote input and cursor-state publication                       |
 | Application signaling | Implements `MediaSessionSignaling` to deliver and receive signals                |
 

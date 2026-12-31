@@ -4,11 +4,11 @@
 
 ## Index
 
-| Document                                            | Description                                                                 | Keywords                 |
-| --------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------ |
+| Document                                                       | Description                                                                 | Keywords                 |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------ |
 | [Instance and lifecycle](CoreSenderSdkInstanceAndLifecycle.md) | Initialization, shutdown, adapter selection, and shared Graphics ownership. | initialize, adapter, GPU |
-| [MediaSession](CoreSenderSdkMediaSession.md)                    | Source-agnostic tracks, signaling, input channels, and state transitions.   | signaling, offer, answer |
-| [Capture media session](CoreSenderSdkCaptureSession.md)         | Attaching WGC monitor/window video, system audio, and input to a session.   | capture, window, input   |
+| [MediaSession](CoreSenderSdkMediaSession.md)                   | Source-agnostic tracks, signaling, input channels, and state transitions.   | signaling, offer, answer |
+| [Capture media session](CoreSenderSdkCaptureSession.md)        | Attaching WGC monitor/window video, system audio, and input to a session.   | capture, window, input   |
 
 ## Recommended Read Order
 

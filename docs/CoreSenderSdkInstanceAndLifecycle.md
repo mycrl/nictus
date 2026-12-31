@@ -17,13 +17,13 @@ Read this page before changing SDK startup, adapter selection, GPU ownership, mu
 
 ## Source Map
 
-| Item                                | Path                              |
-| ----------------------------------- | --------------------------------- |
-| Public lifecycle                    | `core/sender/src/lib.rs`          |
-| WinRT runtime setup                 | `core/sender/src/capture/mod.rs`  |
-| librtc initialization and ABI check | `core/sender/src/rtc/mod.rs` |
+| Item                                | Path                                 |
+| ----------------------------------- | ------------------------------------ |
+| Public lifecycle                    | `core/sender/src/lib.rs`             |
+| WinRT runtime setup                 | `core/sender/src/capture/mod.rs`     |
+| librtc initialization and ABI check | `core/sender/src/rtc/mod.rs`         |
 | Encoder catalog                     | `core/sender/src/session/encoder.rs` |
-| Shared graphics                     | `core/sender/src/graphics/mod.rs` |
+| Shared graphics                     | `core/sender/src/graphics/mod.rs`    |
 
 ## Design
 

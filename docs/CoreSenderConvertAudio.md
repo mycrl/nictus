@@ -15,10 +15,10 @@ Read this page before changing audio rates, channel layouts, chunking, timestamp
 
 ## Source Map
 
-| Item                 | Path                                  |
-| -------------------- | ------------------------------------- |
-| Rust converter       | `core/sender/src/convert/audio.rs`    |
-| Audio capture caller | `core/sender/src/capture/audio.rs`    |
+| Item                 | Path                               |
+| -------------------- | ---------------------------------- |
+| Rust converter       | `core/sender/src/convert/audio.rs` |
+| Audio capture caller | `core/sender/src/capture/audio.rs` |
 
 ## Design
 
@@ -73,12 +73,12 @@ Each emitted chunk advances by the exact output chunk duration. The Rust wrapper
 
 ## Collaborators
 
-| Collaborator        | Interaction                                            |
-| ------------------- | ------------------------------------------------------ |
-| CPAL/WASAPI worker  | Supplies normalized interleaved `f32` blocks           |
-| `AudioCapture`      | Configures converter and forwards `AudioFrameView`     |
-| Desktop audio sink  | Copies S16 samples into owned `media::AudioFrame`      |
-| WebRTC audio track  | Receives final PCM frame                               |
+| Collaborator       | Interaction                                        |
+| ------------------ | -------------------------------------------------- |
+| CPAL/WASAPI worker | Supplies normalized interleaved `f32` blocks       |
+| `AudioCapture`     | Configures converter and forwards `AudioFrameView` |
+| Desktop audio sink | Copies S16 samples into owned `media::AudioFrame`  |
+| WebRTC audio track | Receives final PCM frame                           |
 
 ## Invariants and Failure Handling
 

@@ -17,12 +17,12 @@ Read this page before changing track registration, frame sinks, data-channel del
 
 ## Source Map
 
-| Item                   | Path                                  |
-| ---------------------- | ------------------------------------- |
+| Item                   | Path                             |
+| ---------------------- | -------------------------------- |
 | Tracks and sinks       | `core/sender/src/rtc/track.rs`   |
 | Data channels          | `core/sender/src/rtc/channel.rs` |
 | Media frame conversion | `core/sender/src/rtc/media.rs`   |
-| Session integration    | `core/sender/src/session/mod.rs`      |
+| Session integration    | `core/sender/src/session/mod.rs` |
 
 ## Design
 
@@ -90,13 +90,13 @@ If the track has initial video sender parameters, `add_video_track` applies them
 
 ## Collaborators
 
-| Collaborator   | Interaction                                                     |
-| -------------- | --------------------------------------------------------------- |
-| `codec`        | Supplies source and encoded frame types                         |
-| Graphics texture | Provides the opaque owner transferred through native frames   |
-| WebRTC adapter | Decodes native frames into Rust codec frames                    |
-| `session`      | Installs `input` channel sink and retains cursor-state channels |
-| FFmpeg encoder | Retains a texture lease until the encoded frame completes       |
+| Collaborator     | Interaction                                                     |
+| ---------------- | --------------------------------------------------------------- |
+| `codec`          | Supplies source and encoded frame types                         |
+| Graphics texture | Provides the opaque owner transferred through native frames     |
+| WebRTC adapter   | Decodes native frames into Rust codec frames                    |
+| `session`        | Installs `input` channel sink and retains cursor-state channels |
+| FFmpeg encoder   | Retains a texture lease until the encoded frame completes       |
 
 ## Invariants and Failure Handling
 

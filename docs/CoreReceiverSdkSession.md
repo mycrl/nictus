@@ -30,13 +30,13 @@ provider. The receiver passes only the signaling input stream to
 
 ## Source Map
 
-| Item                             | Path                                   |
-| -------------------------------- | -------------------------------------- |
-| Package entry and Nictus         | `core/receiver/src/index.ts`           |
-| Configuration                    | `core/receiver/src/session/config.ts`  |
-| Session facade                   | `core/receiver/src/session/session.ts` |
-| Session types                    | `core/receiver/src/session/index.ts`   |
-| RTC session                      | `core/receiver/src/rtc/session.ts`     |
+| Item                     | Path                                   |
+| ------------------------ | -------------------------------------- |
+| Package entry and Nictus | `core/receiver/src/index.ts`           |
+| Configuration            | `core/receiver/src/session/config.ts`  |
+| Session facade           | `core/receiver/src/session/session.ts` |
+| Session types            | `core/receiver/src/session/index.ts`   |
+| RTC session              | `core/receiver/src/rtc/session.ts`     |
 
 ## Design
 
@@ -163,13 +163,13 @@ without waiting for unrelated rendering resources.
 
 ## Collaborators
 
-| Collaborator          | Interaction                                     |
-| --------------------- | ----------------------------------------------- |
-| Application provider  | Supplies session metadata and signal streams    |
-| `WebRtcSession` | Owns peer, signaling, RTC stats, and jitter          |
-| Render controller     | Owns WebGPU presentation on the provided canvas |
-| Input controller      | Captures and encodes browser events             |
-| Stats sampler         | Shares periodic RTC sampling across consumers   |
+| Collaborator         | Interaction                                     |
+| -------------------- | ----------------------------------------------- |
+| Application provider | Supplies session metadata and signal streams    |
+| `WebRtcSession`      | Owns peer, signaling, RTC stats, and jitter     |
+| Render controller    | Owns WebGPU presentation on the provided canvas |
+| Input controller     | Captures and encodes browser events             |
+| Stats sampler        | Shares periodic RTC sampling across consumers   |
 
 ## Invariants and Failure Handling
 

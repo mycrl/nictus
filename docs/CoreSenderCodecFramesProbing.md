@@ -15,14 +15,14 @@ Read this page before changing media frame storage, timing fields, codec identif
 
 ## Source Map
 
-| Item                  | Path                               |
-| --------------------- | ---------------------------------- |
-| Public frame types    | `core/sender/src/media/`            |
-| Codec types           | `core/sender/src/codec/mod.rs`      |
-| Encoder facade        | `core/sender/src/codec/encoder.rs` |
-| Decoder facade        | `core/sender/src/codec/decoder.rs` |
-| Runtime probe cache   | `core/sender/src/codec/mod.rs`     |
-| Codec catalog         | `core/sender/src/session/encoder.rs` |
+| Item                | Path                                 |
+| ------------------- | ------------------------------------ |
+| Public frame types  | `core/sender/src/media/`             |
+| Codec types         | `core/sender/src/codec/mod.rs`       |
+| Encoder facade      | `core/sender/src/codec/encoder.rs`   |
+| Decoder facade      | `core/sender/src/codec/decoder.rs`   |
+| Runtime probe cache | `core/sender/src/codec/mod.rs`       |
+| Codec catalog       | `core/sender/src/session/encoder.rs` |
 
 ## Design
 
@@ -44,9 +44,9 @@ NVENC and QSV independently. Only H.264 has a software fallback.
 
 ### Video Frame Payloads
 
-| Payload        | Storage                                | Intended backend  |
-| -------------- | -------------------------------------- | ----------------- |
-| `D3D11Texture` | `Arc<Texture>` plus array index        | NVENC or QSV      |
+| Payload        | Storage                                          | Intended backend  |
+| -------------- | ------------------------------------------------ | ----------------- |
+| `D3D11Texture` | `Arc<Texture>` plus array index                  | NVENC or QSV      |
 | `Software`     | Three independent I420 plane buffers and strides | Software fallback |
 
 The software fallback may also accept a D3D11 frame and download it through the graphics device, but hardware backends reject software frames.
@@ -119,7 +119,7 @@ The WebRTC adapter copies bytes into an `Arc` before returning them across the c
 
 | Collaborator     | Interaction                                         |
 | ---------------- | --------------------------------------------------- |
-| `media::Texture`    | Supplies hardware frame storage and device identity |
+| `media::Texture` | Supplies hardware frame storage and device identity |
 | Encoder backends | Consume one payload family and produce packets      |
 | WebRTC adapter   | Converts frame metadata and copies packet output    |
 | Session config   | Chooses an implementation from catalog results      |

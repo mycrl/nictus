@@ -16,12 +16,12 @@ Read this page before changing adapter enumeration, D3D11 flags, multithread beh
 
 ## Source Map
 
-| Item                     | Path                                   |
-| ------------------------ | -------------------------------------- |
-| Graphics and adapters    | `core/sender/src/graphics/mod.rs`           |
+| Item                     | Path                                                     |
+| ------------------------ | -------------------------------------------------------- |
+| Graphics and adapters    | `core/sender/src/graphics/mod.rs`                        |
 | Media textures and pools | `core/sender/src/media/texture.rs` and `texture_pool.rs` |
-| Adapter selection policy | `core/sender/src/lib.rs`               |
-| D3D11 video converter    | `core/sender/src/convert/video.rs`     |
+| Adapter selection policy | `core/sender/src/lib.rs`                                 |
+| D3D11 video converter    | `core/sender/src/convert/video.rs`                       |
 
 ## Design
 
@@ -91,13 +91,13 @@ Callers must not treat these pointers as borrowed handles.
 
 ## Collaborators
 
-| Collaborator       | Access                                                |
-| ------------------ | ----------------------------------------------------- |
-| WGC                | Creates capture API on the shared device/context      |
-| `TexturePool`      | Creates NV12 targets on the same device               |
+| Collaborator        | Access                                                                 |
+| ------------------- | ---------------------------------------------------------------------- |
+| WGC                 | Creates capture API on the shared device/context                       |
+| `TexturePool`       | Creates NV12 targets on the same device                                |
 | `HardwareConverter` | Clones device/context video interfaces for D3D11 Video Processor blits |
-| FFmpeg NVENC/QSV   | Receives retained device/context handles as required  |
-| Engine integration | Uses `new_for_adapter` to align with engine resources |
+| FFmpeg NVENC/QSV    | Receives retained device/context handles as required                   |
+| Engine integration  | Uses `new_for_adapter` to align with engine resources                  |
 
 ## Invariants and Failure Handling
 

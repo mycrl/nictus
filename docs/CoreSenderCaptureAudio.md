@@ -17,10 +17,10 @@ Read this page before changing audio devices, sample formats, channel layouts, c
 
 ## Source Map
 
-| Item                   | Path                               |
-| ---------------------- | ---------------------------------- |
-| Audio capture          | `core/sender/src/capture/audio.rs` |
-| FFmpeg audio converter | `core/sender/src/convert/audio.rs` |
+| Item                   | Path                                 |
+| ---------------------- | ------------------------------------ |
+| Audio capture          | `core/sender/src/capture/audio.rs`   |
+| FFmpeg audio converter | `core/sender/src/convert/audio.rs`   |
 | Capture audio sink     | `core/sender/src/session/capture.rs` |
 
 ## Design

@@ -19,14 +19,14 @@ Use this sequence:
 
 Common entry points:
 
-| Task                              | Start here                     |
-| --------------------------------- | ------------------------------ |
-| End-to-end behavior               | `docs/ArchitectureFlows.md`   |
+| Task                              | Start here                  |
+| --------------------------------- | --------------------------- |
+| End-to-end behavior               | `docs/ArchitectureFlows.md` |
 | Native SDK and sessions           | `docs/CoreSenderIndex.md`   |
 | Browser SDK and sessions          | `docs/CoreReceiverIndex.md` |
-| Gateway or reference applications | `docs/IntegrationIndex.md`   |
-| Build and toolchain               | `docs/Build.md`                |
-| Documentation format              | `docs/Conventions.md`          |
+| Gateway or reference applications | `docs/IntegrationIndex.md`  |
+| Build and toolchain               | `docs/Build.md`             |
+| Documentation format              | `docs/Conventions.md`       |
 
 Implementation pages use a fixed structure: `Read This When`,
 `Responsibilities`, `Source Map`, `Design`, `Implementation`, `Collaborators`,
@@ -106,8 +106,7 @@ yarn build:console
 ```
 
 Format changed C++ with repository `clang-format` and changed Rust with scoped
-`cargo fmt`. If `core/sender/cxx/rtc.h` changes, also rebuild the
-native librtc bridge and `gateway/dist` when its public bridge changes.
+`cargo fmt`.
 
 Report runtime validation that remains for the user; do not perform browser,
 device, audio, video, service, or USB/IP runtime checks proactively.

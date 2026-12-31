@@ -12,18 +12,18 @@ This is a cross-module sequence map. It does not replace module pages for detail
 
 ## Source Map
 
-| Stage                          | Path                                                |
-| ------------------------------ | --------------------------------------------------- |
-| Agent configuration and startup | `app/agent/src/configure.rs`, `app/agent/src/main.rs` |
-| Agent Broker registration      | `app/agent/src/service/mod.rs`                     |
-| Broker session validation      | `app/broker/src/service.rs`                        |
-| Gateway session bridge         | `crates/gateway/src/broker.rs`, `crates/gateway/src/agent.rs` |
-| Agent session routing          | `app/agent/src/service/session/mod.rs`             |
-| Monitor capture adaptation     | `app/agent/src/service/session/mod.rs`             |
-| Game bridge session            | `app/agent/src/service/session/child.rs`           |
-| Native capture session         | `core/sender/src/session/capture.rs`                |
-| Browser session facade         | `core/receiver/src/session/session.ts`               |
-| Browser signaling              | `core/receiver/src/rtc/signaling.ts`                 |
+| Stage                           | Path                                                          |
+| ------------------------------- | ------------------------------------------------------------- |
+| Agent configuration and startup | `app/agent/src/configure.rs`, `app/agent/src/main.rs`         |
+| Agent Broker registration       | `app/agent/src/service/mod.rs`                                |
+| Broker session validation       | `app/broker/src/service.rs`                                   |
+| Gateway session bridge          | `crates/gateway/src/broker.rs`, `crates/gateway/src/agent.rs` |
+| Agent session routing           | `app/agent/src/service/session/mod.rs`                        |
+| Monitor capture adaptation      | `app/agent/src/service/session/mod.rs`                        |
+| Game bridge session             | `app/agent/src/service/session/child.rs`                      |
+| Native capture session          | `core/sender/src/session/capture.rs`                          |
+| Browser session facade          | `core/receiver/src/session/session.ts`                        |
+| Browser signaling               | `core/receiver/src/rtc/signaling.ts`                          |
 
 ## Design
 

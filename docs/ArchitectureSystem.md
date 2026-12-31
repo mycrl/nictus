@@ -10,26 +10,26 @@ Read this page to understand module boundaries, decide whether a change belongs 
 
 Nictus has four cooperating planes:
 
-| Plane     | Main components                                            | Responsibility                                                                     |
-| --------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Plane     | Main components                                            | Responsibility                                                  |
+| --------- | ---------------------------------------------------------- | --------------------------------------------------------------- |
 | Control   | Agent, Broker, Console                                     | Agent/game discovery, session creation, occupancy, and presence |
-| Signaling | Gateway, protorpc, WebSocket                               | SDP and ICE forwarding; it does not carry WebRTC media                             |
-| Media     | `core/sender`, browser WebRTC, `core/receiver`             | Capture, conversion, encoding, RTP, decoding, and presentation                     |
-| Input     | Browser input controller, `input` data channel, USB/IP HID | Console-to-Agent keyboard and mouse delivery                                       |
+| Signaling | Gateway, protorpc, WebSocket                               | SDP and ICE forwarding; it does not carry WebRTC media          |
+| Media     | `core/sender`, browser WebRTC, `core/receiver`             | Capture, conversion, encoding, RTP, decoding, and presentation  |
+| Input     | Browser input controller, `input` data channel, USB/IP HID | Console-to-Agent keyboard and mouse delivery                    |
 
 ## Source Map
 
-| Area                  | Path                                   |
-| --------------------- | -------------------------------------- |
-| Native SDK root       | `core/sender/src/lib.rs`               |
-| Native media session  | `core/sender/src/session/mod.rs`       |
-| Capture session       | `core/sender/src/session/capture.rs`   |
-| Browser SDK           | `core/receiver/src/index.ts`           |
-| Browser media session | `core/receiver/src/session/session.ts` |
-| Gateway protocol      | `gateway/src/lib.rs`                   |
+| Area                  | Path                                                                            |
+| --------------------- | ------------------------------------------------------------------------------- |
+| Native SDK root       | `core/sender/src/lib.rs`                                                        |
+| Native media session  | `core/sender/src/session/mod.rs`                                                |
+| Capture session       | `core/sender/src/session/capture.rs`                                            |
+| Browser SDK           | `core/receiver/src/index.ts`                                                    |
+| Browser media session | `core/receiver/src/session/session.ts`                                          |
+| Gateway protocol      | `gateway/src/lib.rs`                                                            |
 | Agent application     | `app/agent/src/main.rs`, `app/agent/src/configure.rs`, `app/agent/src/service/` |
-| Broker application    | `app/broker/src/transport.rs`                     |
-| Console application   | `app/console/src/services/gateway.ts`             |
+| Broker application    | `app/broker/src/transport.rs`                                                   |
+| Console application   | `app/console/src/services/gateway.ts`                                           |
 
 ## Design
 

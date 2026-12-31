@@ -19,13 +19,13 @@ Read this page before changing capture startup, frame timestamps, input attachme
 
 ## Source Map
 
-| Item                           | Path                         |
-| ------------------------------ | ---------------------------- |
-| Capture media-session adapter  | `core/sender/src/session/capture.rs` |
-| WGC and audio capture          | `core/sender/src/capture/`   |
-| Media textures and pools       | `core/sender/src/media/`    |
-| Input worker and HID service   | `core/sender/src/input/`     |
-| Core session                   | `core/sender/src/session/mod.rs` |
+| Item                          | Path                                 |
+| ----------------------------- | ------------------------------------ |
+| Capture media-session adapter | `core/sender/src/session/capture.rs` |
+| WGC and audio capture         | `core/sender/src/capture/`           |
+| Media textures and pools      | `core/sender/src/media/`             |
+| Input worker and HID service  | `core/sender/src/input/`             |
+| Core session                  | `core/sender/src/session/mod.rs`     |
 
 ## Design
 

@@ -4,6 +4,6 @@
 
 ## Index
 
-| Document                                | Description                                                                       | Keywords                              |
-| --------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------- |
+| Document                                            | Description                                                                       | Keywords                              |
+| --------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------- |
 | [Input capture and transport](CoreReceiverInput.md) | Keyboard, mouse, wheel, Pointer Lock, host cursor mode, and MessagePack delivery. | input, pointer, keyboard, MessagePack |

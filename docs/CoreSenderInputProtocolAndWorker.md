@@ -16,12 +16,12 @@ Read this page before changing input messages, keyboard/mouse fields, queue size
 
 ## Source Map
 
-| Item                  | Path                               |
-| --------------------- | ---------------------------------- |
-| Protocol and worker   | `core/sender/src/input/mod.rs`     |
-| Cursor monitor        | `core/sender/src/input/cursor.rs`  |
-| USB/IP HID            | `core/sender/src/input/service.rs` |
-| Session input channel | `core/sender/src/session/mod.rs`    |
+| Item                  | Path                                 |
+| --------------------- | ------------------------------------ |
+| Protocol and worker   | `core/sender/src/input/mod.rs`       |
+| Cursor monitor        | `core/sender/src/input/cursor.rs`    |
+| USB/IP HID            | `core/sender/src/input/service.rs`   |
+| Session input channel | `core/sender/src/session/mod.rs`     |
 | Capture attachment    | `core/sender/src/session/capture.rs` |
 
 ## Design

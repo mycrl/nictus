@@ -4,6 +4,6 @@
 
 ## Index
 
-| Document                     | Description                                                                   | Keywords                    |
-| ---------------------------- | ----------------------------------------------------------------------------- | --------------------------- |
+| Document                                 | Description                                                                   | Keywords                    |
+| ---------------------------------------- | ----------------------------------------------------------------------------- | --------------------------- |
 | [Adaptive jitter](CoreReceiverJitter.md) | Options, cumulative-stat policy, receiver integration, timers, and fallbacks. | jitterBufferTarget, latency |

@@ -18,14 +18,14 @@ Read this page before changing provider/session stream wiring, local signaling, 
 
 ## Source Map
 
-| Item              | Path                                     |
-| ----------------- | ---------------------------------------- |
-| RTC session       | `core/receiver/src/rtc/session.ts`            |
-| Provider types    | `core/receiver/src/rtc/index.ts`              |
-| Signaling channel | `core/receiver/src/rtc/signaling.ts`          |
-| Peer controller   | `core/receiver/src/rtc/peer.ts`               |
-| Stats reader      | `core/receiver/src/rtc/stats.ts`              |
-| Adaptive jitter   | `core/receiver/src/rtc/jitter/controller.ts`  |
+| Item              | Path                                         |
+| ----------------- | -------------------------------------------- |
+| RTC session       | `core/receiver/src/rtc/session.ts`           |
+| Provider types    | `core/receiver/src/rtc/index.ts`             |
+| Signaling channel | `core/receiver/src/rtc/signaling.ts`         |
+| Peer controller   | `core/receiver/src/rtc/peer.ts`              |
+| Stats reader      | `core/receiver/src/rtc/stats.ts`             |
+| Adaptive jitter   | `core/receiver/src/rtc/jitter/controller.ts` |
 
 ## Design
 

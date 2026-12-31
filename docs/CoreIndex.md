@@ -4,7 +4,7 @@
 
 ## Index
 
-| Document                               | Description                                                                                        | Keywords                      |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Document                                 | Description                                                                                        | Keywords                      |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------- |
 | [Native sender](CoreSenderIndex.md)      | Rust/C++ capture, GPU, encoding, WebRTC, and input implementation in `core/sender`.                | Rust, C++, Agent, sender      |
 | [Browser receiver](CoreReceiverIndex.md) | TypeScript session, rendering, input, statistics, and buffering implementation in `core/receiver`. | TypeScript, Console, receiver |

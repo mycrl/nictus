@@ -21,22 +21,22 @@ The crate provides:
 
 ## Source Map
 
-| Module          | Entry point                   | Responsibility                                          |
-| --------------- | ----------------------------- | ------------------------------------------------------- |
-| Public SDK      | `core/sender/src/lib.rs`      | `initialize`, `shutdown`, `Nictus`, adapter selection   |
-| Session         | `core/sender/src/session/mod.rs` | Source-agnostic WebRTC session and signaling state  |
-| Session capture | `core/sender/src/session/capture.rs` | Monitor/window capture, system audio, and input attachment |
-| Session encoder | `core/sender/src/session/encoder.rs` | FFmpeg backends exposed through WebRTC codec interfaces |
-| Capture         | `core/sender/src/capture/`    | WGC, audio loopback, snapshots, runtime                 |
-| Graphics        | `core/sender/src/graphics/`   | Adapter enumeration and shared D3D11 device/context     |
-| Media           | `core/sender/src/media/`      | Video/audio frames, textures, CPU buffers, and texture pools |
-| Convert         | `core/sender/src/convert/`    | D3D11 Video Processor and FFmpeg conversion             |
-| Codec           | `core/sender/src/codec/`      | Frame types, probe cache, encoder facade, backends      |
-| RTC        | `core/sender/src/rtc/`   | Rust WebRTC wrappers and C ABI                          |
-| Input           | `core/sender/src/input/`      | Input protocol and USB/IP HID injection                 |
-| Engine ABI      | `core/sender/src/ffi/`        | Stable sender C ABI for engine-owned capture and input  |
-| Unreal adapter  | `plugins/unreal`              | D3D12 shared ring, C++ wrapper, and UBT plugin module   |
-| Native bindings | `core/sender/src/lib.rs::cxx` | Generated librtc bindings                               |
+| Module          | Entry point                          | Responsibility                                               |
+| --------------- | ------------------------------------ | ------------------------------------------------------------ |
+| Public SDK      | `core/sender/src/lib.rs`             | `initialize`, `shutdown`, `Nictus`, adapter selection        |
+| Session         | `core/sender/src/session/mod.rs`     | Source-agnostic WebRTC session and signaling state           |
+| Session capture | `core/sender/src/session/capture.rs` | Monitor/window capture, system audio, and input attachment   |
+| Session encoder | `core/sender/src/session/encoder.rs` | FFmpeg backends exposed through WebRTC codec interfaces      |
+| Capture         | `core/sender/src/capture/`           | WGC, audio loopback, snapshots, runtime                      |
+| Graphics        | `core/sender/src/graphics/`          | Adapter enumeration and shared D3D11 device/context          |
+| Media           | `core/sender/src/media/`             | Video/audio frames, textures, CPU buffers, and texture pools |
+| Convert         | `core/sender/src/convert/`           | D3D11 Video Processor and FFmpeg conversion                  |
+| Codec           | `core/sender/src/codec/`             | Frame types, probe cache, encoder facade, backends           |
+| RTC             | `core/sender/src/rtc/`               | Rust WebRTC wrappers and C ABI                               |
+| Input           | `core/sender/src/input/`             | Input protocol and USB/IP HID injection                      |
+| Engine ABI      | `core/sender/src/ffi/`               | Stable sender C ABI for engine-owned capture and input       |
+| Unreal adapter  | `plugins/unreal`                     | D3D12 shared ring, C++ wrapper, and UBT plugin module        |
+| Native bindings | `core/sender/src/lib.rs::cxx`        | Generated librtc bindings                                    |
 
 ## Design
 
@@ -103,12 +103,12 @@ factory. The adapter never depends on Gateway or acts as an Agent.
 
 ## Collaborators
 
-| Consumer           | Contract                                                                                                            |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Consumer           | Contract                                                                                                                |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | `app/agent`        | Loads JSON configuration, owns one `Nictus` for monitor capture, and relays game sessions through the named-pipe bridge |
-| Engine integration | Creates `Nictus`, optionally with a known adapter LUID, and submits native frames                                   |
-| Codec backend      | Receives graphics textures and returns encoded packets                                                              |
-| librtc             | Receives tracks, MediaStream frames, data channels, and observer callbacks                                          |
+| Engine integration | Creates `Nictus`, optionally with a known adapter LUID, and submits native frames                                       |
+| Codec backend      | Receives graphics textures and returns encoded packets                                                                  |
+| librtc             | Receives tracks, MediaStream frames, data channels, and observer callbacks                                              |
 
 ## Invariants and Failure Handling
 

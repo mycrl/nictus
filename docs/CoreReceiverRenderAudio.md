@@ -17,12 +17,12 @@ Read this page before changing browser audio playback, autoplay handling, gain c
 
 ## Source Map
 
-| Item           | Path                                                    |
-| -------------- | ------------------------------------------------------- |
-| Audio renderer | `core/receiver/src/output/audio/renderer.ts`       |
-| Media output   | `core/receiver/src/output/output.ts`               |
-| Public control | `core/receiver/src/session/session.ts`             |
-| Console toggle | `app/console/src/pages/Stream.tsx`                      |
+| Item           | Path                                         |
+| -------------- | -------------------------------------------- |
+| Audio renderer | `core/receiver/src/output/audio/renderer.ts` |
+| Media output   | `core/receiver/src/output/output.ts`         |
+| Public control | `core/receiver/src/session/session.ts`       |
+| Console toggle | `app/console/src/pages/Stream.tsx`           |
 
 ## Design
 
@@ -78,11 +78,11 @@ even if the other fails.
 
 ## Collaborators
 
-| Collaborator             | Interaction                                            |
-| ------------------------ | ------------------------------------------------------ |
-| `MediaOutput` | Routes audio tracks, exposes enable state, and forwards renderer events |
-| `MediaSessionMedia`      | Gives applications `setAudioEnabled` and state events  |
-| WebRTC peer connection   | Supplies the inbound audio `MediaStreamTrack`          |
+| Collaborator           | Interaction                                                             |
+| ---------------------- | ----------------------------------------------------------------------- |
+| `MediaOutput`          | Routes audio tracks, exposes enable state, and forwards renderer events |
+| `MediaSessionMedia`    | Gives applications `setAudioEnabled` and state events                   |
+| WebRTC peer connection | Supplies the inbound audio `MediaStreamTrack`                           |
 
 ## Invariants and Failure Handling
 

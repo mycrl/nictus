@@ -17,12 +17,12 @@ Read this page before adding or consuming receiver events, wiring DOM or WebRTC 
 
 ## Source Map
 
-| Item                    | Path                                                                              |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| Event methods and types | `core/receiver/src/events.ts`                                                     |
-| Session events          | `core/receiver/src/session/session.ts`                                  |
+| Item                    | Path                                                                          |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| Event methods and types | `core/receiver/src/events.ts`                                                 |
+| Session events          | `core/receiver/src/session/session.ts`                                        |
 | Input events            | `core/receiver/src/input/session.ts`, `core/receiver/src/input/controller.ts` |
-| Renderer events         | `core/receiver/src/render/`                                                       |
+| Renderer events         | `core/receiver/src/render/`                                                   |
 | Peer and RTC events     | `core/receiver/src/rtc/`                                                      |
 
 ## Design
@@ -197,11 +197,11 @@ emitter.on({ a, b })
 
 ## Collaborators
 
-| Collaborator                 | Interaction                                                    |
-| ---------------------------- | -------------------------------------------------------------- |
-| Browser application          | Uses object-form `on` or native `addEventListener`             |
-| DOM, WebRTC, and WebGPU       | Targets wrapped by `new EventEmitter(target)`                  |
-| `MediaSession` and renderers | Own event maps and forward lifecycle state                     |
+| Collaborator                 | Interaction                                        |
+| ---------------------------- | -------------------------------------------------- |
+| Browser application          | Uses object-form `on` or native `addEventListener` |
+| DOM, WebRTC, and WebGPU      | Targets wrapped by `new EventEmitter(target)`      |
+| `MediaSession` and renderers | Own event maps and forward lifecycle state         |
 
 ## Invariants and Failure Handling
 

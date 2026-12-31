@@ -16,12 +16,12 @@ Read this page before changing texture formats, conversion targets, slot counts,
 
 ## Source Map
 
-| Item                           | Path                                   |
-| ------------------------------ | -------------------------------------- |
-| Texture and frame buffer types | `core/sender/src/media/mod.rs`               |
-| Texture pool                   | `core/sender/src/media/texture_pool.rs`       |
-| D3D11 Video Processor converter| `core/sender/src/convert/video.rs`          |
-| WGC producer                   | `core/sender/src/capture/video.rs`     |
+| Item                            | Path                                    |
+| ------------------------------- | --------------------------------------- |
+| Texture and frame buffer types  | `core/sender/src/media/mod.rs`          |
+| Texture pool                    | `core/sender/src/media/texture_pool.rs` |
+| D3D11 Video Processor converter | `core/sender/src/convert/video.rs`      |
+| WGC producer                    | `core/sender/src/capture/video.rs`      |
 
 ## Design
 

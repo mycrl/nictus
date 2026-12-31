@@ -19,15 +19,15 @@ public logging API, or investigating noisy or missing browser console output.
 
 ## Source Map
 
-| Item                   | Path                                                                |
-| ---------------------- | ------------------------------------------------------------------- |
-| Logger and public API  | `core/receiver/src/logging.ts`                                      |
-| Public package exports | `core/receiver/src/index.ts`                                        |
-| Session lifecycle      | `core/receiver/src/session/session.ts`                            |
-| Backend and signaling  | `core/receiver/src/session/`                                        |
-| Rendering and GPU      | `core/receiver/src/render/`                                         |
-| Input and host cursor  | `core/receiver/src/input/`                                         |
-| Adaptive jitter buffer | `core/receiver/src/rtc/jitter/controller.ts`                        |
+| Item                   | Path                                         |
+| ---------------------- | -------------------------------------------- |
+| Logger and public API  | `core/receiver/src/logging.ts`               |
+| Public package exports | `core/receiver/src/index.ts`                 |
+| Session lifecycle      | `core/receiver/src/session/session.ts`       |
+| Backend and signaling  | `core/receiver/src/session/`                 |
+| Rendering and GPU      | `core/receiver/src/render/`                  |
+| Input and host cursor  | `core/receiver/src/input/`                   |
+| Adaptive jitter buffer | `core/receiver/src/rtc/jitter/controller.ts` |
 
 ## Design
 

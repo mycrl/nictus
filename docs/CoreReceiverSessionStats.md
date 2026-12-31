@@ -16,12 +16,12 @@ Read this page before changing RTT selection, bitrate/FPS derivation, latency de
 
 ## Source Map
 
-| Item                      | Path                                    |
-| ------------------------- | --------------------------------------- |
+| Item                      | Path                                   |
+| ------------------------- | -------------------------------------- |
 | Stats model and reader    | `core/receiver/src/rtc/stats.ts`       |
 | Subscription sampler      | `core/receiver/src/session/stats.ts`   |
 | Media facade subscription | `core/receiver/src/session/session.ts` |
-| Jitter observer           | `core/receiver/src/rtc/jitter/`         |
+| Jitter observer           | `core/receiver/src/rtc/jitter/`        |
 
 ## Design
 
