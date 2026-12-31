@@ -7,7 +7,7 @@ The Nictus capture and streaming SDK targets Windows x64. The
 WebAssembly gateway and browser console can be built from Bash on Linux,
 macOS, or WSL. A complete Windows build produces:
 
-- the Rust agent and broker;
+- the Rust agent, broker, and video trainer;
 - the console renderer and WebAssembly gateway;
 - the shared native runtime libraries.
 
@@ -190,6 +190,9 @@ dist/
   broker/
   console/
   lib/
+  trainer/
+    nictus-trainer.exe
+    <runtime DLLs>
   plugins/
     unreal/
       NictusCore/
@@ -209,6 +212,10 @@ Distribution staging copies the template from
 [`app/agent/agent.json`](../app/agent/agent.json) and preserves an existing
 `dist/agent/agent.json` on later builds. The Agent has no Windows service,
 installer, or child worker executable.
+
+The Trainer directory contains the standalone `nictus-trainer.exe` and the
+FFmpeg runtime DLLs it loads. It can train directly from a supplied input video
+without relying on the rest of the SDK distribution.
 
 The Unreal directory contains two independently installable Plugins.
 `NictusCore` contains the Core C ABI, import library, `nictus-core.dll`, and

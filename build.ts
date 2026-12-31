@@ -1082,6 +1082,7 @@ class Distribution extends BuildTask {
         const brokerOutput = path.join(this.paths.distRoot, "broker");
         const consoleOutput = path.join(this.paths.distRoot, "console");
         const libraryOutput = path.join(this.paths.distRoot, "lib");
+        const trainerOutput = path.join(this.paths.distRoot, "trainer");
         const agentConfigContents = hasAgent
             ? await readFile(
                   existsSync(agentConfig)
@@ -1093,13 +1094,17 @@ class Distribution extends BuildTask {
         // Format, filter, device, shader, and CRT libraries are linked into the
         // host. Only DLLs needed by the embedded Agent payload or shared
         // library namespace are collected.
-        const wantedRuntime = /^(rtc|av(?:codec|util)|sw(?:resample|scale)).*\.dll$/i;
-        const runtimeFiles = (await this.listFiles(path.join(this.paths.ffmpegDir, "bin")))
+        const runtimeBinaries = (await this.listFiles(path.join(this.paths.ffmpegDir, "bin")))
             .map((file) => [path.basename(file), file] as const)
-            .filter(([name]) => wantedRuntime.test(name))
             .sort(([left], [right]) => left.localeCompare(right));
+        const runtimeFiles = runtimeBinaries.filter(([name]) =>
+            /^(rtc|av(?:codec|util)|sw(?:resample|scale)).*\.dll$/i.test(name),
+        );
+        const trainerRuntimeFiles = runtimeBinaries.filter(([name]) =>
+            /^(av(?:codec|format|util)|swscale).*\.dll$/i.test(name),
+        );
 
-        const outputs = [brokerOutput, consoleOutput, libraryOutput];
+        const outputs = [brokerOutput, consoleOutput, libraryOutput, trainerOutput];
         if (hasAgent) {
             outputs.push(agentOutput);
         }
@@ -1109,6 +1114,10 @@ class Distribution extends BuildTask {
             [
                 path.join(cargoOutput, this.executableName("broker")),
                 path.join(brokerOutput, this.executableName("broker")),
+            ],
+            [
+                path.join(cargoOutput, this.executableName("nictus-trainer")),
+                path.join(trainerOutput, this.executableName("nictus-trainer")),
             ],
             [path.join(this.paths.root, "LICENSE"), path.join(this.paths.distRoot, "LICENSE")],
         ];
@@ -1125,6 +1134,9 @@ class Distribution extends BuildTask {
             if (hasAgent) {
                 files.push([source, path.join(agentOutput, name)]);
             }
+        }
+        for (const [name, source] of trainerRuntimeFiles) {
+            files.push([source, path.join(trainerOutput, name)]);
         }
 
         const stage: BuildOperation[] = [
@@ -1153,10 +1165,12 @@ class Distribution extends BuildTask {
             broker: this.paths.relative(brokerOutput),
             console: this.paths.relative(consoleOutput),
             libraries: this.paths.relative(libraryOutput),
+            trainer: this.paths.relative(trainerOutput),
             unrealCore: this.paths.relative(this.unrealCore.output),
             unrealAgentBridge: this.paths.relative(this.unrealAgentBridge.output),
             licenses: this.paths.relative(this.licenses.output),
             runtimes: runtimeFiles.map(([name]) => name),
+            trainerRuntimes: trainerRuntimeFiles.map(([name]) => name),
         };
 
         stage.push(
@@ -1274,6 +1288,8 @@ class BuildApplication extends BuildTask {
                 "nictus-core",
                 "-p",
                 "nictus-agent-bridge",
+                "-p",
+                "nictus-trainer",
             ];
 
             if (buildHost) {
