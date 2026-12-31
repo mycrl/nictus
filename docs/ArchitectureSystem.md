@@ -30,6 +30,7 @@ Nictus has four cooperating planes:
 | Agent application     | `app/agent/src/main.rs`, `app/agent/src/configure.rs`, `app/agent/src/service/` |
 | Broker application    | `app/broker/src/transport.rs`                                                   |
 | Console application   | `app/console/src/services/gateway.ts`                                           |
+| Trainer application   | `app/trainer/src/video.rs`, `app/trainer/src/train.rs`, `app/trainer/src/validate.rs` |
 
 ## Design
 
@@ -43,6 +44,8 @@ The reusable implementation lives in `core/sender` and `core/receiver`. The refe
   configuration, and signaling bridges.
 - `app/console` owns the Agent-node/desktop-and-game-card UI, input attachment,
   application output elements, and real statistics presentation.
+- `app/trainer` owns in-memory video round trips, checkpoint training, and the
+  WebGPU comparison window while `crates/trainer` remains codec-agnostic.
 
 ### Media Bypasses the Broker
 

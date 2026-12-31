@@ -1,0 +1,25 @@
+[package]
+name = "nictus-trainer"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Source-agnostic Burn trainer for the Nictus luminance residual model"
+
+[features]
+default = ["wgpu"]
+wgpu = ["burn/wgpu"]
+flex = ["burn/flex"]
+
+[dependencies]
+burn = { version = "=0.23.0-pre.4", default-features = false, features = [
+    "std",
+    "optim",
+    "autodiff",
+] }
+burn-onnx = { version = "=0.23.0-pre.4", default-features = false, features = [
+    "export",
+] }
+onnx-ir = { version = "=0.23.0-pre.4", default-features = false }
+parking_lot = { workspace = true }
+rand = "0.8.5"
+thiserror = { workspace = true }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["./crates/*", "./app/agent", "./app/broker", "core/sender"]
+members = ["./crates/*", "./app/agent", "./app/broker", "./app/trainer", "core/sender"]
 
 [profile.release]
 debug-assertions = false

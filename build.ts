@@ -1083,6 +1083,8 @@ class Distribution extends BuildTask {
         const consoleOutput = path.join(this.paths.distRoot, "console");
         const libraryOutput = path.join(this.paths.distRoot, "lib");
         const trainerOutput = path.join(this.paths.distRoot, "trainer");
+        const trainerModelsOutput = path.join(trainerOutput, "models");
+        const trainerCheckpointsOutput = path.join(trainerOutput, "checkpoints");
         const agentConfigContents = hasAgent
             ? await readFile(
                   existsSync(agentConfig)
@@ -1103,8 +1105,27 @@ class Distribution extends BuildTask {
         const trainerRuntimeFiles = runtimeBinaries.filter(([name]) =>
             /^(av(?:codec|format|util)|sw(?:resample|scale)).*\.dll$/i.test(name),
         );
+        const trainerEntries = existsSync(trainerOutput)
+            ? await readdir(trainerOutput, { withFileTypes: true })
+            : [];
+        const trainerManagedFiles = trainerEntries
+            .filter(
+                (entry) =>
+                    entry.isFile() &&
+                    /^(?:nictus-(?:trainer|validate)\.exe|(?:av(?:codec|format|util)|sw(?:resample|scale)|rtc).*\.dll)$/i.test(
+                        entry.name,
+                    ),
+            )
+            .map((entry) => path.join(trainerOutput, entry.name));
 
-        const outputs = [brokerOutput, consoleOutput, libraryOutput, trainerOutput];
+        const outputs = [
+            brokerOutput,
+            consoleOutput,
+            libraryOutput,
+            trainerOutput,
+            trainerModelsOutput,
+            trainerCheckpointsOutput,
+        ];
         if (hasAgent) {
             outputs.push(agentOutput);
         }
@@ -1118,6 +1139,10 @@ class Distribution extends BuildTask {
             [
                 path.join(cargoOutput, this.executableName("nictus-trainer")),
                 path.join(trainerOutput, this.executableName("nictus-trainer")),
+            ],
+            [
+                path.join(cargoOutput, this.executableName("nictus-validate")),
+                path.join(trainerOutput, this.executableName("nictus-validate")),
             ],
             [path.join(this.paths.root, "LICENSE"), path.join(this.paths.distRoot, "LICENSE")],
         ];
@@ -1139,8 +1164,22 @@ class Distribution extends BuildTask {
             files.push([source, path.join(trainerOutput, name)]);
         }
 
-        const stage: BuildOperation[] = [
-            ["remove", this.paths.distRoot, this.paths.root],
+        const stage: BuildOperation[] = [];
+        for (const generatedDirectory of [
+            agentOutput,
+            brokerOutput,
+            consoleOutput,
+            libraryOutput,
+            path.join(this.paths.distRoot, "licenses"),
+            path.join(this.paths.distRoot, "plugins"),
+        ]) {
+            stage.push(["remove", generatedDirectory, this.paths.distRoot]);
+        }
+        for (const file of trainerManagedFiles) {
+            stage.push(["removeFile", file]);
+        }
+
+        stage.push(
             ["mkdir", outputs],
             ["copy", files],
             [
@@ -1150,7 +1189,7 @@ class Distribution extends BuildTask {
                     [path.join(this.paths.consoleDir, "dist"), path.join(brokerOutput, "console")],
                 ],
             ],
-        ];
+        );
 
         if (agentConfigContents !== undefined) {
             stage.push(["write", agentConfig, agentConfigContents]);
@@ -1166,6 +1205,8 @@ class Distribution extends BuildTask {
             console: this.paths.relative(consoleOutput),
             libraries: this.paths.relative(libraryOutput),
             trainer: this.paths.relative(trainerOutput),
+            trainerModels: this.paths.relative(trainerModelsOutput),
+            trainerCheckpoints: this.paths.relative(trainerCheckpointsOutput),
             unrealCore: this.paths.relative(this.unrealCore.output),
             unrealAgentBridge: this.paths.relative(this.unrealAgentBridge.output),
             licenses: this.paths.relative(this.licenses.output),
@@ -1226,7 +1267,6 @@ class BuildApplication extends BuildTask {
 
         if (this.options.clean) {
             await this.perform([
-                ["remove", this.paths.distRoot, this.paths.root],
                 ["remove", this.paths.rtcBuildDir, this.paths.coreCxxDir],
             ]);
         }
@@ -1289,7 +1329,7 @@ class BuildApplication extends BuildTask {
                 "-p",
                 "nictus-agent-bridge",
                 "-p",
-                "nictus-trainer",
+                "nictus-trainer-app",
             ];
 
             if (buildHost) {

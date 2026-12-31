@@ -8,4 +8,4 @@
 | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | -------------------------- |
 | [Integrating Nictus](IntegrationGettingStarted.md)     | Entry guide for direct Core, browser receiver, and Unreal Plugin integration.                       | quick start, SDK, Unreal   |
 | [Gateway](IntegrationGateway.md)                       | Transport-neutral protocol, multiplexing, services, Agent/Console discovery, and signaling streams. | protorpc, yamux, WebSocket |
-| [Reference application index](IntegrationAppsIndex.md) | Agent, Broker, and Console configuration and implementation pages.                                  | agent, broker, console     |
+| [Reference application index](IntegrationAppsIndex.md) | Agent, Broker, Console, and video trainer configuration and implementation pages.                    | agent, broker, trainer     |

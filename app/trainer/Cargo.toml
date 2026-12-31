@@ -1,0 +1,32 @@
+[package]
+name = "nictus-trainer-app"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Command-line training and visual validation for Nictus video enhancement"
+
+[[bin]]
+name = "nictus-trainer"
+path = "src/train.rs"
+
+[[bin]]
+name = "nictus-validate"
+path = "src/validate.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+burn = { version = "=0.23.0-pre.4", default-features = false, features = [
+    "std",
+    "wgpu",
+] }
+clap = { workspace = true }
+ffmpeg-dev-sys = { version = "0.2.0", default-features = false, features = [
+    "avcodec",
+    "avformat",
+    "avutil",
+] }
+nictus-core = { workspace = true }
+nictus-trainer = { path = "../../crates/trainer" }
+pollster = "0.4.0"
+wgpu = "30.0.2"
+winit = "0.30.13"

@@ -192,6 +192,9 @@ dist/
   lib/
   trainer/
     nictus-trainer.exe
+    nictus-validate.exe
+    models/
+    checkpoints/
     <runtime DLLs>
   plugins/
     unreal/
@@ -213,9 +216,12 @@ Distribution staging copies the template from
 `dist/agent/agent.json` on later builds. The Agent has no Windows service,
 installer, or child worker executable.
 
-The Trainer directory contains the standalone `nictus-trainer.exe` and the
-FFmpeg runtime DLLs it loads. It can train directly from a supplied input video
-without relying on the rest of the SDK distribution.
+The Trainer directory contains the standalone `nictus-trainer.exe` and
+`nictus-validate.exe` binaries plus the FFmpeg runtime DLLs they load. The
+applications can train or visually validate a model from a supplied input video
+without relying on the rest of the SDK distribution. Normal distribution
+staging replaces only build-owned files and preserves `trainer/models` and
+`trainer/checkpoints`.
 
 The Unreal directory contains two independently installable Plugins.
 `NictusCore` contains the Core C ABI, import library, `nictus-core.dll`, and
@@ -250,7 +256,10 @@ node build.ts build --skip-native --skip-rust
 node build.ts build --clean
 ```
 
-`--clean` does not delete the prepared `third_party/` dependencies.
+`--clean` removes generated native build output and refreshes generated
+distribution directories. It preserves the prepared `third_party/`
+dependencies and trainer user data under `dist/trainer/models` and
+`dist/trainer/checkpoints`.
 
 ## Verification
 
