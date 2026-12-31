@@ -1101,7 +1101,7 @@ class Distribution extends BuildTask {
             /^(rtc|av(?:codec|util)|sw(?:resample|scale)).*\.dll$/i.test(name),
         );
         const trainerRuntimeFiles = runtimeBinaries.filter(([name]) =>
-            /^(av(?:codec|format|util)|swscale).*\.dll$/i.test(name),
+            /^(av(?:codec|format|util)|sw(?:resample|scale)).*\.dll$/i.test(name),
         );
 
         const outputs = [brokerOutput, consoleOutput, libraryOutput, trainerOutput];
